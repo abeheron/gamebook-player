@@ -733,7 +733,8 @@ describe("a test with plain choices beside it (P32)", () => {
     const first = built.book.sections[0];
     expect(first?.test).toMatchObject({ skill: "naturalist", success: { to: "2" } });
     expect(first?.test?.failure).toBeUndefined();
-    expect(first?.choices?.map((choice) => choice.when ?? null)).toEqual([{ op: "testFailed" }, null, null, null]);
+    // P37: the keyword line needs the keyword.
+    expect(first?.choices?.map((choice) => choice.when ?? null)).toEqual([{ op: "testFailed" }, null, { op: "keyword", id: "oar", label: "Oar" }, null]);
   });
 
   it("makes every option of 'If you fail, you can either … or …' fail-only", () => {
@@ -961,7 +962,10 @@ describe("near-miss destination wording", () => {
       "Test Naturalist and if you succeed, turn to 1.",
       "If you fail and want to taste the berries anyway, turn to 2.",
     );
-    for (const number of ["1", "2", "3"]) expect(section(draft, number).flags).toContain(FLAG.winExtra);
+    // P37: a ticked box on a win is a step the draft stores now. (The stat line is its only text.)
+    expect(section(draft, "1").flags).toEqual(["This section has no passage."]);
+    expect(section(draft, "1").winEffects).toEqual([{ op: "tick", id: "box-1", label: "§1 box" }]);
+    for (const number of ["2", "3"]) expect(section(draft, number).flags).toContain(FLAG.winExtra);
     // P32: a fail option on a test is a fail-only choice, not an extra step.
     expect(section(draft, "4").flags).toEqual([]);
     expect(section(draft, "4").choices).toEqual([{ label: "If you fail and want to taste the berries anyway, turn to 2.", to: "2", failOnly: true }]);
@@ -1240,5 +1244,201 @@ describe("P35: a test before a fight, and Advantage / Disadvantage", () => {
       ...tail,
     );
     expect(section(draft, "1").flags).toContain(FLAG.mixedExits);
+  });
+});
+
+describe("P37: win steps, keyword checks, and keyword skips (original sample text)", () => {
+  it("stores a tick on a fight win, ticks it in the winning turn, and keeps the box jump", () => {
+    const draft = draftOf(
+      "1.",
+      "If the box above is ticked, turn to 3. If not, read on.",
+      "A heron the height of a door stabs at you from the reeds:",
+      "Grey heron Fight two rounds",
+      "If you win, put a tick in the box above and turn to 2.",
+      "2.",
+      "The heron flaps away.",
+      "Turn to 1.",
+      "3.",
+      "Only feathers are left.",
+      "Turn to 1.",
+    );
+    const heron = section(draft, "1");
+    expect(heron.flags).toEqual([]);
+    expect(heron).toMatchObject({ winTo: "2", tickTo: "3", tickOnEnter: false, choices: [] });
+    expect(heron.winEffects).toEqual([{ op: "tick", id: "box-1", label: "§1 box" }]);
+    const built = draftToBook(draft, demoSystem);
+    if (!built.ok) throw new Error(built.error);
+    const book = built.book;
+    expect(book.sections[0]?.combat?.win).toEqual({ effects: [{ op: "tick", id: "box-1", label: "§1 box" }] });
+    let session = startSession(book, demoSystem, fixtureCharacter(demoSystem));
+    session = rollCombatRound(rollCombatRound(session, book, demoSystem, () => 0), book, demoSystem, () => 0);
+    expect(session.state.sectionId).toBe("2");
+    expect(session.state.ticks["box-1"]?.count).toBe(1);
+    session = choose(session, book, demoSystem, "c1");
+    expect(session.state.forced).toMatchObject({ from: "1", to: "3" });
+  });
+
+  it("keeps a lost fight's steps flagged: only a win can hold them", () => {
+    const draft = draftOf(
+      "1.",
+      "Reed cat Fight one round",
+      "If you win, turn to 2.",
+      "If you lose, put a tick in the box above and turn to 2.",
+      "2.",
+      "Quiet.",
+      "Turn to 1.",
+    );
+    expect(section(draft, "1").flags).toContain(FLAG.loseExtra);
+  });
+
+  it("gates a choice on a keyword, and hides the one for players without it once they have it", () => {
+    const draft = draftOf(
+      "1.",
+      "A ferry bell hangs on a post.",
+      "If you have the keyword Lantern, turn to 2.",
+      "If you do not have this keyword, turn to 3.",
+      "If you would rather walk the bank, turn to 3.",
+      "2.",
+      "The ferryman knows the lantern sign.",
+      "Turn to 1.",
+      "3.",
+      "Mud to the shins.",
+      "Turn to 1.",
+    );
+    const bell = section(draft, "1");
+    expect(bell.flags).toEqual([]);
+    expect(bell.choices.map((choice) => choice.keyword ?? null)).toEqual([
+      { label: "Lantern", has: true },
+      { label: "Lantern", has: false },
+      null,
+    ]);
+    const built = draftToBook(draft, demoSystem);
+    if (!built.ok) throw new Error(built.error);
+    const book = built.book;
+    const lantern = { op: "keyword", id: "lantern", label: "Lantern" };
+    expect(book.sections[0]?.choices?.map((choice) => choice.when ?? null)).toEqual([lantern, { op: "not", condition: lantern }, null]);
+    const session = startSession(book, demoSystem, fixtureCharacter(demoSystem));
+    expect(visibleChoices(currentSection(book, session), session.state).map((choice) => choice.id)).toEqual(["c2", "c3"]);
+    session.state.keywords.push({ id: "lantern", label: "Lantern" });
+    expect(visibleChoices(currentSection(book, session), session.state).map((choice) => choice.id)).toEqual(["c1", "c3"]);
+  });
+
+  it("leaves 'this keyword' plain when the section names no keyword or more than one", () => {
+    const draft = draftOf(
+      "1.",
+      "If you have the keyword Salt, turn to 2.",
+      "If you have the keyword Smoke, turn to 2.",
+      "If you do not have this keyword, turn to 2.",
+      "2.",
+      "End.",
+      "Turn to 1.",
+    );
+    expect(section(draft, "1").choices.map((choice) => choice.keyword ?? null)).toEqual([
+      { label: "Salt", has: true },
+      { label: "Smoke", has: true },
+      null,
+    ]);
+  });
+
+  it("wires a keyword skip before a fight as an enter jump, so the section is a fight and not mixed exits", () => {
+    const draft = draftOf(
+      "1.",
+      "If you have the keyword Tide, turn to 3.",
+      "If not, read on.",
+      "A mud crab the size of a cart wheel scuttles out:",
+      "Mud crab Fight one round",
+      "If you win, turn to 2.",
+      "2.",
+      "Crab shell everywhere.",
+      "Turn to 1.",
+      "3.",
+      "The tide has carried the crab off.",
+      "Turn to 1.",
+    );
+    const crab = section(draft, "1");
+    expect(crab.flags).toEqual([]);
+    expect(crab).toMatchObject({ keywordTo: "3", keywordSkip: "Tide", choices: [], winTo: "2" });
+    expect(crab.passage).toContain("If you have the keyword Tide, turn to 3.");
+    const built = draftToBook(draft, demoSystem);
+    if (!built.ok) throw new Error(built.error);
+    const book = built.book;
+    expect(book.sections[0]?.enter).toEqual({ jump: { when: { op: "keyword", id: "tide", label: "Tide" }, to: "3" } });
+    const start = startSession(book, demoSystem, fixtureCharacter(demoSystem));
+    expect(start.state.forced).toBeNull();
+    start.state.keywords.push({ id: "tide", label: "Tide" });
+    const again = withSkips({ ...start, state: { ...start.state, sectionId: "2" } }, book, demoSystem, "note");
+    const back = withSkips(choose(again, book, demoSystem, "c1"), book, demoSystem, "note");
+    expect(back.state.sectionId).toBe("3");
+    expect(back.state.skipped).toEqual([{ from: "1", to: "3", because: { kind: "keyword", id: "tide", label: "Tide" } }]);
+  });
+
+  it("wires a keyword skip before a test the same way, with 'Otherwise, read on'", () => {
+    const draft = draftOf(
+      "1.",
+      "If you have the keyword Rope, turn to 2 now.",
+      "Otherwise, read on.",
+      "The bank is steep. Test Climbing. If you succeed, turn to 2. If you fail, turn to 3.",
+      "2.",
+      "At the top.",
+      "Turn to 1.",
+      "3.",
+      "At the bottom.",
+      "Turn to 1.",
+    );
+    expect(section(draft, "1")).toMatchObject({ flags: [], keywordTo: "2", keywordSkip: "Rope", passTo: "2", failTo: "3", choices: [] });
+  });
+
+  it("does not wire a keyword line that is not first, or not followed by 'read on', as a skip", () => {
+    const draft = draftOf(
+      "1.",
+      "A stile crosses the wall.",
+      "If you have the keyword Rope, turn to 2.",
+      "If you would rather go round, turn to 2.",
+      "2.",
+      "Beyond the wall.",
+      "Turn to 1.",
+    );
+    expect(section(draft, "1")).toMatchObject({ keywordTo: "", flags: [] });
+    expect(section(draft, "1").choices[0]?.keyword).toEqual({ label: "Rope", has: true });
+  });
+
+  it("keeps a keyword-and-box jump flagged (compound jumps are later work)", () => {
+    const draft = draftOf(
+      "1.",
+      "If you have the keyword Moth, turn to 2.",
+      "If not, but the box above is ticked, turn to 3.",
+      "Otherwise, put a tick there now and read on.",
+      "A lamp-maker waves you in.",
+      "If you want to buy a lamp, turn to 2.",
+      "2.",
+      "Lamplight.",
+      "Turn to 1.",
+      "3.",
+      "Dark.",
+      "Turn to 1.",
+    );
+    const lamp = section(draft, "1");
+    expect(lamp.keywordTo).toBe("");
+    expect(lamp.flags).toContain(FLAG.tickCondition);
+  });
+
+  it("keeps a keyword line as a choice beside a box jump, since a section holds one enter jump", () => {
+    const draft = draftOf(
+      "1.",
+      "If you have the keyword Moth, turn to 2.",
+      "If not, read on.",
+      "If the box above is ticked, turn to 3.",
+      "A lamp-maker waves you in.",
+      "If you want to buy a lamp, put a tick in the box above and turn to 2.",
+      "2.",
+      "Lamplight.",
+      "Turn to 1.",
+      "3.",
+      "Dark.",
+      "Turn to 1.",
+    );
+    const lamp = section(draft, "1");
+    expect(lamp).toMatchObject({ keywordTo: "", tickTo: "3" });
+    expect(lamp.choices[0]).toMatchObject({ to: "2", keyword: { label: "Moth", has: true } });
   });
 });

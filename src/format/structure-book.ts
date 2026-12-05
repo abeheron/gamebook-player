@@ -1,4 +1,4 @@
-import type { Book, Choice, CombatDef, Effect, FightEdge, Section, SectionEnter, SystemDef, TestBranch } from "./types";
+import type { Book, Choice, CombatDef, Condition, Effect, FightEdge, Section, SectionEnter, SystemDef, TestBranch } from "./types";
 import { BookValidationError, validateBook } from "./validate";
 
 export interface SourcePage {
@@ -13,6 +13,12 @@ export interface DraftChoice {
   tick?: boolean;
   /** Open only after the section's test has failed, as in "If you fail and want to …, turn to N". */
   failOnly?: boolean;
+  /**
+   * P37: "If you have the keyword X, turn to N" (`has`), or "If you do not have this keyword, turn to N".
+   * The label is the keyword as printed. A choice that needs a keyword the player lacks is muted; one
+   * removed because the player has the keyword is hidden.
+   */
+  keyword?: { label: string; has: boolean };
 }
 
 /** A section the reader can correct before it is stored. */
@@ -42,6 +48,8 @@ export interface DraftSection {
   /** Signed penalty, such as "−2". Empty when the text gives none. */
   fightPenalty: string;
   winTo: string;
+  /** P37: steps a win takes before the player turns to winTo, such as "put a tick in the box above". */
+  winEffects: Effect[];
   /** Empty when the book gives no defeat section: losing the fight ends the adventure. */
   loseTo: string;
   /** P35: Advantage or Disadvantage the section gives the fight directly. Empty for neither. */
@@ -52,6 +60,13 @@ export interface DraftSection {
   tickTo: string;
   /** "If not, put a tick there now and read on": the box is ticked on arrival, after the jump check. */
   tickOnEnter: boolean;
+  /**
+   * P37: "If you have the keyword X, turn to N. If not, read on." as the section's first line: N, or
+   * empty. A keyword skip, wired as an enter jump like the ticked box.
+   */
+  keywordTo: string;
+  /** The keyword a keyword skip names, as printed. Empty without one. */
+  keywordSkip: string;
   sawTest: boolean;
   sawFight: boolean;
   pageIndex: number;
@@ -164,6 +179,12 @@ const TICK_JUMP = /^if the box above is ticked,\s*(?:[^.;]*;\s*)?turn to (\d+)\b
 const TICK_ON_ENTER = /\bput a tick (?:there|in the box above)? ?now and read on\b/i;
 /** A choice that ticks the box as it is taken. */
 const TICK_ON_CHOICE = /\b(?:put a tick in the box above|tick the box above)\b/i;
+/** P37: "If you have the keyword X, turn to N", with nothing else. The keyword is printed with a capital. */
+const KEYWORD_LINK = /^[Ii]f you have the keyword ([A-Z][A-Za-z-]{0,40}),?\s*turn to (\d+)(?:\s+now)?[\s.!]*$/;
+/** P37: "If you do not have this keyword, turn to N", or "… the keyword X …", with nothing else. */
+const NO_KEYWORD_LINK = /^[Ii]f you do not have (?:the keyword ([A-Z][A-Za-z-]{0,40})|this keyword),?\s*turn to (\d+)(?:\s+now)?[\s.!]*$/;
+/** P37: the line after a keyword skip: "If not, read on.", "Otherwise, read on.", "If you do not have this keyword, read on." */
+const READ_ON = /^(?:if not|otherwise|if you do not have (?:this|the) keyword(?: [A-Za-z-]+)?),?\s*read on[\s.!]*$/i;
 /**
  * Looser outcome wording. Flavour may sit after a comma before "turn to N", as in
  * "If you win, you climb the stairs; turn to N". Close win synonyms count only once a fight
@@ -447,6 +468,14 @@ function parseSection(
   const edgeUnits = new Set<number>();
   let tickTo = "";
   let tickOnEnter = false;
+  let keywordTo = "";
+  let keywordSkip = "";
+  /** Keywords the section's keyword links name, in order, for "If you do not have this keyword". */
+  const keywordsNamed: string[] = [];
+  const firstUnit = units.findIndex((unit) => unit.trim() !== "");
+  const nextUnit = (index: number) => units.slice(index + 1).find((unit) => unit.trim() !== "") ?? "";
+  // The format holds one enter jump: beside a box jump, a keyword line stays a choice.
+  const boxJump = units.some((unit) => turnSegments(unit).some((segment) => TICK_JUMP.test(segment)));
   /** "If you survive, you press on." with "Turn to N" in a later sentence. */
   let pendingWin = false;
   const problems = new Set<string>();
@@ -455,6 +484,7 @@ function parseSection(
   let failTo = "";
   let passEffects: Effect[] = [];
   let failEffects: Effect[] = [];
+  let winEffects: Effect[] = [];
   const choices: DraftChoice[] = [];
   /** For each choice: the sentence it came from and where that sentence would sit in the passage. */
   const choiceAt: { unit: number; body: number }[] = [];
@@ -538,6 +568,7 @@ function parseSection(
         if (outcome.kind === "win") {
           if (!winTo) {
             winTo = outcome.to;
+            winEffects = outcome.effects;
             continue;
           }
           problems.add(FLAG.secondWin);
@@ -571,9 +602,24 @@ function parseSection(
         body.push(segment);
         continue;
       }
+      const has = KEYWORD_LINK.exec(segment);
+      if (has?.[1] && index === firstUnit && segments.length === 1 && !keywordTo && !boxJump && READ_ON.test(nextUnit(index))) {
+        // P37: a keyword skip before the section's content, wired as an enter jump. The words stay in the passage.
+        keywordTo = has[2] ?? "";
+        keywordSkip = has[1];
+        keywordsNamed.push(has[1]);
+        body.push(segment);
+        continue;
+      }
       if (TICK.test(segment)) problems.add(FLAG.tickCondition);
       if (outcome && !("to" in outcome)) extra.add(outcome.kind);
-      choices.push({ label: clip(segment, 160), to, ...(TICK_ON_CHOICE.test(segment) ? { tick: true } : {}) });
+      const keyword = keywordGate(segment, keywordsNamed);
+      choices.push({
+        label: clip(segment, 160),
+        to,
+        ...(TICK_ON_CHOICE.test(segment) ? { tick: true } : {}),
+        ...(keyword ? { keyword } : {}),
+      });
       choiceAt.push({ unit: index, body: body.length });
     }
   });
@@ -695,7 +741,7 @@ function parseSection(
   if (modes > 1) flags.push(FLAG.mixedExits);
   if (!sawFight && !sawTest && choices.length === 0) flags.push(FLAG.noExits);
   if (problems.has(FLAG.tickCondition)) flags.push(FLAG.tickCondition);
-  const ticksBox = [...passEffects, ...failEffects].some((effect) => effect.op === "tick");
+  const ticksBox = [...passEffects, ...failEffects, ...winEffects].some((effect) => effect.op === "tick");
   if (tickTo && !tickOnEnter && !ticksBox && !choices.some((choice) => choice.tick)) flags.push(FLAG.tickNever);
   const passage = passageText(body);
   if (!passage) flags.push("This section has no passage.");
@@ -719,11 +765,14 @@ function parseSection(
     fightRounds: validRounds(fightRounds) ? fightRounds : "",
     fightPenalty,
     winTo,
+    winEffects,
     loseTo,
     fightEdge,
     fightUnless: fightEdge ? fightUnless : [],
     tickTo,
     tickOnEnter: Boolean(tickTo) && tickOnEnter,
+    keywordTo,
+    keywordSkip,
     sawTest,
     sawFight,
     pageIndex: raw.pageIndex,
@@ -759,9 +808,8 @@ function readOutcome(
   const tail = OUTCOME_TAIL.exec(segment.slice(head.length));
   if (!tail?.[2]) return { kind: entry.kind };
   const steps = readEffects(tail[1] ?? "", number);
-  const test = entry.kind === "pass" || entry.kind === "fail";
-  // A fight result cannot hold steps yet. A test result can hold the ones the draft stores.
-  if (MECHANICS.test(steps.rest) || (!test && steps.effects.length > 0)) return { kind: entry.kind };
+  // A test result and (P37) a fight win can hold the steps the draft stores. A loss cannot yet.
+  if (MECHANICS.test(steps.rest) || (entry.kind === "lose" && steps.effects.length > 0)) return { kind: entry.kind };
   return { kind: entry.kind, to: tail[2], effects: steps.effects };
 }
 
@@ -867,6 +915,23 @@ function conditionBoxes(text: string): string[] {
     .filter(Boolean)
     .map((part) => clip(part.charAt(0).toUpperCase() + part.slice(1), 120))
     .slice(0, 4);
+}
+
+/**
+ * P37: the keyword a choice needs, or that removes it. "If you do not have this keyword" refers to the
+ * one keyword the section has named so far; with none or more than one, the choice stays plain.
+ */
+function keywordGate(segment: string, named: string[]): DraftChoice["keyword"] | undefined {
+  const has = KEYWORD_LINK.exec(segment);
+  if (has?.[1]) {
+    named.push(has[1]);
+    return { label: has[1], has: true };
+  }
+  const not = NO_KEYWORD_LINK.exec(segment);
+  if (!not) return undefined;
+  if (not[1]) return { label: not[1], has: false };
+  const distinct = [...new Set(named)];
+  return distinct.length === 1 && distinct[0] ? { label: distinct[0], has: false } : undefined;
 }
 
 /** "If you survive, you press on." with no destination yet, and nothing but flavour. */
@@ -1060,6 +1125,7 @@ function destinations(section: DraftSection): string[] {
     section.winTo,
     section.loseTo,
     section.tickTo,
+    section.keywordTo,
   ].filter((destination) => destination !== "");
 }
 
@@ -1091,9 +1157,13 @@ function buildSection(section: DraftSection, system: SystemDef): { ok: true; sec
   }
   const box = boxTick(number);
   const tickTo = section.tickTo.trim();
+  const keywordTo = section.keywordTo.trim();
+  const skip = section.keywordSkip.trim();
   const enter: SectionEnter | undefined = tickTo
     ? { jump: { when: { op: "ticked", id: box.id }, to: tickTo }, ...(section.tickOnEnter ? { effects: [box] } : {}) }
-    : undefined;
+    : keywordTo && skip
+      ? { jump: { when: keywordCondition(skip), to: keywordTo } }
+      : undefined;
   const base = {
     id: number,
     title: clip(section.title.trim(), 120),
@@ -1121,6 +1191,7 @@ function buildSection(section: DraftSection, system: SystemDef): { ok: true; sec
       ...(testOn ? { afterTest: true as const } : {}),
       ...(section.fightEdge ? { edge: section.fightEdge } : {}),
       ...(boxes.length > 0 ? { unless: boxes.slice(0, 4).map((label, index) => ({ id: `unless-${index + 1}`, label })) } : {}),
+      ...(section.winEffects.length > 0 ? { win: { effects: section.winEffects.slice(0, 8) } } : {}),
     };
     if (!testOn) return { ok: true, section: { ...base, combat } };
   }
@@ -1188,13 +1259,22 @@ function buildChoices(
     id: `c${index + 1}`,
     label: clip(choice.label.trim(), 160),
     to: choice.to.trim(),
-    ...(choice.failOnly ? { when: { op: "testFailed" as const } } : {}),
+    ...(choice.failOnly
+      ? { when: { op: "testFailed" as const } }
+      : choice.keyword
+        ? { when: choice.keyword.has ? keywordCondition(choice.keyword.label) : { op: "not" as const, condition: keywordCondition(choice.keyword.label) } }
+        : {}),
     ...(choice.tick && tickTo ? { effects: [box] } : {}),
   }));
   if (built.some((choice) => !choice.label || !choice.to)) {
     return { ok: false, step: 5, error: `Section ${number} has a choice without words or a destination.` };
   }
   return { ok: true, choices: built };
+}
+
+/** P37: a keyword as the book prints it. The id matches "Gain the keyword X", which stores X in lower case. */
+function keywordCondition(label: string): Condition & { op: "keyword" } {
+  return { op: "keyword", id: label.toLowerCase(), label: clip(label, 80) };
 }
 
 /** The box a section asks you to tick, named after the section: "box-12". */
