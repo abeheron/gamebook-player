@@ -33,27 +33,36 @@ export interface TextPart {
 }
 
 /**
- * P38: the formula with each held keyword bonus as a term, its name in bold:
- * "2d6 ≤ Talent 9 + 2 Linguistics + 1 Reed-mark = 12". Without keywords it reads as `rollFormula`.
+ * P38: the formula as terms, each held keyword bonus a term with its name in bold:
+ * "2d6 ≤ Talent 9", "+ 2 Linguistics", "+ 1 Reed-mark", "= 12". The line wraps only between terms, so a
+ * keyword name stays whole and the total stays with its "=". Joined with spaces, it reads as `rollFormula`.
  */
-export function formulaParts(
+export function formulaTerms(
   dice: string,
   statLabelText: string,
   statValue: number,
   modifier = 0,
   skill?: { label: string; bonus: number },
   keywords: readonly { label: string; amount: number }[] = [],
-): TextPart[] {
-  const base = rollFormula(dice, statLabelText, statValue, modifier, skill);
-  if (keywords.length === 0) return [{ text: base }];
+): TextPart[][] {
+  const terms: TextPart[][] = [[{ text: `${dice} ≤ ${statLabelText} ${statValue}` }]];
+  if (modifier !== 0) terms.push([{ text: modifier > 0 ? `+ ${modifier}` : `− ${Math.abs(modifier)}` }]);
+  if (skill) terms.push([{ text: skill.bonus > 0 ? `+ ${skill.bonus} ${skill.label}` : `− ${Math.abs(skill.bonus)} ${skill.label}` }]);
+  for (const bonus of keywords) terms.push([{ text: `+ ${bonus.amount} ` }, { text: bonus.label, strong: true }]);
+  if (terms.length === 1) return terms;
   const total = statValue + modifier + (skill?.bonus ?? 0) + keywords.reduce((sum, bonus) => sum + bonus.amount, 0);
-  const head = base.replace(/ = -?\d+$/, "");
-  const parts: TextPart[] = [{ text: head }];
-  for (const bonus of keywords) {
-    parts.push({ text: ` + ${bonus.amount} ` }, { text: bonus.label, strong: true });
-  }
-  parts.push({ text: ` = ${total}` });
-  return parts;
+  terms.push([{ text: `= ${total}` }]);
+  return terms;
+}
+
+/** The "= N" term. It is joined to the term before it with a no-break space, so the total never sits alone. */
+export function totalTerm(term: readonly TextPart[]): boolean {
+  return term.length === 1 && term[0]!.text.startsWith("= ");
+}
+
+/** The formula terms as one line of text. */
+export function formulaText(terms: readonly (readonly TextPart[])[]): string {
+  return terms.map((term) => term.map((part) => part.text).join("")).join(" ");
 }
 
 /** P38: the line under the formula for one keyword bonus, held (ok colour) or not (muted). */

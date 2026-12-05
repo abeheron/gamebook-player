@@ -210,11 +210,17 @@ export function woundHeld(book: Book, state: GameState): boolean {
   return section !== undefined && woundAtZero(section, state) && testHeldHere(section, state);
 }
 
+/**
+ * A test on this section can Wound, and Vitality is at 0. The section's own test counts, and (P38) a
+ * test started from one of its options, so a launched test's Wound ends the adventure the same way.
+ */
 function woundAtZero(section: Section, state: GameState): boolean {
-  const test = section.test;
-  if (!test || section.combat) return false;
-  const wounds = [test.success, test.failure].some((branch) =>
-    (branch?.effects ?? []).some((effect) => effect.op === "adjustStat" && effect.stat === VITALITY && effect.by < 0),
+  if (section.combat) return false;
+  const tests = [section.test, ...choiceTests(section).map((choice) => choice.test)];
+  const wounds = tests.some((test) =>
+    [test?.success, test?.failure].some((branch) =>
+      (branch?.effects ?? []).some((effect) => effect.op === "adjustStat" && effect.stat === VITALITY && effect.by < 0),
+    ),
   );
   const vitality = state.stats[VITALITY];
   return wounds && vitality !== undefined && vitality <= 0;
@@ -246,6 +252,8 @@ export function visibleChoices(section: Section, state: GameState): Choice[] {
 export function choicesOpen(section: Section, state: GameState): boolean {
   const pending = state.pending;
   if (!pending) return true;
+  // P37: while a Wound to 0 is held, the choices wait for the result to be taken or re-rolled.
+  if (woundAtZero(section, state)) return false;
   if (pending.kind !== "test" || pending.sectionId !== section.id) return false;
   // P38: a held choice test leaves the options open only after a fail that stays here.
   const test = heldTestDef(section, pending);
@@ -366,7 +374,7 @@ export function startChoiceTest(session: Session, book: Book, choiceId: string):
   if (!choice) throw new Error("That option has no test.");
   const held = session.state.pending;
   if (!held || held.kind !== "test" || held.sectionId !== section.id || held.choiceId === choiceId) return session;
-  if (held.choiceId === undefined || held.roll.success) throw new Error("Finish the current action before starting another test.");
+  if (held.choiceId === undefined || held.roll.success || woundAtZero(section, session.state)) throw new Error("Finish the current action before starting another test.");
   return commit(session, settleChoiceTest(session.state, section));
 }
 
@@ -476,11 +484,18 @@ export function acceptTest(session: Session, book: Book, system: SystemDef): Ses
   if (!test) throw new Error("This section has no test.");
   const branch = resultBranch(test, pending.roll.success);
   if (pending.choiceId !== undefined) {
+    if (branch?.to === undefined) {
+      // P37 for a launched test: a stay-here Wound took Vitality to 0. Taking the result settles the
+      // roll here (its effects are already on the sheet) and the adventure ends.
+      if (!woundAtZero(section, session.state)) throw new Error("This result stays here. Choose another option.");
+      return commit(session, settleChoiceTest(session.state, section));
+    }
     // P38: a choice test's pass, or a fail that names a section, turns there.
-    if (branch?.to === undefined) throw new Error("This result stays here. Choose another option.");
     const state = applyEffects(session.state, system, branch.effects ?? []);
     state.rolls = recordRoll(state, pending.roll);
     state.pending = null;
+    // P37: a Wound that took Vitality to 0 ends the adventure here.
+    if (woundedOut(section, state)) return commit(session, state);
     state.sectionId = branch.to;
     return commit(session, arrive(book, system, state));
   }

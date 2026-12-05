@@ -2601,8 +2601,9 @@ button.die {
   font-weight: 700;
 }
 
-.formula {
-  overflow-wrap: anywhere;
+/* P38: each term (a keyword name, the "= N" total) stays whole; the line wraps only between terms. */
+.formula .term {
+  white-space: nowrap;
 }
 
 .keyword-line {

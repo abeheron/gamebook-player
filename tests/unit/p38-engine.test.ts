@@ -5,7 +5,10 @@ import { p38Character } from "../../src/engine/creation";
 import { allChoiceTestsFailed, failedChoiceTests } from "../../src/engine/launched";
 import {
   acceptTest,
+  adventureOver,
+  choicesOpen,
   choose,
+  endedBy,
   holdTestRoll,
   rerollTestDie,
   rollChoiceTest,
@@ -13,12 +16,13 @@ import {
   startSession,
   undo,
   visibleChoices,
+  woundHeld,
 } from "../../src/engine/rules";
 import { defaultSkill, targetParts, testTarget } from "../../src/engine/target";
 import { demoSystem, p38Book } from "../../src/format/demo";
 import { validateBook } from "../../src/format/validate";
 import type { Section, Session, TestDef } from "../../src/format/types";
-import { allFailedReason, formulaParts, keywordBonusLine, reasonString, resultTerms, rolledWithLine, testOptionLabel } from "../../src/ui/wording";
+import { allFailedReason, formulaTerms, formulaText, keywordBonusLine, reasonString, resultTerms, rolledWithLine, testOptionLabel, totalTerm } from "../../src/ui/wording";
 import { stayHint } from "../../src/ui/skill-test";
 
 const never = () => 0.5;
@@ -327,13 +331,94 @@ describe("P38 wording", () => {
     expect(stayHint(section("130").test!, null)).toBe("If you fail, choose from the options below.");
   });
 
-  it("names held keywords in bold in the formula", () => {
-    const parts = formulaParts("2d6", "Talent", 9, 0, { label: "Diplomacy", bonus: -2 }, [
+  it("names held keywords in bold in the formula, as terms that wrap only between them", () => {
+    const terms = formulaTerms("2d6", "Talent", 9, 0, { label: "Diplomacy", bonus: -2 }, [
       { label: "Reed-mark", amount: 1 },
       { label: "Ferry-pass", amount: 1 },
     ]);
-    expect(parts.map((part) => part.text).join("")).toBe("2d6 ≤ Talent 9 − 2 Diplomacy + 1 Reed-mark + 1 Ferry-pass = 9");
-    expect(parts.filter((part) => part.strong).map((part) => part.text)).toEqual(["Reed-mark", "Ferry-pass"]);
-    expect(formulaParts("2d6", "Talent", 9, 0, { label: "Search", bonus: 2 }).map((part) => part.text).join("")).toBe("2d6 ≤ Talent 9 + 2 Search = 11");
+    expect(formulaText(terms)).toBe("2d6 ≤ Talent 9 − 2 Diplomacy + 1 Reed-mark + 1 Ferry-pass = 9");
+    expect(terms.map((term) => term.map((part) => part.text).join(""))).toEqual([
+      "2d6 ≤ Talent 9",
+      "− 2 Diplomacy",
+      "+ 1 Reed-mark",
+      "+ 1 Ferry-pass",
+      "= 9",
+    ]);
+    expect(terms.flat().filter((part) => part.strong).map((part) => part.text)).toEqual(["Reed-mark", "Ferry-pass"]);
+    // §130 without Reed-mark: the total is its own term with its "=".
+    const plain = formulaTerms("2d6", "Talent", 9, 0, { label: "Linguistics", bonus: 2 });
+    expect(plain.map((term) => term.map((part) => part.text).join(""))).toEqual(["2d6 ≤ Talent 9", "+ 2 Linguistics", "= 11"]);
+    expect(formulaText(formulaTerms("2d6", "Talent", 9))).toBe("2d6 ≤ Talent 9");
+    // Only "= N" is joined to the term before it.
+    expect(plain.map((term) => totalTerm(term))).toEqual([false, false, true]);
+  });
+});
+
+describe("P38 a launched test's Wound to 0 (P37)", () => {
+  function atGap(): Session {
+    return walk(marsh(), "east-boardwalk");
+  }
+
+  it("holds the roll at Vitality 0 with Fortune offered, and no game over yet", () => {
+    const held = rollChoiceTest(atGap(), p38Book, demoSystem, "jump-gap", never, [6, 5]);
+    expect(held.state.pending).toMatchObject({ choiceId: "jump-gap", roll: { total: 11, success: false } });
+    expect(held.state.stats.vitality).toBe(0);
+    expect(woundHeld(p38Book, held.state)).toBe(true);
+    expect(adventureOver(p38Book, held.state)).toBe(false);
+    expect(endedBy(p38Book, held.state)).toBeNull();
+    // The choices wait; Fortune is not blocked.
+    expect(choicesOpen(section("160"), held.state)).toBe(false);
+    expect(visibleChoices(section("160"), held.state)).toEqual([]);
+    expect(() => choose(held, p38Book, demoSystem, "turn-back")).toThrow();
+    expect(held.state.stats.fortune).toBe(3);
+    const spent = rerollTestDie(held, p38Book, demoSystem, 0, never, 5);
+    expect(spent.state.pending).toMatchObject({ roll: { total: 10, success: false } });
+    expect(spent.state.stats).toMatchObject({ fortune: 2, vitality: 0 });
+    expect(woundHeld(p38Book, spent.state)).toBe(true);
+    // Undo turn rewinds the held roll first, Wound and all.
+    const back = undo(held);
+    expect(back.state.pending).toBeNull();
+    expect(back.state.stats.vitality).toBe(3);
+    expect(canRestore(held, p38Book, demoSystem)).toBe(true);
+  });
+
+  it("ends the adventure on §160 once the result is taken, without spending the Fortune left", () => {
+    const held = rollChoiceTest(atGap(), p38Book, demoSystem, "jump-gap", never, [6, 5]);
+    const fell = acceptTest(held, p38Book, demoSystem);
+    expect(fell.state.sectionId).toBe("160");
+    expect(fell.state.pending).toBeNull();
+    expect(fell.state.stats).toMatchObject({ vitality: 0, fortune: 3 });
+    expect(fell.state.rolls.at(-1)).toMatchObject({ id: "jump-gap", success: false });
+    expect(adventureOver(p38Book, fell.state)).toBe(true);
+    expect(endedBy(p38Book, fell.state)).toBe("test-wound");
+    expect(woundHeld(p38Book, fell.state)).toBe(false);
+    expect(visibleChoices(section("160"), fell.state)).toEqual([]);
+    expect(canRestore(fell, p38Book, demoSystem)).toBe(true);
+    // Undo turn brings back the held roll, then the moment before it.
+    const back = undo(fell);
+    expect(back.state.pending).toMatchObject({ choiceId: "jump-gap" });
+    expect(adventureOver(p38Book, back.state)).toBe(false);
+    expect(undo(back).state.stats.vitality).toBe(3);
+  });
+
+  it("a Fortune re-roll that turns the fail into a pass takes the Wound back", () => {
+    const held = rollChoiceTest(atGap(), p38Book, demoSystem, "jump-gap", never, [6, 5]);
+    const passed = rerollTestDie(held, p38Book, demoSystem, 0, never, 1);
+    expect(passed.state.pending).toMatchObject({ roll: { faces: [1, 5], total: 6, success: true } });
+    expect(passed.state.stats).toMatchObject({ vitality: 3, fortune: 2 });
+    expect(woundHeld(p38Book, passed.state)).toBe(false);
+    expect(adventureOver(p38Book, passed.state)).toBe(false);
+    expect(acceptTest(passed, p38Book, demoSystem).state.sectionId).toBe("161");
+  });
+
+  it("a fail that leaves Vitality above 0 stays open as any launched fail", () => {
+    const start = atGap();
+    start.state.stats.vitality = 5;
+    const held = rollChoiceTest(start, p38Book, demoSystem, "jump-gap", never, [6, 5]);
+    expect(held.state.stats.vitality).toBe(2);
+    expect(woundHeld(p38Book, held.state)).toBe(false);
+    expect(visibleChoices(section("160"), held.state).map((choice) => choice.id)).toEqual(["jump-gap", "turn-back"]);
+    expect(() => acceptTest(held, p38Book, demoSystem)).toThrow(/Choose another option/);
+    expect(choose(held, p38Book, demoSystem, "turn-back").state.sectionId).toBe("100");
   });
 });

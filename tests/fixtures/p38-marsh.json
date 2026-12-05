@@ -44,6 +44,11 @@
           "to": "150"
         },
         {
+          "id": "east-boardwalk",
+          "label": "Take the eastern boardwalk",
+          "to": "160"
+        },
+        {
           "id": "reed-cutter",
           "label": "Knock at the reed-cutter’s cottage",
           "to": "101"
@@ -585,6 +590,57 @@
       "title": "",
       "body": [
         "You leave the strongbox in its fork and climb down from the willow."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Return to the landing",
+          "to": "100"
+        }
+      ]
+    },
+    {
+      "id": "160",
+      "title": "The broken boardwalk",
+      "body": [
+        "Halfway along the eastern boardwalk the planks end at a gap of black water, a long stride wide. The far boards look solid. Land badly and you will go down into the cold mud among the stakes."
+      ],
+      "choices": [
+        {
+          "id": "jump-gap",
+          "label": "Jump the gap in the boards",
+          "test": {
+            "id": "jump-gap",
+            "label": "Test Climbing",
+            "dice": "2d6",
+            "stat": "talent",
+            "skill": "climbing",
+            "success": {
+              "to": "161"
+            },
+            "failure": {
+              "effects": [
+                {
+                  "op": "adjustStat",
+                  "stat": "vitality",
+                  "by": -3
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "turn-back",
+          "label": "Turn back to the landing",
+          "to": "100"
+        }
+      ]
+    },
+    {
+      "id": "161",
+      "title": "",
+      "body": [
+        "You land on the far boards with a thud that shakes the whole walkway. Beyond the gap the path runs on east toward open water."
       ],
       "choices": [
         {

@@ -31,7 +31,7 @@
   import Sheet from "./Sheet.svelte";
   import SkillTest from "./SkillTest.svelte";
   import { formatSaveClock, noteKind, readSaveHook, SAVING_DELAY_MS, type SettledSave } from "./save-status";
-  import { allFailedReason, blockedBecause, FAILED_TEST_WHY, FIGHT_OVER_WHY, formulaParts, gameOverLine, keywordBonusLine, missingKeywordReason, mustGoReason, PICK_TEST_HINT, plainReason, resultTerms, rollFormula, rolledWithLine, sectionTitle, skippedNote, statLabel, testName, testOptionLabel, ticksOnSection, woundHeldHint, woundOverLine, WOUND_HELD_STAKE, WOUND_OVER_WHY, type ReasonText } from "./wording";
+  import { allFailedReason, blockedBecause, FAILED_TEST_WHY, FIGHT_OVER_WHY, formulaTerms, gameOverLine, keywordBonusLine, missingKeywordReason, mustGoReason, PICK_TEST_HINT, plainReason, resultTerms, rollFormula, rolledWithLine, sectionTitle, skippedNote, statLabel, testName, testOptionLabel, ticksOnSection, woundHeldHint, woundOverLine, WOUND_HELD_STAKE, WOUND_OVER_WHY, type ReasonText } from "./wording";
 
   type ViewName = "read" | "sheet" | "test" | "log" | "rules" | "library";
   type ViewMark = { view: ViewName; scroll: number };
@@ -120,7 +120,8 @@
    * Advantage and Disadvantage (P35). ?fixture=p37 opens The Salt Marsh (P37 edition): a fight win that ticks,
    * a keyword-gated choice, a keyword skip and a ticked-box jump, and a test Wound that ends the adventure.
    * ?fixture=p38 opens The Salt Marsh (P38 edition) on its landing: tests started from options, a way out
-   * after every test fails, a test with two skills to pick from, and keyword bonuses.
+   * after every test fails, a test with two skills to pick from, keyword bonuses, and a choice test whose
+   * Wound ends the adventure (§160).
    * Players never see these books: they are not Library cards, and a plain first launch has no book in play.
    */
   const fixtureName = typeof location !== "undefined" ? new URLSearchParams(location.search).get("fixture") : null;
@@ -418,7 +419,7 @@
   const testFormula = $derived.by(() => {
     const test = activeTest;
     if (!test || !testParts) return [];
-    return formulaParts(test.dice, statLabel(demoSystem, test.stat), testParts.stat, testParts.modifier, testSkill ?? undefined, testParts.keywords);
+    return formulaTerms(test.dice, statLabel(demoSystem, test.stat), testParts.stat, testParts.modifier, testSkill ?? undefined, testParts.keywords);
   });
   const testAdjustment = $derived(resultTerms(testSkill, testParts?.keywords ?? []));
   /** P38: one line per keyword bonus, held (ok colour) or not (muted). */

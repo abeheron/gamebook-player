@@ -2,7 +2,7 @@
   import type { FightTestResult, RollRecord } from "../format/types";
   import Die from "./Die.svelte";
   import { fightTestResultLine } from "./fight-wording";
-  import { sectionDestination, type ReasonText, type TextPart } from "./wording";
+  import { sectionDestination, totalTerm, type ReasonText, type TextPart } from "./wording";
 
   type SkillOption = { id: string; label: string; bonus: string };
 
@@ -77,8 +77,8 @@
     onPickSkill?: (id: string) => void;
     label: string;
     dice: string;
-    /** The formula; P38 keyword names are the bold parts. */
-    formula: TextPart[];
+    /** The formula as terms (P38: it wraps only between them); keyword names are the bold parts. */
+    formula: TextPart[][];
     adjustment: string;
     ready: boolean;
     roll: RollRecord | null;
@@ -174,7 +174,12 @@
       <p class="note rolled-with" data-testid="test-rolled-with">{rolledWith}</p>
     {/if}
   {/if}
-  <p class="formula" data-testid="test-formula">{#each formula as part, index (index)}{#if part.strong}<strong>{part.text}</strong>{:else}{part.text}{/if}{/each}</p>
+  <!-- P38: the line wraps only between terms, never inside a keyword name; "= N" stays with the term before it. -->
+  <p class="formula" data-testid="test-formula"
+    >{#each formula as term, index (index)}{#if index > 0}{totalTerm(term) ? "\u00a0" : " "}{/if}<span class="term" data-testid="test-formula-term"
+        >{#each term as part, at (at)}{#if part.strong}<strong>{part.text}</strong>{:else}{part.text}{/if}{/each}</span
+      >{/each}</p
+  >
   {#each keywordLines as line, index (index)}
     <p class="keyword-line" class:held={line.held} data-testid="test-keyword-line" data-held={line.held ? "true" : "false"}
       >{line.lead}<strong>{line.name}</strong>{line.tail}</p

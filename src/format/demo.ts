@@ -27,8 +27,9 @@ export const p37Book = validateBook(rawP37, demoSystem);
 /**
  * Hidden P38 test fixture: original sample text (The Salt Marsh, P38 edition). Tests started from a
  * choice (§110, §115, §150), a way out once every test has failed (§115), a test with two skills to pick
- * from (§120, §150), and keyword bonuses (§130, §140, §150). The landing (§100) links to each, and to the
- * cottages that give Reed-mark (§101) and Ferry-pass (§102). Salt-friend cannot be gained here.
+ * from (§120, §150), keyword bonuses (§130, §140, §150), and a choice test whose stay-here fail takes 3
+ * Vitality, so the hero's Vitality 3 goes to 0 (§160, Jump the gap). The landing (§100) links to each, and
+ * to the cottages that give Reed-mark (§101) and Ferry-pass (§102). Salt-friend cannot be gained here.
  */
 export const p38Book = validateBook(rawP38, demoSystem);
 

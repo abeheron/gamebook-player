@@ -305,3 +305,142 @@ test.describe("P38 at 390px", () => {
     await noSidewaysScroll(page);
   });
 });
+
+/** P38: each formula term is on one line, keyword names never break, and "= N" shares a line with the term before it. */
+async function formulaWrapsBetweenTerms(page: Page): Promise<number> {
+  const layout = await page.getByTestId("test-formula").evaluate((formula) => {
+    const terms = [...formula.querySelectorAll<HTMLElement>("[data-testid='test-formula-term']")];
+    return {
+      // Line boxes a term spans: the distinct tops of its fragments.
+      rects: terms.map((term) => new Set([...term.getClientRects()].map((rect) => Math.round(rect.top))).size),
+      tops: terms.map((term) => Math.round(term.getBoundingClientRect().top)),
+      strong: [...formula.querySelectorAll("strong")].map((name) => new Set([...name.getClientRects()].map((rect) => Math.round(rect.top))).size),
+      last: terms.at(-1)?.textContent ?? "",
+    };
+  });
+  expect(layout.rects.every((count) => count === 1)).toBe(true);
+  expect(layout.strong.every((count) => count === 1)).toBe(true);
+  expect(layout.last).toMatch(/^= \d+$/);
+  expect(layout.tops.at(-1)).toBe(layout.tops.at(-2));
+  return new Set(layout.tops).size;
+}
+
+/** §160 at the given faces: the hero's Vitality 3 takes the fail's 3-point Wound. */
+async function jumpTheGap(page: Page, a: number, b: number): Promise<void> {
+  await go(page, "east-boardwalk", "The broken boardwalk");
+  await page.getByTestId("choice-jump-gap").click();
+  await roll(page, a, b);
+}
+
+async function heldAtZero(page: Page, canReroll = true): Promise<void> {
+  await expect(page.getByTestId("test-result")).toHaveClass(/bad/);
+  await expect(page.getByTestId("game-over")).toHaveCount(0);
+  await expect(page.getByTestId("section-title")).toHaveText("The broken boardwalk");
+  await expect(page.getByTestId("sheet-stat-vitality")).toHaveText("0");
+  const take = page.getByTestId("destination-fail");
+  await expect(take).toHaveText("Fail · The adventure ends");
+  await expect(take).toBeEnabled();
+  await expect(page.getByTestId("test-hint")).toHaveText(
+    canReroll ? "The Wound takes your Vitality to 0. Spend Fortune to re-roll, or take the result." : "The Wound takes your Vitality to 0. Take the result.",
+  );
+  // The other options wait for the result.
+  await expect(page.getByTestId("choice-turn-back")).toBeDisabled();
+}
+
+test.describe("P38 formula wrap", () => {
+  test("desktop §140 with Reed-mark and Ferry-pass: the total stays with its term", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await openMarsh(page);
+    await takeReedMark(page);
+    await takeFerryPass(page);
+    await go(page, "ferry-folk", "The ferry-folk’s bargain");
+    await page.getByTestId("open-test").click();
+    await expect(page.getByTestId("test-formula")).toHaveText("2d6 ≤ Talent 9 − 2 Diplomacy + 1 Reed-mark + 1 Ferry-pass = 9");
+    await formulaWrapsBetweenTerms(page);
+  });
+
+  test("390px §130 without Reed-mark, and §140 with two keywords: whole names, no lone total", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openMarsh(page);
+    await go(page, "glyph-wall", "The glyph wall");
+    await expect(page.getByTestId("test-formula")).toHaveText("2d6 ≤ Talent 9 + 2 Linguistics = 11");
+    await formulaWrapsBetweenTerms(page);
+    await noSidewaysScroll(page);
+    await go(page, "follow-bank", "§133");
+    await go(page, "back", "The reeve’s landing");
+    await takeReedMark(page);
+    await takeFerryPass(page);
+    await go(page, "ferry-folk", "The ferry-folk’s bargain");
+    await page.getByTestId("open-test").click();
+    // Narrow enough to wrap: it breaks between terms only.
+    expect(await formulaWrapsBetweenTerms(page)).toBeGreaterThan(1);
+    await noSidewaysScroll(page);
+  });
+});
+
+test.describe("P38 a launched test's Wound to 0", () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+
+  test("held at 0 with Fortune offered, then game over once the result is taken; Undo turn rewinds", async ({ page }) => {
+    await openMarsh(page);
+    await jumpTheGap(page, 6, 5);
+    await heldAtZero(page);
+    // Fortune is not blocked.
+    await page.getByTestId("die-1").click();
+    await expect(page.getByTestId("fortune-reroll")).toBeEnabled();
+    await page.getByTestId("die-1").click();
+    // Taking the result spends no Fortune.
+    await page.getByTestId("destination-fail").click();
+    const card = page.getByTestId("game-over");
+    await expect(card).toBeVisible();
+    await expect(card.getByRole("heading", { name: "Game over" })).toBeVisible();
+    await expect(page.getByTestId("game-over-happened")).toHaveText("You fell at §160.");
+    await expect(page.getByTestId("game-over-why")).toHaveText("A Wound took your Vitality to 0, so the adventure ends.");
+    await expect(page.getByTestId("test-panel")).toHaveCount(0);
+    await expect(page.getByTestId("section-title")).toHaveCount(0);
+    await expect(page.getByTestId("choice-turn-back")).toHaveCount(0);
+    await expect(page.getByTestId("sheet-stat-vitality")).toHaveText("0");
+    await expect(page.getByTestId("sheet-stat-fortune")).toHaveText("3");
+    // A reload keeps the game over.
+    await page.goto(P38_FIXTURE_URL);
+    await expect(page.getByTestId("game-over-happened")).toHaveText("You fell at §160.");
+    // Undo turn brings back the held roll first, then the moment before it.
+    await page.getByTestId("undo").click();
+    await expect(page.getByTestId("game-over")).toHaveCount(0);
+    await heldAtZero(page);
+    await page.getByTestId("undo").click();
+    await expect(page.getByTestId("test-panel")).toHaveCount(0);
+    await expect(page.getByTestId("sheet-stat-vitality")).toHaveText("3");
+    await expect(page.getByTestId("choice-turn-back")).toBeEnabled();
+  });
+
+  test("a Fortune re-roll that turns the fail into a pass takes the Wound back", async ({ page }) => {
+    await openMarsh(page);
+    await jumpTheGap(page, 6, 5);
+    await heldAtZero(page);
+    await page.getByTestId("die-1").click();
+    await nextFaces(page, 1);
+    await page.getByTestId("fortune-reroll").click();
+    await expect(page.getByTestId("test-result")).toHaveClass(/ok/);
+    await expect(page.getByTestId("sheet-stat-vitality")).toHaveText("3");
+    await expect(page.getByTestId("sheet-stat-fortune")).toHaveText("2");
+    await expect(page.getByTestId("game-over")).toHaveCount(0);
+    await page.getByTestId("destination-pass").click();
+    await expect(page.getByTestId("section-title")).toHaveText("§161");
+  });
+
+  test("with Fortune spent down, the line says Take the result", async ({ page }) => {
+    await openMarsh(page);
+    await jumpTheGap(page, 6, 6);
+    for (let spend = 0; spend < 3; spend += 1) {
+      await page.getByTestId("die-1").click();
+      await nextFaces(page, 6);
+      await page.getByTestId("fortune-reroll").click();
+      await expect(page.getByTestId("test-result")).toHaveClass(/bad/);
+    }
+    await expect(page.getByTestId("sheet-stat-fortune")).toHaveText("0");
+    await heldAtZero(page, false);
+    await page.getByTestId("destination-fail").click();
+    await expect(page.getByTestId("game-over-happened")).toHaveText("You fell at §160.");
+  });
+});
