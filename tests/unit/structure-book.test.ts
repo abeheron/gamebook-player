@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { demoSystem } from "../../src/format/demo";
-import { adventureOver, choose, currentSection, rollCombatRound, rollTest, startSession, takeJump, visibleChoices, withSkips } from "../../src/engine/rules";
+import { adventureOver, choose, currentSection, rollChoiceTest, rollCombatRound, rollTest, startSession, takeJump, visibleChoices, withSkips } from "../../src/engine/rules";
 import { fixtureCharacter } from "../../src/engine/creation";
 import {
   FLAG,
@@ -295,7 +295,7 @@ describe("test and fight wording", () => {
     expect(section(draft, "1").flags).toEqual([]);
   });
 
-  it("keeps a plain 'at -N' modifier, but flags a keyword bonus the draft cannot hold", () => {
+  it("keeps a plain 'at -N' modifier, reads a keyword bonus (P38), and flags any other bonus", () => {
     const draft = draftOf(
       "1.",
       "Test your Talent at -2.",
@@ -312,7 +312,8 @@ describe("test and fight wording", () => {
     expect(section(draft, "1").testModifier).toBe("−2");
     expect(section(draft, "4").testModifier).toBe("+1");
     expect(section(draft, "2").flags).toEqual([FLAG.testModifier]);
-    expect(section(draft, "3").flags).toEqual([FLAG.testModifier]);
+    expect(section(draft, "3").flags).toEqual([]);
+    expect(section(draft, "3").keywordBonuses).toEqual([{ label: "Lamp", amount: 1 }]);
     expect(placeFlags(section(draft, "2")).test).toEqual([FLAG.testModifier]);
     const fixed = structuredClone(draft);
     for (const entry of fixed.sections) entry.flags = [];
@@ -323,7 +324,7 @@ describe("test and fight wording", () => {
     expect(built.book.sections[1]?.test?.modifier).toBeUndefined();
   });
 
-  it("keeps every link when a section holds more than one test", () => {
+  it("reads two tests started from choices (P38), and flags a fail with nowhere to go", () => {
     const draft = draftOf(
       "1.",
       "To climb, Test Climbing and if you are successful, turn to 2.",
@@ -336,11 +337,14 @@ describe("test and fight wording", () => {
       "Turn to 1.",
     );
     const both = section(draft, "1");
-    expect(both.passTo).toBe("2");
-    expect(both.choices.map((choice) => choice.to)).toEqual(["3"]);
-    expect(both.flags).toContain(FLAG.testTwice);
-    expect(both.flags).toContain(FLAG.noFail);
-    expect(placeFlags(both)).toMatchObject({ test: [FLAG.testTwice], fail: [FLAG.noFail], pass: [FLAG.secondPass] });
+    expect(both.passTo).toBe("");
+    expect(both.choices.map((choice) => [choice.to, choice.test?.skill])).toEqual([
+      ["2", "climbing"],
+      ["3", "swimming"],
+    ]);
+    // Both fails stay here and there is no other way on.
+    expect(both.flags).toEqual([FLAG.noFail]);
+    expect(placeFlags(both)).toMatchObject({ fail: [FLAG.noFail], test: [], pass: [] });
   });
 
   it("reads an enemy on its stat line, with rounds in words and a penalty", () => {
@@ -680,7 +684,7 @@ describe("a test told in the section, then one shared destination", () => {
       "Test Stealth. If you fail, you fight with Disadvantage.",
       "Marsh troll Fight two rounds",
       "If you win, turn to 1.",
-      // A keyword bonus.
+      // A keyword bonus now wires (P38).
       "4.",
       "Test Occult with a +1 bonus if you have the keyword Lamp.",
       "If you succeed, you feel calm. If you fail, lose one Talent.",
@@ -697,7 +701,8 @@ describe("a test told in the section, then one shared destination", () => {
     expect(section(draft, "3").flags).toEqual([]);
     expect(section(draft, "3").failEdge).toBe("disadvantage");
     expect(section(draft, "2").flags).toContain(FLAG.testTwice);
-    expect(section(draft, "4").flags).toEqual([FLAG.testModifier]);
+    expect(section(draft, "4").flags).toEqual([]);
+    expect(section(draft, "4").keywordBonuses).toEqual([{ label: "Lamp", amount: 1 }]);
     // The gold cannot be stored, so the success result stays flagged. The rest is a test with a choice.
     expect(section(draft, "5").flags).toEqual([FLAG.passExtra]);
     expect(section(draft, "5").passTo).toBe("");
@@ -841,7 +846,7 @@ describe("a test with plain choices beside it (P32)", () => {
     expect(section(loss, "1").flags).toEqual([FLAG.failExtra]);
   });
 
-  it("keeps a keyword bonus flagged but no longer calls a test with choices mixed", () => {
+  it("reads a keyword bonus on a test with choices beside it (P38)", () => {
     const draft = draftOf(
       "1.",
       "Runes cover the arch. To read them, Test Linguistics (with a +1 bonus if you have the keyword Chalk), and if you succeed, turn to 2.",
@@ -849,7 +854,8 @@ describe("a test with plain choices beside it (P32)", () => {
       "2.", "A.", "Turn to 1.",
       "3.", "B.", "Turn to 1.",
     );
-    expect(section(draft, "1").flags).toEqual([FLAG.testModifier]);
+    expect(section(draft, "1").flags).toEqual([]);
+    expect(section(draft, "1").keywordBonuses).toEqual([{ label: "Chalk", amount: 1 }]);
   });
 
   it("leaves a die-roll table, an either/or test, and a test into a fight flagged as before", () => {
@@ -1440,5 +1446,165 @@ describe("P37: win steps, keyword checks, and keyword skips (original sample tex
     const lamp = section(draft, "1");
     expect(lamp).toMatchObject({ keywordTo: "", tickTo: "3" });
     expect(lamp.choices[0]).toMatchObject({ to: "2", keyword: { label: "Moth", has: true } });
+  });
+});
+
+describe("P38: tests started from choices, either-skill tests, keyword bonuses", () => {
+  function bookFrom(draft: ReturnType<typeof draftOf>) {
+    const built = draftToBook(draft, demoSystem);
+    if (!built.ok) throw new Error(built.error);
+    return built.book;
+  }
+  const ends = (...numbers: string[]) => numbers.flatMap((number) => [`${number}.`, "The reeds close behind you.", "Turn to 1."]);
+
+  it("reads each option's own test, pairs a fail link with its own test only, and keeps plain choices", () => {
+    const draft = draftOf(
+      "1.",
+      "A gate of black timber blocks the causeway.",
+      "If you want to search the gatehouse, Test Search and if you succeed, turn to 2.",
+      "If you want to wade the sluice, Test Swimming; if you are successful, turn to 3, but if you fail, turn to 4.",
+      "If you would rather go back, turn to 5.",
+      ...ends("2", "3", "4", "5"),
+    );
+    const gate = section(draft, "1");
+    expect(gate.flags).toEqual([]);
+    expect(gate).toMatchObject({ testLabel: "", passTo: "", failTo: "" });
+    expect(gate.choices.map((choice) => [choice.label, choice.to, choice.test?.failTo ?? null])).toEqual([
+      ["If you want to search the gatehouse", "2", ""],
+      ["If you want to wade the sluice", "3", "4"],
+      ["If you would rather go back, turn to 5.", "5", null],
+    ]);
+    const book = bookFrom(draft);
+    const built = book.sections.find((entry) => entry.id === "1");
+    expect(built?.test).toBeUndefined();
+    expect(built?.choices?.[0]).toMatchObject({ id: "c1", test: { label: "Test Search", skill: "search", success: { to: "2" } } });
+    expect(built?.choices?.[0]?.test?.failure).toBeUndefined();
+    expect(built?.choices?.[1]).toMatchObject({ test: { skill: "swimming", success: { to: "3" }, failure: { to: "4" } } });
+    expect(built?.choices?.[2]).toMatchObject({ to: "5" });
+  });
+
+  it("reads 'Test A or Test B (your choice)' as one test with two skills, in the book's order", () => {
+    const draft = draftOf(
+      "1.",
+      "A chest sits on a hummock.",
+      "If you want to open it, Test Larceny or Test Search (your choice) and if you succeed, turn to 2.",
+      "If you want to read the marks, Test Linguistics and if you succeed, turn to 3.",
+      "If you leave it, turn to 4.",
+      ...ends("2", "3", "4"),
+    );
+    const chest = section(draft, "1");
+    expect(chest.flags).toEqual([]);
+    expect(chest.choices[0]?.test).toMatchObject({ skill: "larceny", orSkill: "search", label: "Test Larceny or Test Search (your choice)" });
+    const built = bookFrom(draft).sections.find((entry) => entry.id === "1");
+    expect(built?.choices?.[0]?.test).toMatchObject({ skills: ["larceny", "search"] });
+    expect(built?.choices?.[0]?.test?.skill).toBeUndefined();
+  });
+
+  it("reads a keyword bonus on a section test instead of flagging a modifier", () => {
+    const draft = draftOf(
+      "1.",
+      "Green marks climb the wall. To read them, Test Linguistics (with a +1 bonus if you have the keyword Reed-mark), and if you succeed, turn to 2.",
+      "If you would rather follow the bank, turn to 3.",
+      ...ends("2", "3"),
+    );
+    const wall = section(draft, "1");
+    expect(wall.flags).toEqual([]);
+    expect(wall).toMatchObject({ skill: "linguistics", keywordBonuses: [{ label: "Reed-mark", amount: 1 }], testModifier: "", passTo: "2" });
+    const built = bookFrom(draft).sections.find((entry) => entry.id === "1");
+    expect(built?.test?.keywordBonuses).toEqual([{ keyword: "reed-mark", label: "Reed-mark", amount: 1 }]);
+  });
+
+  it("reads '+1 for each of the following keywords', with the list on the next line", () => {
+    const draft = draftOf(
+      "1.",
+      "The ferry-folk watch you without a word. Test Diplomacy with a +1 bonus for each of the following keywords:",
+      "Reed-mark, Ferry-pass and Salt-friend.",
+      "If you succeed, turn to 2.",
+      "If you fail, turn to 3.",
+      ...ends("2", "3"),
+    );
+    const folk = section(draft, "1");
+    expect(folk.flags).toEqual([]);
+    expect(folk.keywordBonuses.map((bonus) => bonus.label)).toEqual(["Reed-mark", "Ferry-pass", "Salt-friend"]);
+    expect(folk).toMatchObject({ passTo: "2", failTo: "3" });
+  });
+
+  it("still flags any other test modifier", () => {
+    const draft = draftOf(
+      "1.",
+      "Test Climbing with a +1 bonus if you carry a rope, and if you succeed, turn to 2.",
+      "If you fail, turn to 3.",
+      ...ends("2", "3"),
+    );
+    expect(section(draft, "1").flags).toContain(FLAG.testModifier);
+  });
+
+  it("wires 'if none of these work' as a way out after every test fails", () => {
+    const draft = draftOf(
+      "1.",
+      "The hut is empty.",
+      "If you want to follow the footprints, Test Tracking and if you are successful, turn to 2.",
+      "If you want to search the locker, Test Search and if you are successful, turn to 2.",
+      "If none of these work, turn to 3.",
+      ...ends("2", "3"),
+    );
+    const hut = section(draft, "1");
+    expect(hut.flags).toEqual([]);
+    expect(hut.choices[2]).toMatchObject({ to: "3", allFailed: true });
+    const book = bookFrom(draft);
+    expect(book.sections.find((entry) => entry.id === "1")?.choices?.[2]).toMatchObject({ to: "3", when: { op: "allTestsFailed" } });
+
+    // Played through: the way out opens only once both tests have failed.
+    let session = startSession(book, demoSystem, fixtureCharacter(demoSystem));
+    const hutSection = currentSection(book, session);
+    expect(visibleChoices(hutSection, session.state).map((choice) => choice.id)).toEqual(["c1", "c2"]);
+    session = rollChoiceTest(session, book, demoSystem, "c1", () => 0.5, [6, 6]);
+    session = rollChoiceTest(session, book, demoSystem, "c2", () => 0.5, [6, 6]);
+    expect(visibleChoices(hutSection, session.state).map((choice) => choice.id)).toEqual(["c1", "c2", "c3"]);
+    expect(choose(session, book, demoSystem, "c3").state.sectionId).toBe("3");
+  });
+
+  it("wires 'either Test A …, or Test B …' with a both-fail step as two tests and a way out", () => {
+    const draft = draftOf(
+      "1.",
+      "A fallen willow blocks the path. You can either Test Climbing to go over it, or Test Tracking to find a way round.",
+      "If you fail both tests, lose one Talent; the willow lets you by at last.",
+      "Turn to 2.",
+      ...ends("2"),
+    );
+    const willow = section(draft, "1");
+    expect(willow.flags).toEqual([]);
+    expect(willow.choices.map((choice) => [choice.to, choice.test?.skill ?? null, Boolean(choice.allFailed)])).toEqual([
+      ["2", "climbing", false],
+      ["2", "tracking", false],
+      ["2", null, true],
+    ]);
+    const built = bookFrom(draft).sections.find((entry) => entry.id === "1");
+    expect(built?.choices?.[2]).toMatchObject({ when: { op: "allTestsFailed" }, effects: [{ op: "adjustStat", stat: "talent", by: -1 }] });
+  });
+
+  it("keeps a spell alternative and a test taken twice flagged", () => {
+    const spell = draftOf(
+      "1.",
+      "The heron's nest sits on a high ledge. Either Test Climbing successfully or cast a flight spell.",
+      "If you manage it, turn to 2.",
+      "If not, turn to 3.",
+      ...ends("2", "3"),
+    );
+    expect(section(spell, "1").flags.length).toBeGreaterThan(0);
+    const twice = draftOf("1.", "Cold water floods the cellar. Test Swimming twice; for each failure, Take a Wound.", "Turn to 2.", ...ends("2"));
+    expect(section(twice, "1").flags).toContain(FLAG.testTwice);
+  });
+
+  it("leaves a single test with a pass link and plain choices as a section test (P32)", () => {
+    const draft = draftOf(
+      "1.",
+      "If you want to read the glyphs, Test Linguistics and if you succeed, turn to 2.",
+      "Otherwise, turn to 3.",
+      ...ends("2", "3"),
+    );
+    const one = section(draft, "1");
+    expect(one).toMatchObject({ flags: [], skill: "linguistics", passTo: "2" });
+    expect(one.choices.every((choice) => !choice.test)).toBe(true);
   });
 });
