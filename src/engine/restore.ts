@@ -45,6 +45,8 @@ function isState(value: unknown, book: Book, system: SystemDef): value is GameSt
   }
   if (!Array.isArray(value.rolls) || value.rolls.length > 40 || !value.rolls.every(isRoll)) return false;
   if (!isFight(value.fight, value.sectionId as string, book)) return false;
+  if (!isForced(value.forced, value.sectionId as string, book)) return false;
+  if (!isSkipped(value.skipped, value.sectionId as string, book)) return false;
   // A settled test before a fight cannot also be held as a roll.
   if (isRecord(value.fight) && value.fight.test !== undefined && isRecord(value.pending) && value.pending.kind === "test") return false;
   if (value.pending === null) return true;
@@ -139,6 +141,35 @@ function isFight(value: unknown, sectionId: string, book: Book): boolean {
   if (value.test === "skipped") return test.optional === true && value.roll === undefined;
   if (value.test !== "pass" && value.test !== "fail") return false;
   return isRoll(value.roll) && value.roll.id === test.id && value.roll.success === (value.test === "pass");
+}
+
+/** P37: a held enter jump is this section's own jump. */
+function isForced(value: unknown, sectionId: string, book: Book): boolean {
+  if (value === null) return true;
+  return isSkipNote(value, book) && isRecord(value) && value.from === sectionId;
+}
+
+/** P37: the jumps that led here, in order, each one a section's own jump, ending on this section. */
+function isSkipped(value: unknown, sectionId: string, book: Book): boolean {
+  if (!Array.isArray(value) || value.length > 20) return false;
+  if (!value.every((entry) => isSkipNote(entry, book))) return false;
+  const notes = value as { from: string; to: string }[];
+  for (let index = 1; index < notes.length; index += 1) {
+    if (notes[index]?.from !== notes[index - 1]?.to) return false;
+  }
+  const last = notes[notes.length - 1];
+  return !last || last.to === sectionId;
+}
+
+function isSkipNote(value: unknown, book: Book): boolean {
+  if (!isRecord(value) || Object.keys(value).length !== 3) return false;
+  if (typeof value.from !== "string" || typeof value.to !== "string") return false;
+  const jump = sectionMap(book).get(value.from)?.enter?.jump;
+  if (!jump || jump.to !== value.to) return false;
+  const because = value.because;
+  if (!isRecord(because) || Object.keys(because).length !== 3) return false;
+  if (because.kind !== "keyword" && because.kind !== "ticked" && because.kind !== "other") return false;
+  return typeof because.id === "string" && typeof because.label === "string" && because.label.length <= 80;
 }
 
 /** Each stored ceiling names a known stat, stays inside the system bounds, and is not below the current value. */

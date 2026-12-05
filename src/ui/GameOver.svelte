@@ -1,22 +1,21 @@
 <script lang="ts">
-  import { gameOverLine } from "./wording";
-
   let {
-    sectionId,
-    enemy,
+    happened,
+    why,
     ready,
     onNewGame,
     onLibrary,
   }: {
-    sectionId: string;
-    enemy: string;
+    /** "You fell at §5 fighting the Cinder hound." (P33) or "You fell at §40." (P37). */
+    happened: string;
+    why: string;
     ready: boolean;
     onNewGame: () => void;
     onLibrary: () => void;
   } = $props();
 </script>
 
-<!-- P33: a fight with no losing section was lost. Undo turn stays in the toolbar, not here. -->
+<!-- P33: a fight with no losing section was lost, or (P37) a test's Wound took Vitality to 0. Undo turn stays in the toolbar, not here. -->
 <div class="game-over" data-testid="game-over">
   <div class="game-over-card" role="status">
     <svg class="skull" viewBox="0 0 96 112" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" data-testid="game-over-skull">
@@ -28,8 +27,8 @@
       <path d="M38 82.5v9.5M44.7 82.5v9.5M51.3 82.5v9.5M58 82.5v9.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
     </svg>
     <h2 data-testid="game-over-heading">Game over</h2>
-    <p class="happened" data-testid="game-over-happened">{gameOverLine(sectionId, enemy)}</p>
-    <p class="why" data-testid="game-over-why">This fight has no losing section, so a defeat ends the adventure.</p>
+    <p class="happened" data-testid="game-over-happened">{happened}</p>
+    <p class="why" data-testid="game-over-why">{why}</p>
     <div class="game-over-actions">
       <button type="button" class="btn" data-testid="game-over-new-game" disabled={!ready} onclick={onNewGame}>New game</button>
       <button type="button" class="btn ghost" data-testid="game-over-library" onclick={onLibrary}>Library</button>

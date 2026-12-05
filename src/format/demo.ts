@@ -2,6 +2,7 @@ import rawBook from "../../tests/fixtures/lantern-stair.json";
 import rawGlade from "../../tests/fixtures/p32-glade.json";
 import rawRavine from "../../tests/fixtures/p33-ravine.json";
 import rawMarsh from "../../tests/fixtures/p35-marsh.json";
+import rawP37 from "../../tests/fixtures/p37-marsh.json";
 import { gnatDemoSystem } from "../systems/gnat";
 import { validateBook } from "./validate";
 
@@ -16,3 +17,18 @@ export const ravineBook = validateBook(rawRavine, demoSystem);
  * boxes to tick, a skippable test, a bargain, a pass that skips the fight, and a cancel.
  */
 export const marshBook = validateBook(rawMarsh, demoSystem);
+/**
+ * Hidden P37 test fixture: original sample text (The Salt Marsh, P37 edition). A fight win that ticks a
+ * box, a keyword-gated choice, a keyword skip and a ticked-box enter jump, an option hidden once a keyword
+ * is set, and a test Wound that takes Vitality to 0.
+ */
+export const p37Book = validateBook(rawP37, demoSystem);
+
+/**
+ * Opens The Salt Marsh, P37 edition (original sample text), with the P32 hero (Climbing and Naturalist +2,
+ * Talent 9, Vitality 3) (P37). §12 is a fight whose win ticks Eel-path. §20 has a choice that needs the
+ * keyword Reed-mark (from §5). §30 skips to §90 with Reed-mark; §18 jumps to §90 once its Boardwalk box is
+ * ticked. On §1, Wait for the ferryman is hidden once you have Reed-mark. §40's fail takes 3 Vitality.
+ * Not linked anywhere.
+ */
+export const P37_FIXTURE_URL = "/?fixture=p37";

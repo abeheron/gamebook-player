@@ -3,11 +3,13 @@ import { TALENT } from "../engine/creation";
 import { SAVE_VERSION, type SaveRecord } from "./types";
 
 /**
- * Turns a version 1 to 5 save into version 6. A version 6 save is returned unchanged.
+ * Turns a version 1 to 6 save into version 7. A version 7 save is returned unchanged.
  * Saves before version 5 were the ready-made demo character: no trades and no chosen weapon.
  * They gain a Talent maximum at the starting Talent, a one-handed weapon, and no shield.
  * Saves before version 6 had no fight set-up (P35): every state gains `fight: null`. Their fight
  * rolls have no re-roll notes, which is still a valid roll.
+ * Saves before version 7 had no held or noted enter jumps (P37): every state gains `forced: null`
+ * and `skipped: []`. An older save that was moved straight through a ticked-box jump stays where it is.
  */
 export function migrateSave(value: unknown, system: SystemDef, book: Book): SaveRecord | null {
   if (!isRecord(value) || typeof value.savedAt !== "string") return null;
@@ -18,25 +20,30 @@ export function migrateSave(value: unknown, system: SystemDef, book: Book): Save
     if (!bookmarks) return null;
     return { version: SAVE_VERSION, savedAt: value.savedAt, session: value.session, bookmarks };
   }
-  if (version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5) return null;
+  if (version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5 && version !== 6) return null;
   if (!isSession(value.session)) return null;
   const bookmarks = version >= 3 ? parseBookmarks(value.bookmarks, book) : [];
   if (!bookmarks) return null;
   const earlier = version === 1 ? migrateSession(value.session, system) : value.session;
   if (!earlier) return null;
-  const equipped = version === 5 ? earlier : equipSession(earlier, system);
+  const equipped = version >= 5 ? earlier : equipSession(earlier, system);
   if (!equipped) return null;
-  const session = withFight(equipped);
+  const fought = version === 6 ? equipped : eachState(equipped, (state) => (state.fight = null));
+  if (!fought) return null;
+  const session = eachState(fought, (state) => {
+    state.forced = null;
+    state.skipped = [];
+  });
   if (!session) return null;
   return { version: SAVE_VERSION, savedAt: value.savedAt, session, bookmarks };
 }
 
-/** Adds the version 6 fight set-up, empty, to every state in an older session. */
-function withFight(session: Session): Session | null {
+/** Applies one change to a copy of every state in an older session: the current state and each undo entry. */
+function eachState(session: Session, change: (state: GameState) => void): Session | null {
   const add = (value: unknown): GameState | null => {
     if (!isRecord(value)) return null;
     const next = structuredClone(value) as unknown as GameState;
-    next.fight = null;
+    change(next);
     return next;
   };
   const state = add(session.state);

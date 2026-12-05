@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adventureOver, choose, holdTestRoll, rollCombatRound, startSession, undo, visibleChoices } from "../../src/engine/rules";
+import { adventureOver, choose, endedBy, holdTestRoll, rerollTestDie, rollCombatRound, startSession, undo, visibleChoices } from "../../src/engine/rules";
 import { fixtureCharacter } from "../../src/engine/creation";
 import { demoSystem, ravineBook } from "../../src/format/demo";
 import type { Session } from "../../src/format/types";
@@ -46,13 +46,25 @@ describe("P33 game over (original sample: The Ash Ravine)", () => {
     expect(adventureOver(ravineBook, lost.state)).toBe(false);
   });
 
-  it("a test-only wound to 0 is not game over (out of scope)", () => {
+  it("P37: a test Wound that takes Vitality to 0 is game over, and Undo turn rewinds it", () => {
     const atTest = choose(ravine(), ravineBook, demoSystem, "climb-scree");
     const held = holdTestRoll(atTest, ravineBook, demoSystem, sixes, [6, 6]);
     expect(held.state.stats.vitality).toBe(0);
-    expect(adventureOver(ravineBook, held.state)).toBe(false);
+    expect(held.state.sectionId).toBe("17");
+    expect(adventureOver(ravineBook, held.state)).toBe(true);
+    expect(endedBy(ravineBook, held.state)).toBe("test-wound");
     const section = ravineBook.sections.find((entry) => entry.id === "17");
-    expect(section && visibleChoices(section, held.state).map((choice) => choice.id)).toEqual(["back-down"]);
+    expect(section && visibleChoices(section, held.state)).toEqual([]);
+    expect(() => choose(held, ravineBook, demoSystem, "back-down")).toThrow();
+    expect(() => rerollTestDie(held, ravineBook, demoSystem, 0, sixes, 1)).toThrow("The adventure is over.");
+    const back = undo(held);
+    expect(adventureOver(ravineBook, back.state)).toBe(false);
+    expect(back.state.stats.vitality).toBe(3);
+  });
+
+  it("a lost fight is game over by the fight, not by a test", () => {
+    const lost = loseAllRounds(choose(ravine(), ravineBook, demoSystem, "cross-bridge"));
+    expect(endedBy(ravineBook, lost.state)).toBe("fight");
   });
 
   it("names the section and the enemy on the card", () => {

@@ -127,7 +127,7 @@ test("a fight with a losing section still turns there and shows no card", async 
   await expect(page.getByTestId("game-over")).toHaveCount(0);
 });
 
-test("a test-only wound to 0 does not show the game-over card", async ({ page }) => {
+test("P37: a test-only wound to 0 shows the game-over card in place of the settled test", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openRavine(page);
   await page.getByTestId("choice-climb-scree").click();
@@ -137,11 +137,17 @@ test("a test-only wound to 0 does not show the game-over card", async ({ page })
   await page.getByTestId("manual-die-1").fill("6");
   await page.getByTestId("manual-die-2").fill("6");
   await page.getByTestId("roll-test").click();
-  await expect(page.getByTestId("test-result")).toHaveClass(/bad/);
+  await expect(page.getByTestId("game-over")).toBeVisible();
+  await expect(page.getByTestId("test-full")).toHaveCount(0);
+  await expect(page.getByTestId("game-over-happened")).toHaveText("You fell at §17.");
+  await expect(page.getByTestId("game-over-why")).toHaveText("A Wound took your Vitality to 0, so the adventure ends.");
   await page.getByTestId("view-back").click();
-  await expect(page.getByTestId("section-title")).toHaveText("§17");
+  await expect(page.getByTestId("game-over")).toBeVisible();
+  await expect(page.getByTestId("section-title")).toHaveCount(0);
   await expect(page.getByTestId("sheet-stat-vitality")).toHaveText("0");
-  await expect(page.getByTestId("game-over")).toHaveCount(0);
+  await expect(page.getByTestId("choice-back-down")).toHaveCount(0);
+  await page.getByTestId("undo").click();
+  await expect(page.getByTestId("section-title")).toHaveText("§17");
   await expect(page.getByTestId("choice-back-down")).toBeEnabled();
 });
 

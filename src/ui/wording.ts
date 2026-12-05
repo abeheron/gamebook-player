@@ -1,4 +1,4 @@
-import type { Condition, Section, SystemDef, WeaponType } from "../format/types";
+import type { Condition, JumpReason, Section, SkipNote, SystemDef, WeaponType } from "../format/types";
 
 /** Words for the values on the loaded book and system. */
 
@@ -57,17 +57,63 @@ export function sectionHeading(id: string, title: string): string {
   return named ? named : `§${id}`;
 }
 
+/**
+ * The boxes and counts a section shows on its tick row: the ones its choices tick, its enter hook
+ * ticks, or (P37) a fight win ticks.
+ */
 export function ticksOnSection(section: Section): { id: string; label: string }[] {
   const seen = new Set<string>();
   const ticks: { id: string; label: string }[] = [];
-  for (const choice of section.choices ?? []) {
-    for (const effect of choice.effects ?? []) {
-      if (effect.op !== "tick" || seen.has(effect.id)) continue;
-      seen.add(effect.id);
-      ticks.push({ id: effect.id, label: effect.label });
-    }
+  const effects = [
+    ...(section.enter?.effects ?? []),
+    ...(section.choices ?? []).flatMap((choice) => choice.effects ?? []),
+    ...(section.combat?.win?.effects ?? []),
+  ];
+  for (const effect of effects) {
+    if (effect.op !== "tick" || seen.has(effect.id)) continue;
+    seen.add(effect.id);
+    ticks.push({ id: effect.id, label: effect.label });
   }
   return ticks;
+}
+
+/** A reason line with one name in bold, as names are in Keywords & ticks (P37). */
+export interface ReasonText {
+  lead: string;
+  name: string;
+  tail: string;
+}
+
+export function plainReason(text: string): ReasonText {
+  return { lead: text, name: "", tail: "" };
+}
+
+export function reasonString(reason: ReasonText): string {
+  return reason.lead + reason.name + reason.tail;
+}
+
+/** P37: under a choice that needs a keyword the player does not have. */
+export function missingKeywordReason(label: string): ReasonText {
+  return { lead: "You do not have the keyword ", name: label, tail: "." };
+}
+
+/** A box label such as "§172 box" already says box, so the line does not say it twice. */
+function boxName(label: string): string {
+  return label.replace(/\s+box$/i, "");
+}
+
+/** P37, Never skip: under every option but Continue on a section whose enter jump applies. */
+export function mustGoReason(because: JumpReason, to: string): ReasonText {
+  if (because.kind === "keyword") return { lead: "You have the keyword ", name: because.label, tail: `, so you must go to §${to}.` };
+  if (because.kind === "ticked") return { lead: "The ", name: boxName(because.label), tail: ` box is ticked, so you must go to §${to}.` };
+  return plainReason(`You must go to §${to}.`);
+}
+
+/** P37, Skip with note: the line under the landing section's title. */
+export function skippedNote(note: SkipNote): ReasonText {
+  if (note.because.kind === "keyword") return { lead: `Skipped §${note.from} because you have the keyword `, name: note.because.label, tail: "." };
+  if (note.because.kind === "ticked") return { lead: `Skipped §${note.from} because the `, name: boxName(note.because.label), tail: " box is ticked." };
+  return plainReason(`Skipped §${note.from}.`);
 }
 
 /**
@@ -131,3 +177,13 @@ export function gameOverLine(sectionId: string, enemy: string): string {
   const named = /^(the|a|an)\s/i.test(name) ? name : `the ${name}`;
   return `You fell at §${sectionId} fighting ${named}.`;
 }
+
+/** P37: the happened line when a test's Wound ended the adventure. */
+export function woundOverLine(sectionId: string): string {
+  return `You fell at §${sectionId}.`;
+}
+
+/** P33: the muted line under a lost fight with no losing section. */
+export const FIGHT_OVER_WHY = "This fight has no losing section, so a defeat ends the adventure.";
+/** P37: the muted line under a test Wound that took Vitality to 0. */
+export const WOUND_OVER_WHY = "A Wound took your Vitality to 0, so the adventure ends.";

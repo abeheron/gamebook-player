@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { demoSystem } from "../../src/format/demo";
-import { adventureOver, choose, currentSection, rollCombatRound, rollTest, startSession, visibleChoices } from "../../src/engine/rules";
+import { adventureOver, choose, currentSection, rollCombatRound, rollTest, startSession, takeJump, visibleChoices, withSkips } from "../../src/engine/rules";
 import { fixtureCharacter } from "../../src/engine/creation";
 import {
   FLAG,
@@ -531,6 +531,11 @@ describe("a ticked box with a fight", () => {
 
     session = choose(session, book, demoSystem, "c1");
     session = choose(session, book, demoSystem, "c1");
+    // P37, Never skip: the player is held on §2 with Continue → §4 as the only way on.
+    expect(currentSection(book, session).id).toBe("2");
+    expect(session.state.forced).toEqual({ from: "2", to: "4", because: { kind: "ticked", id: "box-2", label: "§2 box" } });
+    expect(() => rollCombatRound(session, book, demoSystem, always)).toThrow(/jump must be taken/);
+    session = takeJump(session, book, demoSystem);
     expect(currentSection(book, session).id).toBe("4");
     expect(session.state.ticks["box-2"]?.count).toBe(1);
   });
@@ -562,7 +567,10 @@ describe("a ticked box with a fight", () => {
     session = choose(session, book, demoSystem, "c1");
     expect(session.state.ticks["box-1"]?.count).toBe(1);
     session = choose(session, book, demoSystem, "c1");
+    // P37, Skip with note: the jump is taken at once and noted on §3.
+    session = withSkips(session, book, demoSystem, "note");
     expect(currentSection(book, session).id).toBe("3");
+    expect(session.state.skipped).toEqual([{ from: "1", to: "3", because: { kind: "ticked", id: "box-1", label: "§1 box" } }]);
   });
 
   it("ends the adventure when a fight with no lose link is lost", () => {

@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { isSampleArtId } from "../format/sample-art";
   import type { Section } from "../format/types";
-  import { sectionHeading } from "./wording";
+  import { sectionHeading, type ReasonText } from "./wording";
   import type { IllustrationMode } from "./dice-prefs";
   import SampleArt from "./SampleArt.svelte";
   import TickBox from "./TickBox.svelte";
@@ -23,6 +23,8 @@
     illustrations,
     onIllustrations,
     onOpenArt,
+    notes = [],
+    testOpen = true,
   }: {
     section: Section;
     ticks: { id: string; label: string; count: number }[];
@@ -33,6 +35,10 @@
     illustrations: IllustrationMode;
     onIllustrations: (mode: IllustrationMode) => void;
     onOpenArt: () => void;
+    /** P37, Skip with note: why the player landed here, one line per skipped section. */
+    notes?: ReasonText[];
+    /** P37: false while Continue is the only way on, so a test-only section offers no test. */
+    testOpen?: boolean;
   } = $props();
 
   let iconOnly = $state(false);
@@ -65,8 +71,11 @@
     </button>
   </div>
   <h1 data-testid="section-title">{sectionHeading(section.id, section.title)}</h1>
+  {#each notes as note, index (index)}
+    <p class="skip-note" data-testid="skip-note">{note.lead}{#if note.name}<strong>{note.name}</strong>{/if}{note.tail}</p>
+  {/each}
   {#each ticks as tick (tick.id)}
-    <p class="tickrow">
+    <p class="tickrow" data-testid="tickrow-{tick.id}">
       <TickBox ticked={tick.count > 0} label={tick.label} />
       <span>{tick.label}{tick.count > 0 ? `: ${tick.count}` : ""}</span>
     </p>
@@ -118,7 +127,7 @@
       <p>{paragraph}</p>
     {/each}
   </div>
-  {#if section.test && !section.choices && !section.combat}
+  {#if testOpen && section.test && !section.choices && !section.combat}
     <!-- A test-only section opens its compact test here. Beside choices or before a fight, the test is a standing card instead. -->
     <button
       id="open-test"
