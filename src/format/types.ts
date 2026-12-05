@@ -57,14 +57,34 @@ export type Condition =
   | { op: "not"; condition: Condition }
   | { op: "all"; conditions: Condition[] }
   /** Only on a choice beside a test: true while this section's held test roll has failed. */
-  | { op: "testFailed" };
+  | { op: "testFailed" }
+  /**
+   * P38: only on a plain choice beside choice tests: true once every choice test on the section has
+   * a failed roll this visit, as in "If none of these work, turn to N".
+   */
+  | { op: "allTestsFailed" };
 
+/**
+ * A choice turns to `to`, or (P38) starts its own `test`, never both. A choice test has its own pass
+ * and fail results: a pass turns to a section, and a fail with no destination leaves the player on the
+ * section with that option closed for this visit.
+ */
 export interface Choice {
   id: string;
   label: string;
-  to: string;
+  to?: string;
+  test?: TestDef;
   when?: Condition;
   effects?: Effect[];
+}
+
+/** P38: "+1 if you have the keyword X". Counted when the dice are rolled, from the keywords held then. */
+export interface KeywordBonus {
+  /** The keyword id, as `gainKeyword` stores it. */
+  keyword: string;
+  /** The keyword as the book prints it, for "+1 for the keyword Reed-mark, which you have." */
+  label: string;
+  amount: number;
 }
 
 /**
@@ -99,6 +119,14 @@ export interface TestDef {
   modifier?: number;
   /** When set, the character's bonus for this skill, or the absent-skill penalty, adjusts the target before the roll is judged. */
   skill?: string;
+  /**
+   * P38: "Test Larceny or Search": two skills, in the book's order, instead of `skill`. The player picks
+   * one before the roll (the better one is pre-selected, a tie takes the first) and the pick is fixed
+   * once the dice are rolled.
+   */
+  skills?: [string, string];
+  /** P38: bonuses for keywords the player holds when the dice are rolled. They add together. */
+  keywordBonuses?: KeywordBonus[];
   /** Absent when a pass stays on the section with nothing to apply. The section then needs choices. */
   success?: TestBranch;
   /** Absent when a fail stays on the section with nothing to apply. The section then needs choices. */
@@ -229,6 +257,19 @@ export interface PendingTest {
   roll: RollRecord;
   /** Die chosen for the next Fortune spend, or null when none is chosen. */
   selected: number | null;
+  /** P38: the choice whose own test this is. Absent for the section's test. */
+  choiceId?: string;
+  /** P38: the skill picked for a two-skill test. Re-rolls keep it; Undo turn rewinds it with the roll. */
+  skill?: string;
+}
+
+/**
+ * P38: the current section's choice tests that have failed this visit and are settled. A held failed
+ * roll is not listed here until it settles. Cleared when the player leaves, so coming back is a fresh attempt.
+ */
+export interface LaunchedTests {
+  sectionId: string;
+  failed: string[];
 }
 
 export type PendingAction = PendingCombat | PendingTest;
@@ -303,6 +344,8 @@ export interface GameState {
   forced: SkipNote | null;
   /** P37, Skip with note: the jumps taken to reach this section, oldest first, shown under its title. */
   skipped: SkipNote[];
+  /** P38: this section's settled failed choice tests. Null when there are none. */
+  launched: LaunchedTests | null;
 }
 
 export interface Session {

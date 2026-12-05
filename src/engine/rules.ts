@@ -1,6 +1,7 @@
 import { rollDice, rollDie, rollFaces, parseDice, type Rng } from "./dice";
 import { skillTestSuccess } from "./test-result";
-import { skillAdjustment } from "./skills";
+import { testTarget as targetFor, usedSkill } from "./target";
+import { choiceTests, failedChoiceTests, heldTestDef } from "./launched";
 import { applyEffects, cloneState, conditionHolds, initialSession, recordRoll } from "./state";
 import { advantageUsed, edgeNow, fightFor, fightLocked, fightTestResult } from "./fight-edge";
 import { sectionMap } from "../format/validate";
@@ -52,6 +53,8 @@ export function arrive(book: Book, system: SystemDef, state: GameState): GameSta
 function enterSection(book: Book, system: SystemDef, state: GameState): GameState {
   // A fight set-up belongs to the section it was made on.
   if (state.fight && state.fight.sectionId !== state.sectionId) state.fight = null;
+  // P38: failed choice tests belong to the visit. Arriving is a fresh attempt at every test.
+  state.launched = null;
   state.forced = null;
   const enter = sectionMap(book).get(state.sectionId)?.enter;
   if (!enter) return state;
@@ -151,7 +154,11 @@ function sectionConditions(section: Section): Condition[] {
 function sectionEffects(section: Section): Effect[] {
   return [
     ...(section.enter?.effects ?? []),
-    ...(section.choices ?? []).flatMap((choice) => choice.effects ?? []),
+    ...(section.choices ?? []).flatMap((choice) => [
+      ...(choice.effects ?? []),
+      ...(choice.test?.success?.effects ?? []),
+      ...(choice.test?.failure?.effects ?? []),
+    ]),
     ...(section.test?.success?.effects ?? []),
     ...(section.test?.failure?.effects ?? []),
     ...(section.combat?.win?.effects ?? []),
@@ -229,7 +236,7 @@ export function undo(session: Session): Session {
 
 export function visibleChoices(section: Section, state: GameState): Choice[] {
   if (lostHere(section, state) || woundAtZero(section, state) || state.forced || !choicesOpen(section, state)) return [];
-  return (section.choices ?? []).filter((choice) => !choice.when || conditionHolds(choice.when, state));
+  return (section.choices ?? []).filter((choice) => !choice.when || conditionHolds(choice.when, state, section));
 }
 
 /**
@@ -239,8 +246,11 @@ export function visibleChoices(section: Section, state: GameState): Choice[] {
 export function choicesOpen(section: Section, state: GameState): boolean {
   const pending = state.pending;
   if (!pending) return true;
-  if (pending.kind !== "test" || pending.sectionId !== section.id || !section.test) return false;
-  return resultBranch(section.test, pending.roll.success)?.to === undefined;
+  if (pending.kind !== "test" || pending.sectionId !== section.id) return false;
+  // P38: a held choice test leaves the options open only after a fail that stays here.
+  const test = heldTestDef(section, pending);
+  if (!test) return false;
+  return resultBranch(test, pending.roll.success)?.to === undefined;
 }
 
 export function choose(session: Session, book: Book, system: SystemDef, choiceId: string): Session {
@@ -249,11 +259,13 @@ export function choose(session: Session, book: Book, system: SystemDef, choiceId
   if (!choicesOpen(section, session.state)) throw new Error("Finish the current action before choosing.");
   const choice = visibleChoices(section, session.state).find((entry) => entry.id === choiceId);
   if (!choice) throw new Error("That choice is not available.");
+  const to = choice.to;
+  if (to === undefined) throw new Error("That option starts a test. Roll it instead.");
   const held = session.state.pending?.kind === "test" ? session.state.pending.roll : null;
   let state = applyEffects(session.state, system, choice.effects ?? []);
   // A held test roll was settled here: its result effects are already on the sheet. Log the roll as it leaves.
   if (held) state.rolls = recordRoll(state, held);
-  state.sectionId = choice.to;
+  state.sectionId = to;
   state.pending = null;
   return commit(session, arrive(book, system, state));
 }
@@ -284,11 +296,8 @@ export function rollTest(session: Session, book: Book, system: SystemDef, rng: R
     const taken = acceptTest(holdTestRoll(session, book, system, rng, faces), book, system);
     return { ...taken, undo: [...session.undo, cloneState(session.state)].slice(-UNDO_LIMIT) };
   }
-  const stat = session.state.stats[test.stat];
-  if (stat === undefined) throw new Error(`Missing stat ${test.stat}`);
   const parsed = parseDice(test.dice);
-  const adjustment = skillAdjustment(system, session.state.skills, test.skill);
-  const target = stat + (test.modifier ?? 0) + adjustment;
+  const target = targetFor(test, session.state, system);
   const rolled = faces ? rollFaces(parsed, faces) : rollDice(parsed, rng);
   const success = skillTestSuccess(rolled.faces, rolled.total, target);
   const branch = resultBranch(test, success);
@@ -314,19 +323,94 @@ export function rollTest(session: Session, book: Book, system: SystemDef, rng: R
   return commit(session, arrive(book, system, state));
 }
 
-/** Rolls a skill test and keeps it on this section until the player takes the result. */
-export function holdTestRoll(session: Session, book: Book, system: SystemDef, rng: Rng, faces?: readonly number[]): Session {
+/**
+ * Rolls a skill test and keeps it on this section until the player takes the result. `skill` is the
+ * player's pick on a two-skill test (P38); without it, the better skill is used.
+ */
+export function holdTestRoll(
+  session: Session,
+  book: Book,
+  system: SystemDef,
+  rng: Rng,
+  faces?: readonly number[],
+  skill?: string,
+): Session {
   const section = requireSection(book, session.state.sectionId);
   const test = section.test;
   if (!test) throw new Error("This section has no test.");
   if (session.state.forced) throw new Error("This section's jump must be taken.");
   if (session.state.pending) throw new Error("Finish the current action before rolling.");
   if (fightTestResult(section, session.state) !== null) throw new Error("This test is already settled.");
-  const roll = judgeTest(session, section, system, rng, faces);
+  const picked = pickFor(test, session.state, system, skill);
+  const roll = judgeTest(session, test, system, rng, faces, picked);
   // A result that stays here applies its effects now, so the sheet shows them while the player chooses.
   const state = applyEffects(session.state, system, stayEffects(section, test, roll.success));
-  state.pending = { kind: "test", sectionId: section.id, roll, selected: null };
+  state.pending = { kind: "test", sectionId: section.id, roll, selected: null, ...(picked ? { skill: picked } : {}) };
   return commit(session, state);
+}
+
+/** The skill stored with a held roll: only a two-skill test stores its pick. */
+function pickFor(test: TestDef, state: GameState, system: SystemDef, skill?: string): string | undefined {
+  if (!test.skills) return undefined;
+  return usedSkill(system, state.skills, test, skill);
+}
+
+/**
+ * P38: the player picks a choice test. A held failed roll on another choice test settles now, so
+ * Fortune on it ends: its roll is logged and its option stays closed for this visit. With nothing to
+ * settle, the session is returned unchanged (opening a card is not a turn).
+ */
+export function startChoiceTest(session: Session, book: Book, choiceId: string): Session {
+  const section = requireSection(book, session.state.sectionId);
+  const choice = choiceTests(section).find((entry) => entry.id === choiceId);
+  if (!choice) throw new Error("That option has no test.");
+  const held = session.state.pending;
+  if (!held || held.kind !== "test" || held.sectionId !== section.id || held.choiceId === choiceId) return session;
+  if (held.choiceId === undefined || held.roll.success) throw new Error("Finish the current action before starting another test.");
+  return commit(session, settleChoiceTest(session.state, section));
+}
+
+/** A held failed choice test, settled: logged, listed as failed, and no longer held. */
+function settleChoiceTest(state: GameState, section: Section): GameState {
+  const held = state.pending;
+  const next = cloneState(state);
+  if (!held || held.kind !== "test" || held.choiceId === undefined) return next;
+  const failed = next.launched?.sectionId === section.id ? next.launched.failed : [];
+  next.launched = { sectionId: section.id, failed: failed.includes(held.choiceId) ? failed : [...failed, held.choiceId] };
+  next.rolls = recordRoll(next, held.roll);
+  next.pending = null;
+  return next;
+}
+
+/**
+ * P38: rolls a choice's own test and holds it, as a section test is held. A pass, or a fail that names
+ * a section, is taken with `acceptTest`. A fail with no section leaves the player here: that option is
+ * closed for this visit and the others stay open. A held failed roll on another choice test settles first.
+ */
+export function rollChoiceTest(
+  session: Session,
+  book: Book,
+  system: SystemDef,
+  choiceId: string,
+  rng: Rng,
+  faces?: readonly number[],
+  skill?: string,
+): Session {
+  const section = requireSection(book, session.state.sectionId);
+  if (session.state.forced) throw new Error("This section's jump must be taken.");
+  const choice = visibleChoices(section, session.state).find((entry) => entry.id === choiceId);
+  const test = choice?.test;
+  if (!choice || !test) throw new Error("That option has no test.");
+  const started = startChoiceTest(session, book, choiceId);
+  let state = started.state;
+  if (state.pending) throw new Error("Finish the current action before rolling.");
+  if (failedChoiceTests(section, state).has(choiceId)) throw new Error("This test has already failed. Choose another option.");
+  const picked = pickFor(test, state, system, skill);
+  const roll = judgeTest(started, test, system, rng, faces, picked);
+  state = applyEffects(state, system, stayEffects(section, test, roll.success));
+  state.pending = { kind: "test", sectionId: section.id, roll, selected: null, choiceId, ...(picked ? { skill: picked } : {}) };
+  // Settling the earlier roll and this roll are one turn.
+  return { bookId: session.bookId, state, undo: [...session.undo, cloneState(session.state)].slice(-UNDO_LIMIT) };
 }
 
 /** Chooses one die for the next Fortune spend. Choosing it again clears the choice. This is not an undo step. */
@@ -354,7 +438,7 @@ export function rerollTestDie(
     throw new Error("There is no test to reroll.");
   }
   const section = requireSection(book, pending.sectionId);
-  const test = section.test;
+  const test = heldTestDef(section, pending);
   if (!test) throw new Error("This section has no test.");
   if (!Number.isInteger(index) || index < 0 || index >= pending.roll.faces.length) {
     throw new Error("That die is not in this roll.");
@@ -366,15 +450,15 @@ export function rerollTestDie(
   const faces = pending.roll.faces.slice();
   faces[index] = nextFace;
   const rolled = rollFaces(parsed, faces);
-  const success = skillTestSuccess(rolled.faces, rolled.total, testTarget(session, section, system));
+  // P38: a re-roll keeps the skill picked for the roll.
+  const success = skillTestSuccess(rolled.faces, rolled.total, targetFor(test, session.state, system, pending.skill));
   const spend: Effect = { op: "adjustStat", stat: system.fortuneStat, by: -system.fortuneRerollCost };
   let state =
     success === pending.roll.success
       ? applyEffects(session.state, system, [spend])
       : resettle(session, system, section, test, pending.roll.success, success);
   state.pending = {
-    kind: "test",
-    sectionId: pending.sectionId,
+    ...pending,
     selected: null,
     roll: { ...pending.roll, faces: rolled.faces, total: rolled.total, success },
   };
@@ -388,9 +472,18 @@ export function acceptTest(session: Session, book: Book, system: SystemDef): Ses
     throw new Error("There is no test to take.");
   }
   const section = requireSection(book, pending.sectionId);
-  const test = section.test;
+  const test = heldTestDef(section, pending);
   if (!test) throw new Error("This section has no test.");
   const branch = resultBranch(test, pending.roll.success);
+  if (pending.choiceId !== undefined) {
+    // P38: a choice test's pass, or a fail that names a section, turns there.
+    if (branch?.to === undefined) throw new Error("This result stays here. Choose another option.");
+    const state = applyEffects(session.state, system, branch.effects ?? []);
+    state.rolls = recordRoll(state, pending.roll);
+    state.pending = null;
+    state.sectionId = branch.to;
+    return commit(session, arrive(book, system, state));
+  }
   if (section.combat?.afterTest && branch?.to === undefined) {
     // P35: the result opens the fight on this section. Its steps, such as a Wound, apply before round 1.
     const state = applyEffects(session.state, system, branch?.effects ?? []);
@@ -694,7 +787,9 @@ function resettle(session: Session, system: SystemDef, section: Section, test: T
       const spent = cost * (rerolls + 1);
       return applyEffects(base, system, [{ op: "adjustStat", stat: fortune, by: -spent }, ...after]);
     }
-    if (earlier.pending?.kind !== "test") break;
+    // Only re-rolls of this same roll count. A settled roll on another choice test (P38) ends the run.
+    const current = session.state.pending;
+    if (earlier.pending?.kind !== "test" || current?.kind !== "test" || earlier.pending.choiceId !== current.choiceId) break;
     rerolls += 1;
   }
   const undoStats: Effect[] = before.flatMap((effect) => (effect.op === "adjustStat" ? [{ ...effect, by: -effect.by }] : []));
@@ -714,13 +809,12 @@ export function currentSection(book: Book, session: Session): Section {
 
 function judgeTest(
   session: Session,
-  section: Section,
+  test: TestDef,
   system: SystemDef,
   rng: Rng,
   faces?: readonly number[],
+  skill?: string,
 ): RollRecord {
-  const test = section.test;
-  if (!test) throw new Error("This section has no test.");
   const parsed = parseDice(test.dice);
   const rolled = faces ? rollFaces(parsed, faces) : rollDice(parsed, rng);
   return {
@@ -729,16 +823,9 @@ function judgeTest(
     dice: test.dice,
     faces: rolled.faces,
     total: rolled.total,
-    success: skillTestSuccess(rolled.faces, rolled.total, testTarget(session, section, system)),
+    // The target counts the keywords held now, as the dice are rolled (P38).
+    success: skillTestSuccess(rolled.faces, rolled.total, targetFor(test, session.state, system, skill)),
   };
-}
-
-function testTarget(session: Session, section: Section, system: SystemDef): number {
-  const test = section.test;
-  if (!test) throw new Error("This section has no test.");
-  const stat = session.state.stats[test.stat];
-  if (stat === undefined) throw new Error(`Missing stat ${test.stat}`);
-  return stat + (test.modifier ?? 0) + skillAdjustment(system, session.state.skills, test.skill);
 }
 
 function completedRounds(pending: PendingAction | null, sectionId: string): number {

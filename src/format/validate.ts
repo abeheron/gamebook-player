@@ -8,6 +8,7 @@ import type {
   FightCondition,
   FightEdge,
   Illustration,
+  KeywordBonus,
   NamedValue,
   Section,
   SectionEnter,
@@ -36,7 +37,7 @@ const FORBIDDEN_KEYS = new Set(["__proto__", "prototype", "constructor"]);
 
 const EFFECT_OPS = new Set(["addItem", "removeItem", "gainKeyword", "tick", "adjustStat", "adjustGold"]);
 const EDGES = new Set<string>(["advantage", "disadvantage"]);
-const CONDITION_OPS = new Set(["hasItem", "keyword", "ticked", "statAtLeast", "not", "all", "testFailed"]);
+const CONDITION_OPS = new Set(["hasItem", "keyword", "ticked", "statAtLeast", "not", "all", "testFailed", "allTestsFailed"]);
 
 export function validateSystem(input: unknown): SystemDef {
   const root = record(input, "system");
@@ -139,7 +140,10 @@ export function validateBook(input: unknown, system: SystemDef): Book {
   if (!ids.has(start)) fail("book.start", "unknown section");
   for (const section of sections) {
     for (const choice of section.choices ?? []) {
-      if (!ids.has(choice.to)) fail(`book.sections.${section.id}`, `choice ${choice.id} leaves the book`);
+      if (choice.to !== undefined && !ids.has(choice.to)) fail(`book.sections.${section.id}`, `choice ${choice.id} leaves the book`);
+      for (const branch of [choice.test?.success, choice.test?.failure]) {
+        if (branch?.to !== undefined && !ids.has(branch.to)) fail(`book.sections.${section.id}.choices`, `choice ${choice.id} test has an unknown destination`);
+      }
     }
     if (section.test) {
       for (const branch of [section.test.success, section.test.failure]) {
@@ -207,8 +211,11 @@ function validateSection(input: unknown, path: string, system: SystemDef): Secti
   if ("test" in root) section.test = validateTest(root.test, `${path}.test`, system, "combat" in root);
   if ("choices" in root) {
     const besideTest = section.test !== undefined;
-    section.choices = arrayOf(root.choices, `${path}.choices`, 1, 12).map((entry, index) =>
-      validateChoice(entry, `${path}.choices[${index}]`, system, besideTest),
+    const entries = arrayOf(root.choices, `${path}.choices`, 1, 12);
+    // P38: `allTestsFailed` needs choice tests beside it on the same section.
+    const besideChoiceTests = entries.some((entry) => entry !== null && typeof entry === "object" && "test" in entry);
+    section.choices = entries.map((entry, index) =>
+      validateChoice(entry, `${path}.choices[${index}]`, system, besideTest, besideChoiceTests),
     );
   }
   if ("combat" in root) section.combat = validateCombat(root.combat, `${path}.combat`, system);
@@ -233,6 +240,18 @@ function validateExits(section: Section, path: string): void {
     return;
   }
   if (!choices && !test) fail(path, "a section needs choices, a test, or a combat");
+  const launched = (choices ?? []).filter((choice) => choice.test !== undefined);
+  if (launched.length > 0) {
+    // P38: choice tests. Each has its own results, so the section has no test of its own.
+    if (test) fail(`${path}.test`, "a section with choice tests cannot also have a section test");
+    if (new Set((choices ?? []).map((choice) => choice.id)).size !== (choices ?? []).length) fail(`${path}.choices`, "duplicate choice id");
+    (choices ?? []).forEach((choice, index) => {
+      if (choice.test?.failure?.to !== undefined || !choice.test) return;
+      // A fail that stays here needs another way on: a plain option, or another test whose fail turns away.
+      const other = (choices ?? []).some((entry) => entry !== choice && (entry.test === undefined || entry.test.failure?.to !== undefined));
+      if (!other) fail(`${path}.choices[${index}].test.failure`, "a fail that stays here needs another option on the section");
+    });
+  }
   if (!test) return;
   const open = (choices ?? []).filter((choice) => !failOnly(choice.when));
   if (test.success?.to === undefined && open.length === 0) {
@@ -285,15 +304,28 @@ function validateIllustration(input: unknown, path: string): Illustration {
   };
 }
 
-function validateChoice(input: unknown, path: string, system: SystemDef, besideTest: boolean): Choice {
+function validateChoice(input: unknown, path: string, system: SystemDef, besideTest: boolean, besideChoiceTests = false): Choice {
   const root = record(input, path);
-  requireKeys(root, ["id", "label", "to", "when", "effects"], path, ["when", "effects"]);
+  requireKeys(root, ["id", "label", "to", "test", "when", "effects"], path, ["to", "test", "when", "effects"]);
   const choice: Choice = {
     id: identifier(root.id, `${path}.id`),
     label: text(root.label, `${path}.label`, 1, 160),
-    to: sectionId(root.to, `${path}.to`),
   };
-  if ("when" in root) choice.when = validateCondition(root.when, `${path}.when`, system, 0, besideTest);
+  // P38: a choice turns to a section or starts its own test, never both.
+  if (("to" in root) === ("test" in root)) fail(path, "a choice needs a destination or a test, not both");
+  if ("to" in root) choice.to = sectionId(root.to, `${path}.to`);
+  if ("test" in root) {
+    if (besideTest) fail(`${path}.test`, "a section with a section test cannot also have choice tests");
+    if ("effects" in root) fail(`${path}.effects`, "a choice test's steps go on its results");
+    const test = validateTest(root.test, `${path}.test`, system, false);
+    if (test.success?.to === undefined) fail(`${path}.test.success`, "a choice test's pass needs a destination");
+    choice.test = test;
+  }
+  if ("when" in root) {
+    // Fail-only conditions belong on plain options, not on an option that starts a test.
+    const plain = choice.test === undefined;
+    choice.when = validateCondition(root.when, `${path}.when`, system, 0, plain && besideTest, plain && besideChoiceTests);
+  }
   if ("effects" in root) {
     choice.effects = arrayOf(root.effects, `${path}.effects`, 1, 8).map((entry, index) =>
       validateEffect(entry, `${path}.effects[${index}]`, system),
@@ -304,9 +336,11 @@ function validateChoice(input: unknown, path: string, system: SystemDef, besideT
 
 function validateTest(input: unknown, path: string, system: SystemDef, beforeFight: boolean): TestDef {
   const root = record(input, path);
-  requireKeys(root, ["id", "label", "dice", "stat", "modifier", "skill", "success", "failure", "optional"], path, [
+  requireKeys(root, ["id", "label", "dice", "stat", "modifier", "skill", "skills", "keywordBonuses", "success", "failure", "optional"], path, [
     "modifier",
     "skill",
+    "skills",
+    "keywordBonuses",
     "success",
     "failure",
     "optional",
@@ -326,7 +360,33 @@ function validateTest(input: unknown, path: string, system: SystemDef, beforeFig
   }
   if ("modifier" in root) test.modifier = integer(root.modifier, `${path}.modifier`, -20, 20);
   if ("skill" in root) test.skill = knownSkill(root.skill, `${path}.skill`, system);
+  if ("skills" in root) {
+    // P38: "Test Larceny or Search": two different skills, in the book's order, instead of `skill`.
+    if ("skill" in root) fail(`${path}.skills`, "use skill or skills, not both");
+    const list = arrayOf(root.skills, `${path}.skills`, 2, 2).map((entry, index) => knownSkill(entry, `${path}.skills[${index}]`, system));
+    const [first, second] = list;
+    if (first === undefined || second === undefined || first === second) fail(`${path}.skills`, "expected two different skills");
+    test.skills = [first, second];
+  }
+  if ("keywordBonuses" in root) {
+    const bonuses = arrayOf(root.keywordBonuses, `${path}.keywordBonuses`, 1, 6).map((entry, index) =>
+      validateKeywordBonus(entry, `${path}.keywordBonuses[${index}]`),
+    );
+    if (new Set(bonuses.map((bonus) => bonus.keyword)).size !== bonuses.length) fail(`${path}.keywordBonuses`, "duplicate keyword");
+    test.keywordBonuses = bonuses;
+  }
   return test;
+}
+
+/** P38: "+1 if you have the keyword Reed-mark". A keyword that makes a test harder is not supported. */
+function validateKeywordBonus(input: unknown, path: string): KeywordBonus {
+  const root = record(input, path);
+  requireKeys(root, ["keyword", "label", "amount"], path);
+  return {
+    keyword: identifier(root.keyword, `${path}.keyword`),
+    label: text(root.label, `${path}.label`, 1, 80),
+    amount: integer(root.amount, `${path}.amount`, 1, 6),
+  };
 }
 
 function validateBranch(input: unknown, path: string, system: SystemDef, beforeFight: boolean): TestBranch {
@@ -445,14 +505,29 @@ function validateEffect(input: unknown, path: string, system: SystemDef): Effect
   };
 }
 
-/** `testFailed` is allowed only on a choice beside a test, and not under `not`. */
-function validateCondition(input: unknown, path: string, system: SystemDef, depth: number, besideTest = false): Condition {
+/**
+ * `testFailed` is allowed only on a choice beside a test, and (P38) `allTestsFailed` only on a plain
+ * choice beside choice tests. Neither is allowed under `not`.
+ */
+function validateCondition(
+  input: unknown,
+  path: string,
+  system: SystemDef,
+  depth: number,
+  besideTest = false,
+  besideChoiceTests = false,
+): Condition {
   if (depth > 6) fail(path, "condition is nested too deeply");
   const root = record(input, path);
   const op = root.op;
   if (typeof op !== "string" || !CONDITION_OPS.has(op)) fail(path, "condition is not allowed");
   if (op === "testFailed") {
     if (!besideTest) fail(path, "testFailed needs a test on the same section");
+    requireKeys(root, ["op"], path);
+    return { op };
+  }
+  if (op === "allTestsFailed") {
+    if (!besideChoiceTests) fail(path, "allTestsFailed needs choice tests on the same section");
     requireKeys(root, ["op"], path);
     return { op };
   }
@@ -482,7 +557,7 @@ function validateCondition(input: unknown, path: string, system: SystemDef, dept
   return {
     op: "all",
     conditions: arrayOf(root.conditions, `${path}.conditions`, 1, 8).map((entry, index) =>
-      validateCondition(entry, `${path}.conditions[${index}]`, system, depth + 1, besideTest),
+      validateCondition(entry, `${path}.conditions[${index}]`, system, depth + 1, besideTest, besideChoiceTests),
     ),
   };
 }

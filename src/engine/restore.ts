@@ -2,8 +2,9 @@ import type { Book, GameState, RollRecord, Session, SystemDef, WeaponType } from
 import { WEAPONS } from "./creation";
 import { sectionMap } from "../format/validate";
 import { parseDice } from "./dice";
-import { skillAdjustment } from "./skills";
 import { skillTestSuccess } from "./test-result";
+import { testTarget } from "./target";
+import { choiceTests, heldTestDef } from "./launched";
 
 const ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
 
@@ -47,6 +48,7 @@ function isState(value: unknown, book: Book, system: SystemDef): value is GameSt
   if (!isFight(value.fight, value.sectionId as string, book)) return false;
   if (!isForced(value.forced, value.sectionId as string, book)) return false;
   if (!isSkipped(value.skipped, value.sectionId as string, book)) return false;
+  if (!isLaunched(value.launched, value.sectionId as string, book)) return false;
   // A settled test before a fight cannot also be held as a roll.
   if (isRecord(value.fight) && value.fight.test !== undefined && isRecord(value.pending) && value.pending.kind === "test") return false;
   if (value.pending === null) return true;
@@ -61,26 +63,38 @@ function isState(value: unknown, book: Book, system: SystemDef): value is GameSt
     return typeof round === "number" && Number.isInteger(round) && round >= 1 && round < combat.rounds;
   }
   if (pending.kind !== "test") return false;
-  return isHeldTest(
-    pending,
-    value.sectionId as string,
-    value.stats as Record<string, number>,
-    value.skills as GameState["skills"],
-    book,
-    system,
-  );
+  // P38: a held choice test cannot also be listed as settled.
+  if (isRecord(value.launched) && Array.isArray(value.launched.failed) && value.launched.failed.includes(pending.choiceId)) return false;
+  return isHeldTest(pending, value as unknown as GameState, book, system);
 }
 
-function isHeldTest(
-  pending: Record<string, unknown>,
-  sectionId: string,
-  stats: Record<string, number>,
-  skills: GameState["skills"],
-  book: Book,
-  system: SystemDef,
-): boolean {
-  const test = sectionMap(book).get(sectionId)?.test;
+/** P38: settled failed choice tests on this section, each listed once. Older saves have none. */
+function isLaunched(value: unknown, sectionId: string, book: Book): boolean {
+  if (value === null) return true;
+  if (!isRecord(value) || Object.keys(value).length !== 2 || value.sectionId !== sectionId) return false;
+  const section = sectionMap(book).get(sectionId);
+  if (!section) return false;
+  const ids = new Set(choiceTests(section).map((choice) => choice.id));
+  const failed = value.failed;
+  if (!Array.isArray(failed) || failed.length === 0 || new Set(failed).size !== failed.length) return false;
+  return failed.every((id) => typeof id === "string" && ids.has(id));
+}
+
+/**
+ * A held roll matches its test: the section's, or (P38) a choice's own test, named by `choiceId`. A
+ * two-skill test stores the picked skill, and the target is worked out as the roll did.
+ */
+function isHeldTest(pending: Record<string, unknown>, state: GameState, book: Book, system: SystemDef): boolean {
+  const section = sectionMap(book).get(state.sectionId);
+  if (!section) return false;
+  for (const key of Object.keys(pending)) if (!["kind", "sectionId", "roll", "selected", "choiceId", "skill"].includes(key)) return false;
+  if (pending.choiceId !== undefined && (typeof pending.choiceId !== "string" || !choiceTests(section).some((choice) => choice.id === pending.choiceId))) {
+    return false;
+  }
+  const test = heldTestDef(section, { ...(typeof pending.choiceId === "string" ? { choiceId: pending.choiceId } : {}) });
   if (!test || !isRoll(pending.roll) || pending.roll.id !== test.id || pending.roll.dice !== test.dice) return false;
+  // Only a two-skill test stores its pick, and the pick is one of its two skills.
+  if (test.skills ? typeof pending.skill !== "string" || !test.skills.includes(pending.skill) : pending.skill !== undefined) return false;
   let parsed;
   try {
     parsed = parseDice(test.dice);
@@ -91,9 +105,8 @@ function isHeldTest(
   if (pending.roll.faces.some((face) => face < 1 || face > parsed.sides)) return false;
   const total = pending.roll.faces.reduce((sum, face) => sum + face, parsed.modifier);
   if (pending.roll.total !== total) return false;
-  const stat = stats[test.stat];
-  if (stat === undefined) return false;
-  const target = stat + (test.modifier ?? 0) + skillAdjustment(system, skills, test.skill);
+  if (state.stats[test.stat] === undefined) return false;
+  const target = testTarget(test, state, system, typeof pending.skill === "string" ? pending.skill : undefined);
   if (pending.roll.success !== skillTestSuccess(pending.roll.faces, total, target)) return false;
   if (pending.selected === null) return true;
   return typeof pending.selected === "number" && Number.isInteger(pending.selected) && pending.selected >= 0 && pending.selected < pending.roll.faces.length;

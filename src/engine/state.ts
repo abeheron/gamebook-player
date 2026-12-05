@@ -1,4 +1,5 @@
-import type { Character, Condition, Effect, GameState, Session, SystemDef } from "../format/types";
+import type { Character, Condition, Effect, GameState, Section, Session, SystemDef } from "../format/types";
+import { allChoiceTestsFailed } from "./launched";
 
 const ROLL_LIMIT = 40;
 
@@ -23,6 +24,7 @@ export function initialState(sectionId: string, character: Character): GameState
     fight: null,
     forced: null,
     skipped: [],
+    launched: null,
   };
 }
 
@@ -30,7 +32,11 @@ export function initialSession(bookId: string, sectionId: string, character: Cha
   return { bookId, state: initialState(sectionId, character), undo: [] };
 }
 
-export function conditionHolds(condition: Condition, state: GameState): boolean {
+/**
+ * `section` is the section the condition sits on. Only `allTestsFailed` (P38) needs it; without it
+ * that condition is false.
+ */
+export function conditionHolds(condition: Condition, state: GameState, section?: Section): boolean {
   switch (condition.op) {
     case "hasItem":
       return state.items.some((item) => item.id === condition.id);
@@ -45,14 +51,16 @@ export function conditionHolds(condition: Condition, state: GameState): boolean 
       return value !== undefined && value >= condition.value;
     }
     case "not":
-      return !conditionHolds(condition.condition, state);
+      return !conditionHolds(condition.condition, state, section);
     case "all":
-      return condition.conditions.every((entry) => conditionHolds(entry, state));
+      return condition.conditions.every((entry) => conditionHolds(entry, state, section));
     case "testFailed": {
       // Only a held roll on this section counts. No roll yet, or a pass, keeps the choice locked.
       const pending = state.pending;
-      return pending?.kind === "test" && pending.sectionId === state.sectionId && !pending.roll.success;
+      return pending?.kind === "test" && pending.sectionId === state.sectionId && pending.choiceId === undefined && !pending.roll.success;
     }
+    case "allTestsFailed":
+      return section !== undefined && section.id === state.sectionId && allChoiceTestsFailed(section, state);
     default: {
       const unreachable: never = condition;
       throw new Error(`Unknown condition ${JSON.stringify(unreachable)}`);
