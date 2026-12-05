@@ -1191,6 +1191,21 @@ h2 {
   font-weight: 700;
 }
 
+/* P37, Never skip: the must-go reason at the top of a muted test or fight card on Test & fight. */
+.held-why {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--chip);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.held-why strong {
+  font-weight: 700;
+}
+
 /* P37, Skip with note: the line under the landing section's title. */
 .skip-note {
   margin: 0 0 14px;

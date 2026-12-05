@@ -7,7 +7,7 @@
   import { autoRerolledDie, edgeNow, fightFor, fightLocked, fightTestResult } from "../engine/fight-edge";
   import { canRestore } from "../engine/restore";
   import { applyEffects, conditionHolds, initialSession } from "../engine/state";
-  import { acceptTest, adventureOver, choicesOpen, choose, combatRoundStart, currentSection, endedBy, holdTestRoll, keywordLabel, rerollCombatDie, rerollFinalRound, rerollTestDie, rollCombatRound, selectTestDie, skipTest, startSession, takeJump, tickFightBox, undo, withSkips, type SkipMode } from "../engine/rules";
+  import { acceptTest, adventureOver, choicesOpen, choose, combatRoundStart, currentSection, endedBy, holdTestRoll, keywordLabel, rerollCombatDie, rerollFinalRound, rerollTestDie, rollCombatRound, selectTestDie, skipTest, startSession, takeJump, tickFightBox, undo, withSkips, woundHeld, type SkipMode } from "../engine/rules";
   import { outcomeLabel, rerollOrder, skippedLine, stake, waitingLine } from "./fight-wording";
   import { skillAdjustment } from "../engine/skills";
   import { playDiceSound, stopDiceSound } from "./dice-audio";
@@ -29,7 +29,7 @@
   import Sheet from "./Sheet.svelte";
   import SkillTest from "./SkillTest.svelte";
   import { formatSaveClock, noteKind, readSaveHook, SAVING_DELAY_MS, type SettledSave } from "./save-status";
-  import { blockedBecause, FIGHT_OVER_WHY, gameOverLine, missingKeywordReason, mustGoReason, plainReason, rollFormula, sectionTitle, skillClause, skippedNote, statLabel, testName, ticksOnSection, woundOverLine, WOUND_OVER_WHY, type ReasonText } from "./wording";
+  import { blockedBecause, FIGHT_OVER_WHY, gameOverLine, missingKeywordReason, mustGoReason, plainReason, rollFormula, sectionTitle, skillClause, skippedNote, statLabel, testName, ticksOnSection, woundHeldHint, woundOverLine, WOUND_HELD_STAKE, WOUND_OVER_WHY, type ReasonText } from "./wording";
 
   type ViewName = "read" | "sheet" | "test" | "log" | "rules" | "library";
   type ViewMark = { view: ViewName; scroll: number };
@@ -273,6 +273,13 @@
   );
   /** P37, Never skip: this section's enter jump applies, so Continue is the only way on. */
   const forced = $derived(session.state.forced?.from === section.id ? session.state.forced : null);
+  /**
+   * P37: a stay-here Wound took Vitality to 0 while the roll is held. The test card and Fortune stay;
+   * "Fail · The adventure ends" takes the result, and the choices wait.
+   */
+  const heldWound = $derived(!arrival && woundHeld(book, session.state));
+  /** P37, Never skip: the reason the muted test and fight cards give on Test & fight. */
+  const forcedBecause = $derived(forced ? mustGoReason(forced.because, forced.to) : null);
   const skipNotes = $derived<ReasonText[]>(session.state.skipped.map((note) => skippedNote(note)));
   /** P32: a test with choices beside it is a standing card, always shown, with no Close. P35: so is a test before a fight. */
   const standingTest = $derived(Boolean(section.test && (section.choices || section.combat)));
@@ -291,7 +298,9 @@
   );
   /** Outcome buttons for results that open the fight. A result that turns away keeps the "Pass → §N" form. */
   const passStake = $derived(preFight && !section.test?.success?.to ? outcomeLabel("Pass", passStakeWords) : "");
-  const failStake = $derived(preFight && !section.test?.failure?.to ? outcomeLabel("Fail", failStakeWords) : "");
+  const failStake = $derived(
+    preFight && !section.test?.failure?.to ? outcomeLabel("Fail", failStakeWords) : heldWound ? outcomeLabel("Fail", WOUND_HELD_STAKE) : "",
+  );
   /** An optional test takes the fail result on a skip: "Skip · Fight without Advantage". */
   const skipLabel = $derived(preFight && section.test?.optional ? outcomeLabel("Skip", failStakeWords) : "");
   const combatBoxes = $derived(
@@ -321,8 +330,8 @@
   );
   /** P37, Never skip: a held section's test or fight is listed, disabled, with the same reason as its choices. */
   const forcedRows = $derived.by(() => {
-    if (!forced) return choiceRows;
-    const because = mustGoReason(forced.because, forced.to);
+    if (!forced || !forcedBecause) return choiceRows;
+    const because = forcedBecause;
     const extra: typeof choiceRows = [];
     if (section.test) extra.push({ id: "held-test", label: section.test.label, to: "", available: false, because });
     if (section.combat) extra.push({ id: "held-fight", label: section.combat.label, to: "", available: false, because });
@@ -371,7 +380,10 @@
   const failTitle = $derived(failTo ? sectionTitle(book.sections, failTo) : "");
   /** P35: the settled card keeps its result and buttons; only a skip adds a muted line. */
   const testHint = $derived(
-    preFight ? (fightResult === "skipped" ? skippedLine(failStakeWords) : "") : section.test ? stayHint(section.test, heldRoll) : "",
+    preFight
+      ? fightResult === "skipped" ? skippedLine(failStakeWords) : ""
+      : heldWound ? woundHeldHint(fortuneNow >= demoSystem.fortuneRerollCost)
+      : section.test ? stayHint(section.test, heldRoll) : "",
   );
   /** P32: after a pass that turns to a section, Pass is the only way on, so the choices go. */
   const passWaiting = $derived(Boolean(heldRoll?.success && passTo));
@@ -977,7 +989,7 @@
               {/if}
               {#if section.combat}
                 {@render fightCard()}
-              {:else if !section.test || (standingTest && !passWaiting)}
+              {:else if !section.test || (standingTest && !passWaiting && !heldWound)}
                 <Choices rows={choiceRows} {ready} {onChoose} lead={standingTest ? "Or choose:" : ""} />
               {/if}
             {/if}
@@ -1125,6 +1137,7 @@
       onSkip={section.test.optional && !heldTest && !fightResult ? onSkipTest : undefined}
       {skipLabel}
       plainResult={preFight}
+      heldBecause={forcedBecause}
       fortune={fortuneNow}
       fortuneMax={fortuneStat?.max ?? 0}
       fortuneCost={demoSystem.fortuneRerollCost}
@@ -1162,6 +1175,7 @@
       {rollingIndexes}
       locked={combatLocked}
       waiting={combatWaiting}
+      heldBecause={forcedBecause}
       edge={combatEdge}
       order={combatOrder}
       boxes={combatBoxes}

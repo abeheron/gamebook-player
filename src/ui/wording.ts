@@ -187,3 +187,13 @@ export function woundOverLine(sectionId: string): string {
 export const FIGHT_OVER_WHY = "This fight has no losing section, so a defeat ends the adventure.";
 /** P37: the muted line under a test Wound that took Vitality to 0. */
 export const WOUND_OVER_WHY = "A Wound took your Vitality to 0, so the adventure ends.";
+
+/** P37: the take-result button while a stay-here Wound to 0 is held: "Fail · The adventure ends". */
+export const WOUND_HELD_STAKE = "the adventure ends";
+
+/** P37: the muted line under a held stay-here Wound that took Vitality to 0. */
+export function woundHeldHint(canReroll: boolean): string {
+  return canReroll
+    ? "The Wound takes your Vitality to 0. Spend Fortune to re-roll, or take the result."
+    : "The Wound takes your Vitality to 0. Take the result.";
+}

@@ -9,6 +9,7 @@ import {
   endedBy,
   holdTestRoll,
   rollCombatRound,
+  skipTest,
   startSession,
   takeJump,
   undo,
@@ -119,6 +120,19 @@ describe("P37 skipped sections", () => {
     expect(on.state.skipped).toEqual([]);
     expect(undo(on).state.forced).toEqual(held.state.forced);
     expect(canRestore(held, p37Book, demoSystem)).toBe(true);
+  });
+
+  it("Never skip holds a section with a test and a fight: rolling stays disabled until Continue", () => {
+    const held = walk(marsh(), "reed-hut", "take-mark", "heron-pool");
+    expect(held.state.sectionId).toBe("50");
+    expect(held.state.forced).toEqual({ from: "50", to: "90", because: keyword });
+    expect(() => holdTestRoll(held, p37Book, demoSystem, ones)).toThrow(/jump must be taken/);
+    expect(() => skipTest(held, p37Book, demoSystem)).toThrow();
+    expect(takeJump(held, p37Book, demoSystem).state.sectionId).toBe("90");
+    // Without the keyword the heron pool reads on: the test comes before the fight.
+    const open = walk(marsh(), "heron-pool");
+    expect(open.state.forced).toBeNull();
+    expect(holdTestRoll(open, p37Book, demoSystem, ones).state.pending?.kind).toBe("test");
   });
 
   it("Never skip holds the player on a ticked-box jump, without ticking the box again", () => {

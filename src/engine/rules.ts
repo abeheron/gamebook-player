@@ -187,9 +187,23 @@ const VITALITY = "vitality";
 
 /**
  * P37: a test result's Wound took Vitality to 0 on this section. A test before a fight is left to
- * the fight, as in P35. A held roll counts once its result is on the sheet.
+ * the fight, as in P35. While the roll is still held it is not over yet (see `woundHeld`).
  */
 function woundedOut(section: Section, state: GameState): boolean {
+  return woundAtZero(section, state) && !testHeldHere(section, state);
+}
+
+/**
+ * P37: a stay-here Wound has taken Vitality to 0 but the roll is still held. The test card and
+ * Fortune stay as on any held test; a re-roll that turns the fail into a pass takes the Wound back.
+ * The choices wait, and taking the result (`acceptTest`) ends the adventure.
+ */
+export function woundHeld(book: Book, state: GameState): boolean {
+  const section = sectionMap(book).get(state.sectionId);
+  return section !== undefined && woundAtZero(section, state) && testHeldHere(section, state);
+}
+
+function woundAtZero(section: Section, state: GameState): boolean {
   const test = section.test;
   if (!test || section.combat) return false;
   const wounds = [test.success, test.failure].some((branch) =>
@@ -197,6 +211,10 @@ function woundedOut(section: Section, state: GameState): boolean {
   );
   const vitality = state.stats[VITALITY];
   return wounds && vitality !== undefined && vitality <= 0;
+}
+
+function testHeldHere(section: Section, state: GameState): boolean {
+  return state.pending?.kind === "test" && state.pending.sectionId === section.id;
 }
 
 export function undo(session: Session): Session {
@@ -210,7 +228,7 @@ export function undo(session: Session): Session {
 }
 
 export function visibleChoices(section: Section, state: GameState): Choice[] {
-  if (lostHere(section, state) || woundedOut(section, state) || state.forced || !choicesOpen(section, state)) return [];
+  if (lostHere(section, state) || woundAtZero(section, state) || state.forced || !choicesOpen(section, state)) return [];
   return (section.choices ?? []).filter((choice) => !choice.when || conditionHolds(choice.when, state));
 }
 
@@ -341,7 +359,6 @@ export function rerollTestDie(
   if (!Number.isInteger(index) || index < 0 || index >= pending.roll.faces.length) {
     throw new Error("That die is not in this roll.");
   }
-  if (woundedOut(section, session.state)) throw new Error("The adventure is over.");
   const fortune = session.state.stats[system.fortuneStat];
   if (fortune === undefined || fortune < system.fortuneRerollCost) throw new Error("Not enough Fortune.");
   const parsed = parseDice(test.dice);
@@ -387,7 +404,15 @@ export function acceptTest(session: Session, book: Book, system: SystemDef): Ses
     };
     return commit(session, beforeRoundOne(book, system, section, state));
   }
-  if (branch?.to === undefined) throw new Error("This result stays here. Choose from the options.");
+  if (branch?.to === undefined) {
+    // P37: a stay-here Wound took Vitality to 0. Its effects are already on the sheet; taking the
+    // result settles the roll here and the adventure ends.
+    if (!woundAtZero(section, session.state)) throw new Error("This result stays here. Choose from the options.");
+    const state = cloneState(session.state);
+    state.rolls = recordRoll(state, pending.roll);
+    state.pending = null;
+    return commit(session, state);
+  }
   const state = applyEffects(session.state, system, branch.effects ?? []);
   state.rolls = recordRoll(state, pending.roll);
   state.pending = null;

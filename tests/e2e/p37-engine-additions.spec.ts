@@ -131,6 +131,37 @@ test("Never skip: a keyword skip shows the section with Continue → §90 and ev
   await expect(page.getByTestId("jump-continue")).toBeVisible();
 });
 
+test("Never skip: on Test & fight the muted test and fight cards give the must-go reason", async ({ page }) => {
+  await openMarsh(page);
+  await takeReedMark(page);
+  await go(page, "heron-pool", "The heron pool");
+  await expect(page.getByTestId("jump-continue-to")).toHaveText("§90");
+  await expect(page.getByTestId("choice-why-held-test")).toHaveText("You have the keyword Reed-mark, so you must go to §90.");
+  await page.getByTestId("side-test").click();
+  const reason = "You have the keyword Reed-mark, so you must go to §90.";
+  await expect(page.getByTestId("test-held-why")).toHaveText(reason);
+  await expect(page.getByTestId("test-held-why").locator("strong")).toHaveText("Reed-mark");
+  await expect(page.getByTestId("fight-held-why")).toHaveText(reason);
+  await expect(page.getByTestId("fight-held-why").locator("strong")).toHaveText("Reed-mark");
+  await expect(page.getByTestId("combat-waiting")).toHaveCount(0);
+  await expect(page.getByTestId("roll-test")).toBeDisabled();
+  await expect(page.getByTestId("roll-combat")).toBeDisabled();
+  await expect(page.getByTestId("jump-continue")).toHaveCount(0);
+  await page.getByTestId("side-read").click();
+  await page.getByTestId("jump-continue").click();
+  await expect(page.getByTestId("section-title")).toHaveText("The reed path");
+});
+
+test("without the keyword the heron pool's test and fight cards carry no must-go reason", async ({ page }) => {
+  await openMarsh(page);
+  await go(page, "heron-pool", "The heron pool");
+  await expect(page.getByTestId("jump-continue")).toHaveCount(0);
+  await page.getByTestId("side-test").click();
+  await expect(page.getByTestId("test-held-why")).toHaveCount(0);
+  await expect(page.getByTestId("fight-held-why")).toHaveCount(0);
+  await expect(page.getByTestId("roll-test")).toBeEnabled();
+});
+
 test("Never skip: a ticked box holds the player with the box named in the reason", async ({ page }) => {
   await openMarsh(page);
   await tickBoardwalk(page);

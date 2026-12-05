@@ -19,7 +19,8 @@
         { "id": "boardwalk", "label": "Step onto the boardwalk", "to": "18" },
         { "id": "reed-hut", "label": "Knock at the reed-cutter's hut", "to": "5" },
         { "id": "ferryman", "label": "Wait for the ferryman", "to": "7", "when": { "op": "not", "condition": { "op": "keyword", "id": "reed-mark", "label": "Reed-mark" } } },
-        { "id": "mire", "label": "Cross the sucking mire", "to": "40" }
+        { "id": "mire", "label": "Cross the sucking mire", "to": "40" },
+        { "id": "heron-pool", "label": "Wade to the heron pool", "to": "50" }
       ]
     },
     {
@@ -135,6 +136,27 @@
       "title": "Under the mire",
       "body": ["The mire closes over you."],
       "choices": [{ "id": "back", "label": "Go back to the causeway", "to": "1" }]
+    },
+    {
+      "id": "50",
+      "title": "The heron pool",
+      "body": [
+        "A grey heron the height of a man stands in the shallows and stabs at anything that comes near. Those who carry the reed-mark are let by. If you have the keyword Reed-mark, turn to 90. If not, read on.",
+        "Test Climbing to edge round it on the mangrove roots. Pass and you fight as normal; fail and you slip into the water, so you fight with Disadvantage. Then fight the heron, two rounds. If you win, turn to 90; if you lose, turn to 14."
+      ],
+      "enter": { "jump": { "when": { "op": "keyword", "id": "reed-mark", "label": "Reed-mark" }, "to": "90" } },
+      "test": { "id": "heron-roots", "label": "Test Climbing", "dice": "2d6", "stat": "talent", "skill": "climbing", "failure": { "edge": "disadvantage" } },
+      "combat": {
+        "id": "grey-heron",
+        "label": "The grey heron",
+        "rounds": 2,
+        "dice": "2d6",
+        "stat": "talent",
+        "wound": { "stat": "vitality", "amount": 1, "defeatAtOrBelow": 0 },
+        "defeatSection": "14",
+        "then": "90",
+        "afterTest": true
+      }
     },
     {
       "id": "88",
