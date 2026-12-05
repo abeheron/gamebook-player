@@ -26,6 +26,68 @@ export function rollFormula(
   return `${dice} ≤ ${statLabelText} ${statValue} ${adjustments.join(" ")} = ${total}`;
 }
 
+/** A piece of a line; `strong` pieces (P38: keyword names) are bold. */
+export interface TextPart {
+  text: string;
+  strong?: boolean;
+}
+
+/**
+ * P38: the formula with each held keyword bonus as a term, its name in bold:
+ * "2d6 ≤ Talent 9 + 2 Linguistics + 1 Reed-mark = 12". Without keywords it reads as `rollFormula`.
+ */
+export function formulaParts(
+  dice: string,
+  statLabelText: string,
+  statValue: number,
+  modifier = 0,
+  skill?: { label: string; bonus: number },
+  keywords: readonly { label: string; amount: number }[] = [],
+): TextPart[] {
+  const base = rollFormula(dice, statLabelText, statValue, modifier, skill);
+  if (keywords.length === 0) return [{ text: base }];
+  const total = statValue + modifier + (skill?.bonus ?? 0) + keywords.reduce((sum, bonus) => sum + bonus.amount, 0);
+  const head = base.replace(/ = -?\d+$/, "");
+  const parts: TextPart[] = [{ text: head }];
+  for (const bonus of keywords) {
+    parts.push({ text: ` + ${bonus.amount} ` }, { text: bonus.label, strong: true });
+  }
+  parts.push({ text: ` = ${total}` });
+  return parts;
+}
+
+/** P38: the line under the formula for one keyword bonus, held (ok colour) or not (muted). */
+export function keywordBonusLine(label: string, amount: number, held: boolean): ReasonText {
+  return held
+    ? { lead: `+${amount} for the keyword `, name: label, tail: ", which you have." }
+    : { lead: `A +${amount} bonus applies with the keyword `, name: label, tail: ". You do not have it." };
+}
+
+/** P38: the result line's terms: "Linguistics +2, Reed-mark +1". */
+export function resultTerms(skill: { label: string; bonus: number } | null, keywords: readonly { label: string; amount: number }[]): string {
+  const terms = skill ? [skillClause(skill.label, skill.bonus)] : [];
+  for (const bonus of keywords) terms.push(`${bonus.label} +${bonus.amount}`);
+  return terms.join(", ");
+}
+
+/** P38: what a test option shows where a turn shows §N: "Test Search", "Test Larceny or Search", "Test Talent". */
+export function testOptionLabel(system: SystemDef, test: { stat: string; skill?: string; skills?: readonly string[] }): string {
+  const ids = test.skills ?? (test.skill ? [test.skill] : []);
+  if (ids.length === 0) return `Test ${statLabel(system, test.stat)}`;
+  return `Test ${ids.map((id) => system.skills.find((skill) => skill.id === id)?.label ?? id).join(" or ")}`;
+}
+
+/** P38: under an option whose test failed this visit. */
+export const FAILED_TEST_WHY = "You failed this test.";
+
+/** P38: after a two-skill test is rolled. */
+export function rolledWithLine(label: string): string {
+  return `Rolled with ${label}. The skill is fixed once the dice are rolled.`;
+}
+
+/** P38: Test & fight on a section whose tests start from its options, with none open. */
+export const PICK_TEST_HINT = "Pick one of this section’s tests in Read to roll it.";
+
 export function sectionTitle(sections: readonly Section[], sectionId: string): string {
   return sections.find((section) => section.id === sectionId)?.title ?? sectionId;
 }
@@ -124,6 +186,8 @@ export function blockedBecause(condition: Condition, testName = "Talent"): strin
   switch (condition.op) {
     case "testFailed":
       return failOnlyReason(testName);
+    case "allTestsFailed":
+      return allFailedReason(2);
     case "not":
       return condition.condition.op === "ticked" ? "That box is already ticked." : "Not available in this sample.";
     case "ticked":
@@ -143,6 +207,12 @@ export function blockedBecause(condition: Condition, testName = "Talent"): strin
       return String(unreachable);
     }
   }
+}
+
+/** P38: under a "none of these work" exit until every choice test on the section has failed. */
+export function allFailedReason(tests: number): string {
+  if (tests === 1) return "Only after the test has failed.";
+  return tests === 2 ? "Only after both tests have failed." : `Only after all ${tests} tests have failed.`;
 }
 
 /** The approved P32 reason line under a locked fail-only choice. */

@@ -1,0 +1,598 @@
+{
+  "id": "p38-marsh",
+  "title": "The Salt Marsh",
+  "author": "Gamebook Player sample",
+  "rights": "Original sample text written for this repository. It is not a published gamebook, and this repository has no chosen license for it.",
+  "system": "gnat-demo",
+  "start": "100",
+  "sections": [
+    {
+      "id": "100",
+      "title": "The reeve’s landing",
+      "body": [
+        "A jetty of grey planks juts into the reeds below the reeve’s house. Paths of boards and stepping-posts lead off across the marsh, and two cottages stand at the water’s edge: the reed-cutter’s, with green-striped tally-sticks drying by the door, and the ferry-keeper’s, with a bell on a post."
+      ],
+      "choices": [
+        {
+          "id": "drowned-gate",
+          "label": "Follow the causeway to the drowned gate",
+          "to": "110"
+        },
+        {
+          "id": "pilot-hut",
+          "label": "Climb the stilts to the pilot-hut",
+          "to": "115"
+        },
+        {
+          "id": "warded-chest",
+          "label": "Cross to the dry hummock",
+          "to": "120"
+        },
+        {
+          "id": "glyph-wall",
+          "label": "Walk to the old sluice-house",
+          "to": "130"
+        },
+        {
+          "id": "ferry-folk",
+          "label": "Go down to the net-menders",
+          "to": "140"
+        },
+        {
+          "id": "strongbox",
+          "label": "Look for the reeve’s strongbox",
+          "to": "150"
+        },
+        {
+          "id": "reed-cutter",
+          "label": "Knock at the reed-cutter’s cottage",
+          "to": "101"
+        },
+        {
+          "id": "ferry-keeper",
+          "label": "Ring the ferry-keeper’s bell",
+          "to": "102"
+        }
+      ]
+    },
+    {
+      "id": "101",
+      "title": "The reed-cutter’s cottage",
+      "body": [
+        "The reed-cutter dips a finger in green paint and draws a stripe across the back of your hand. \"Anyone who reads marsh-marks will know you now,\" she says. You gain the keyword Reed-mark."
+      ],
+      "choices": [
+        {
+          "id": "take-mark",
+          "label": "Thank her and go back to the landing",
+          "to": "100",
+          "effects": [
+            {
+              "op": "gainKeyword",
+              "id": "reed-mark",
+              "label": "Reed-mark"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "102",
+      "title": "The ferry-keeper’s bell",
+      "body": [
+        "The ferry-keeper presses a bone token, notched three times, into your palm. \"Show that and the boats will stop for you,\" he says. You gain the keyword Ferry-pass."
+      ],
+      "choices": [
+        {
+          "id": "take-pass",
+          "label": "Pocket the token and go back to the landing",
+          "to": "100",
+          "effects": [
+            {
+              "op": "gainKeyword",
+              "id": "ferry-pass",
+              "label": "Ferry-pass"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "109",
+      "title": "",
+      "body": [
+        "You stand on the causeway again. Behind you the drowned gate still pours its brown sheet of water into the marsh."
+      ],
+      "choices": [
+        {
+          "id": "to-gate",
+          "label": "Wade back out to the drowned gate",
+          "to": "110"
+        },
+        {
+          "id": "back",
+          "label": "Return to the landing",
+          "to": "100"
+        }
+      ]
+    },
+    {
+      "id": "110",
+      "title": "The drowned gate",
+      "body": [
+        "The causeway ends at a gate of black timber, half sunk in the marsh. Brown water pours through its slats in a steady sheet. Rusted chains hang from the walkway above, a gatehouse leans on the bank, and a narrow sluice channel runs beneath the lowest boards."
+      ],
+      "choices": [
+        {
+          "id": "search-gatehouse",
+          "label": "Search the gatehouse for a way through",
+          "test": {
+            "id": "search-gatehouse",
+            "label": "Test Search",
+            "dice": "2d6",
+            "stat": "talent",
+            "skill": "search",
+            "success": {
+              "to": "111"
+            }
+          }
+        },
+        {
+          "id": "climb-chain",
+          "label": "Climb the chain to the walkway",
+          "test": {
+            "id": "climb-chain",
+            "label": "Test Climbing",
+            "dice": "2d6",
+            "stat": "talent",
+            "skill": "climbing",
+            "success": {
+              "to": "112"
+            }
+          }
+        },
+        {
+          "id": "wade-sluice",
+          "label": "Wade the sluice channel under the boards",
+          "test": {
+            "id": "wade-sluice",
+            "label": "Test Swimming",
+            "dice": "2d6",
+            "stat": "talent",
+            "skill": "swimming",
+            "success": {
+              "to": "113"
+            },
+            "failure": {
+              "to": "114"
+            }
+          }
+        },
+        {
+          "id": "go-back",
+          "label": "Go back to the causeway",
+          "to": "109"
+        }
+      ]
+    },
+    {
+      "id": "111",
+      "title": "",
+      "body": [
+        "Under a heap of rotten sacking you find a hatch with a rope ladder. It drops you on the dry side of the gate."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Return to the landing",
+          "to": "100"
+        }
+      ]
+    },
+    {
+      "id": "112",
+      "title": "",
+      "body": [
+        "Hand over hand you haul yourself up the chain and roll onto the walkway. From here the whole marsh lies open to the east."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Return to the landing",
+          "to": "100"
+        }
+      ]
+    },
+    {
+      "id": "113",
+      "title": "",
+      "body": [
+        "You duck under the lowest board and kick through the cold channel, coming up on the far side of the gate in a pool of still water."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Return to the landing",
+          "to": "100"
+        }
+      ]
+    },
+    {
+      "id": "114",
+      "title": "",
+      "body": [
+        "The current takes your legs from under you and rolls you back down the channel. You crawl out on the near bank, coughing up marsh water."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Return to the landing",
+          "to": "100"
+        }
+      ]
+    },
+    {
+      "id": "115",
+      "title": "The empty pilot-hut",
+      "body": [
+        "A pilot’s hut stands on stilts, its door swinging in the wind. Whoever lived here left in a hurry. Wet footprints cross the boards, and a locker under the bunk is half open."
+      ],
+      "choices": [
+        {
+          "id": "follow-footprints",
+          "label": "Follow the wet footprints",
+          "test": {
+            "id": "follow-footprints",
+            "label": "Test Tracking",
+            "dice": "2d6",
+            "stat": "talent",
+            "skill": "tracking",
+            "success": {
+              "to": "116"
+            }
+          }
+        },
+        {
+          "id": "search-locker",
+          "label": "Go through the bunk and the locker",
+          "test": {
+            "id": "search-locker",
+            "label": "Test Search",
+            "dice": "2d6",
+            "stat": "talent",
+            "skill": "search",
+            "success": {
+              "to": "116"
+            }
+          }
+        },
+        {
+          "id": "ferry-rope",
+          "label": "If neither turns anything up, leave by the ferry-rope",
+          "to": "117",
+          "when": {
+            "op": "allTestsFailed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "116",
+      "title": "",
+      "body": [
+        "Folded inside an oilskin you find the pilot’s note: the tide-tables, and a sketch of the safe channel through the eastern reeds."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Return to the landing",
+          "to": "100"
+        }
+      ]
+    },
+    {
+      "id": "117",
+      "title": "",
+      "body": [
+        "You pull yourself across on the ferry-rope, hand over hand, while the hut creaks on its stilts behind you."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Return to the landing",
+          "to": "100"
+        }
+      ]
+    },
+    {
+      "id": "120",
+      "title": "The warded chest",
+      "body": [
+        "A chest sits on a dry hummock, bound by a brass lock the size of a fist. You could pick the lock, or hunt for the hidden catch that the lock is meant to distract you from."
+      ],
+      "test": {
+        "id": "open-chest",
+        "label": "Test Larceny or Search",
+        "dice": "2d6",
+        "stat": "talent",
+        "skills": [
+          "larceny",
+          "search"
+        ],
+        "success": {
+          "to": "121"
+        },
+        "failure": {
+          "to": "122"
+        }
+      },
+      "choices": [
+        {
+          "id": "leave-chest",
+          "label": "Leave the chest alone",
+          "to": "123"
+        }
+      ]
+    },
+    {
+      "id": "121",
+      "title": "",
+      "body": [
+        "The lid swings up without a sound. Inside, wrapped in oiled cloth, lies a reeve’s brass seal."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Return to the landing",
+          "to": "100"
+        }
+      ]
+    },
+    {
+      "id": "122",
+      "title": "",
+      "body": [
+        "A needle springs from the lock and pricks your thumb. Your hand aches as you step back from the chest."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Return to the landing",
+          "to": "100"
+        }
+      ]
+    },
+    {
+      "id": "123",
+      "title": "",
+      "body": [
+        "You leave the chest where it sits and pick your way back across the stepping-posts."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Return to the landing",
+          "to": "100"
+        }
+      ]
+    },
+    {
+      "id": "130",
+      "title": "The glyph wall",
+      "body": [
+        "Green-painted marks climb the wall of the old sluice-house, in the same hand that striped the reed-cutter’s tally-sticks. If you can read them, they may say where the water is let out."
+      ],
+      "test": {
+        "id": "read-glyphs",
+        "label": "Test Linguistics",
+        "dice": "2d6",
+        "stat": "talent",
+        "skill": "linguistics",
+        "keywordBonuses": [
+          {
+            "keyword": "reed-mark",
+            "label": "Reed-mark",
+            "amount": 1
+          }
+        ],
+        "success": {
+          "to": "131"
+        }
+      },
+      "choices": [
+        {
+          "id": "follow-bank",
+          "label": "Leave the wall and follow the bank",
+          "to": "133"
+        }
+      ]
+    },
+    {
+      "id": "131",
+      "title": "",
+      "body": [
+        "The marks are a tally of floods and a line of arrows. They point to a lever behind the sluice-house that lets the water out."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Return to the landing",
+          "to": "100"
+        }
+      ]
+    },
+    {
+      "id": "133",
+      "title": "",
+      "body": [
+        "You follow the bank south until the reeds close over the path."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Return to the landing",
+          "to": "100"
+        }
+      ]
+    },
+    {
+      "id": "140",
+      "title": "The ferry-folk’s bargain",
+      "body": [
+        "Three ferry-folk sit mending nets and watching you without a word. Whatever you say next had better sound like someone they could trust."
+      ],
+      "test": {
+        "id": "bargain",
+        "label": "Test Diplomacy",
+        "dice": "2d6",
+        "stat": "talent",
+        "skill": "diplomacy",
+        "keywordBonuses": [
+          {
+            "keyword": "reed-mark",
+            "label": "Reed-mark",
+            "amount": 1
+          },
+          {
+            "keyword": "ferry-pass",
+            "label": "Ferry-pass",
+            "amount": 1
+          },
+          {
+            "keyword": "salt-friend",
+            "label": "Salt-friend",
+            "amount": 1
+          }
+        ],
+        "success": {
+          "to": "141"
+        },
+        "failure": {
+          "to": "142"
+        }
+      }
+    },
+    {
+      "id": "141",
+      "title": "",
+      "body": [
+        "The eldest nods and shifts along the bench. There is room for you in the next boat east."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Return to the landing",
+          "to": "100"
+        }
+      ]
+    },
+    {
+      "id": "142",
+      "title": "",
+      "body": [
+        "The ferry-folk go back to their nets as if you had never spoken."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Return to the landing",
+          "to": "100"
+        }
+      ]
+    },
+    {
+      "id": "150",
+      "title": "The reeve’s strongbox",
+      "body": [
+        "The reeve’s strongbox is wedged in a fork of the old willow, its lid sealed with a pressed disc of green wax. You could try the wax-marks, or force the box itself."
+      ],
+      "choices": [
+        {
+          "id": "read-seal",
+          "label": "Read the marks on the wax seal",
+          "test": {
+            "id": "read-seal",
+            "label": "Test Linguistics",
+            "dice": "2d6",
+            "stat": "talent",
+            "skill": "linguistics",
+            "keywordBonuses": [
+              {
+                "keyword": "reed-mark",
+                "label": "Reed-mark",
+                "amount": 1
+              }
+            ],
+            "success": {
+              "to": "151"
+            }
+          }
+        },
+        {
+          "id": "work-box",
+          "label": "Work the strongbox open",
+          "test": {
+            "id": "work-box",
+            "label": "Test Larceny or Search",
+            "dice": "2d6",
+            "stat": "talent",
+            "skills": [
+              "larceny",
+              "search"
+            ],
+            "success": {
+              "to": "152"
+            }
+          }
+        },
+        {
+          "id": "leave-box",
+          "label": "Leave it in the tree",
+          "to": "153"
+        }
+      ]
+    },
+    {
+      "id": "151",
+      "title": "",
+      "body": [
+        "The marks on the wax name a word. You speak it, and the wax cracks cleanly in two."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Return to the landing",
+          "to": "100"
+        }
+      ]
+    },
+    {
+      "id": "152",
+      "title": "",
+      "body": [
+        "The lid gives. Inside is the reeve’s ledger, its pages swollen with damp but still readable."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Return to the landing",
+          "to": "100"
+        }
+      ]
+    },
+    {
+      "id": "153",
+      "title": "",
+      "body": [
+        "You leave the strongbox in its fork and climb down from the willow."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Return to the landing",
+          "to": "100"
+        }
+      ]
+    }
+  ]
+}

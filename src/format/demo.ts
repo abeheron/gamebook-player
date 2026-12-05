@@ -3,6 +3,7 @@ import rawGlade from "../../tests/fixtures/p32-glade.json";
 import rawRavine from "../../tests/fixtures/p33-ravine.json";
 import rawMarsh from "../../tests/fixtures/p35-marsh.json";
 import rawP37 from "../../tests/fixtures/p37-marsh.json";
+import rawP38 from "../../tests/fixtures/p38-marsh.json";
 import { gnatDemoSystem } from "../systems/gnat";
 import { validateBook } from "./validate";
 
@@ -23,6 +24,13 @@ export const marshBook = validateBook(rawMarsh, demoSystem);
  * is set, and a test Wound that takes Vitality to 0.
  */
 export const p37Book = validateBook(rawP37, demoSystem);
+/**
+ * Hidden P38 test fixture: original sample text (The Salt Marsh, P38 edition). Tests started from a
+ * choice (§110, §115, §150), a way out once every test has failed (§115), a test with two skills to pick
+ * from (§120, §150), and keyword bonuses (§130, §140, §150). The landing (§100) links to each, and to the
+ * cottages that give Reed-mark (§101) and Ferry-pass (§102). Salt-friend cannot be gained here.
+ */
+export const p38Book = validateBook(rawP38, demoSystem);
 
 /**
  * Opens The Salt Marsh, P37 edition (original sample text), with the P32 hero (Climbing and Naturalist +2,

@@ -1,13 +1,15 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
-  import { demoBook, demoSystem, gladeBook, marshBook, p37Book, ravineBook } from "../format/demo";
+  import { demoBook, demoSystem, gladeBook, marshBook, p37Book, p38Book, ravineBook } from "../format/demo";
   import { exploredSections } from "../format/import-book";
-  import type { Book, Character, GameState, Illustration, RollRecord, Session } from "../format/types";
-  import { fixtureCharacter, gladeCharacter, marshCharacter } from "../engine/creation";
+  import type { Book, Character, Condition, GameState, Illustration, RollRecord, Session, TestDef } from "../format/types";
+  import { fixtureCharacter, gladeCharacter, marshCharacter, p38Character } from "../engine/creation";
+  import { choiceTests, failedChoiceTests } from "../engine/launched";
+  import { keywordTerms, targetParts, usedSkill } from "../engine/target";
   import { autoRerolledDie, edgeNow, fightFor, fightLocked, fightTestResult } from "../engine/fight-edge";
   import { canRestore } from "../engine/restore";
   import { applyEffects, conditionHolds, initialSession } from "../engine/state";
-  import { acceptTest, adventureOver, choicesOpen, choose, combatRoundStart, currentSection, endedBy, holdTestRoll, keywordLabel, rerollCombatDie, rerollFinalRound, rerollTestDie, rollCombatRound, selectTestDie, skipTest, startSession, takeJump, tickFightBox, undo, withSkips, woundHeld, type SkipMode } from "../engine/rules";
+  import { acceptTest, adventureOver, choicesOpen, choose, combatRoundStart, currentSection, endedBy, holdTestRoll, keywordLabel, rerollCombatDie, rerollFinalRound, rerollTestDie, rollChoiceTest, rollCombatRound, selectTestDie, skipTest, startChoiceTest, startSession, takeJump, tickFightBox, undo, withSkips, woundHeld, type SkipMode } from "../engine/rules";
   import { outcomeLabel, rerollOrder, skippedLine, stake, waitingLine } from "./fight-wording";
   import { skillAdjustment } from "../engine/skills";
   import { playDiceSound, stopDiceSound } from "./dice-audio";
@@ -29,7 +31,7 @@
   import Sheet from "./Sheet.svelte";
   import SkillTest from "./SkillTest.svelte";
   import { formatSaveClock, noteKind, readSaveHook, SAVING_DELAY_MS, type SettledSave } from "./save-status";
-  import { blockedBecause, FIGHT_OVER_WHY, gameOverLine, missingKeywordReason, mustGoReason, plainReason, rollFormula, sectionTitle, skillClause, skippedNote, statLabel, testName, ticksOnSection, woundHeldHint, woundOverLine, WOUND_HELD_STAKE, WOUND_OVER_WHY, type ReasonText } from "./wording";
+  import { allFailedReason, blockedBecause, FAILED_TEST_WHY, FIGHT_OVER_WHY, formulaParts, gameOverLine, keywordBonusLine, missingKeywordReason, mustGoReason, PICK_TEST_HINT, plainReason, resultTerms, rollFormula, rolledWithLine, sectionTitle, skippedNote, statLabel, testName, testOptionLabel, ticksOnSection, woundHeldHint, woundOverLine, WOUND_HELD_STAKE, WOUND_OVER_WHY, type ReasonText } from "./wording";
 
   type ViewName = "read" | "sheet" | "test" | "log" | "rules" | "library";
   type ViewMark = { view: ViewName; scroll: number };
@@ -117,10 +119,13 @@
    * whose fail wounds. ?fixture=p35 opens The Salt Marsh with a hero who has Swimming: tests before fights,
    * Advantage and Disadvantage (P35). ?fixture=p37 opens The Salt Marsh (P37 edition): a fight win that ticks,
    * a keyword-gated choice, a keyword skip and a ticked-box jump, and a test Wound that ends the adventure.
+   * ?fixture=p38 opens The Salt Marsh (P38 edition) on its landing: tests started from options, a way out
+   * after every test fails, a test with two skills to pick from, and keyword bonuses.
    * Players never see these books: they are not Library cards, and a plain first launch has no book in play.
    */
   const fixtureName = typeof location !== "undefined" ? new URLSearchParams(location.search).get("fixture") : null;
-  const testFixture = fixtureName === "demo" || fixtureName === "p32" || fixtureName === "p33" || fixtureName === "p35" || fixtureName === "p37";
+  const testFixture =
+    fixtureName === "demo" || fixtureName === "p32" || fixtureName === "p33" || fixtureName === "p35" || fixtureName === "p37" || fixtureName === "p38";
   const fixtureBook =
     fixtureName === "p32"
       ? gladeBook
@@ -130,9 +135,19 @@
           ? marshBook
           : fixtureName === "p37"
             ? p37Book
-            : demoBook;
+            : fixtureName === "p38"
+              ? p38Book
+              : demoBook;
   const fixtureHero =
-    fixtureName === "p32" ? gladeCharacter : fixtureName === "p35" ? marshCharacter : fixtureName === "p37" ? gladeCharacter : fixtureCharacter;
+    fixtureName === "p32"
+      ? gladeCharacter
+      : fixtureName === "p35"
+        ? marshCharacter
+        : fixtureName === "p37"
+          ? gladeCharacter
+          : fixtureName === "p38"
+            ? p38Character
+            : fixtureCharacter;
 
   /** Keeps the derived views valid while no game is running. It is never shown or saved. */
   function placeholder(target: Book): Session {
@@ -311,60 +326,119 @@
   );
   /** Boxes are set before round 1, and not once the fight is over. */
   const boxesOpen = $derived(!arrival && session.state.pending === null && !adventureOver(book, session.state));
+  const heldTest = $derived(
+    session.state.pending?.kind === "test" && session.state.pending.sectionId === section.id ? session.state.pending : null,
+  );
+  /** P38: the section's options that start their own tests. */
+  const launchedTests = $derived(choiceTests(section));
+  const failedTests = $derived(failedChoiceTests(section, session.state));
+  /** P38: the option whose test card is open, before the roll. A held roll on an option keeps its card open. */
+  let openChoice = $state<{ sectionId: string; id: string } | null>(null);
+  const activeChoice = $derived.by(() => {
+    const held = session.state.pending;
+    if (held?.kind === "test" && held.sectionId === section.id && held.choiceId) return launchedTests.find((choice) => choice.id === held.choiceId) ?? null;
+    if (!openChoice || openChoice.sectionId !== section.id || forced) return null;
+    const id = openChoice.id;
+    // A settled failed test is closed for this visit, so its card does not open again.
+    if (failedTests.has(id)) return null;
+    return launchedTests.find((choice) => choice.id === id) ?? null;
+  });
+  /** The test on the card: the open option's own test (P38), or the section's. */
+  const activeTest = $derived<TestDef | undefined>(activeChoice?.test ?? section.test);
+  /** P38: the skill picked before the roll on a two-skill test. Null means the pre-selected one. */
+  let skillPick = $state<{ key: string; skill: string } | null>(null);
+  const pickKey = $derived(`${section.id}:${activeChoice?.id ?? "section"}`);
+
+  /** P38: why a "none of these work" exit is muted: "Only after both tests have failed." */
+  function needsAllFailed(condition: Condition | undefined): boolean {
+    if (!condition) return false;
+    if (condition.op === "allTestsFailed") return true;
+    return condition.op === "all" && condition.conditions.some((entry) => needsAllFailed(entry));
+  }
+
   const choiceRows = $derived(
     (section.choices ?? [])
       // P37: an option removed because a keyword is set stays hidden, with no muted control.
-      .filter((choice) => !(choice.when?.op === "not" && choice.when.condition.op === "keyword" && !conditionHolds(choice.when, session.state)))
+      .filter((choice) => !(choice.when?.op === "not" && choice.when.condition.op === "keyword" && !conditionHolds(choice.when, session.state, section)))
       .map((choice) => {
-        const meets = !choice.when || conditionHolds(choice.when, session.state);
+        const meets = !choice.when || conditionHolds(choice.when, session.state, section);
         // A pass that turns to a section is taken as a pass always is, so the choices wait.
         const open = choicesOpen(section, session.state);
-        const available = !arrival && !forced && open && meets;
+        // P38: an option whose test failed is closed for this visit.
+        const failed = choice.test !== undefined && failedTests.has(choice.id);
+        // P38: the picked option stays as it is while its card holds a result to take.
+        const picked = choice.test !== undefined && activeChoice?.id === choice.id;
+        const available = !arrival && !forced && (open || picked) && meets && !failed;
         let because: ReasonText | null = null;
         if (forced) because = mustGoReason(forced.because, forced.to);
         else if (arrival) because = plainReason("Take the turn from this roll first.");
+        else if (failed) because = plainReason(FAILED_TEST_WHY);
+        // A held result that names a section must be taken first (P37: a muted control gives a reason).
+        else if (!open && !picked) because = plainReason("Take the turn from this roll first.");
         else if (!meets && choice.when?.op === "keyword") because = missingKeywordReason(choice.when.label ?? keywordLabel(book, choice.when.id));
+        else if (!meets && needsAllFailed(choice.when)) because = plainReason(allFailedReason(launchedTests.length));
         else if (!meets && choice.when) because = plainReason(blockedBecause(choice.when, section.test ? testName(demoSystem, section.test) : undefined));
-        return { id: choice.id, label: choice.label, to: choice.to, available, because };
+        return {
+          id: choice.id,
+          label: choice.label,
+          to: choice.to ?? "",
+          available,
+          because,
+          ...(choice.test ? { test: testOptionLabel(demoSystem, choice.test), picked } : {}),
+        };
       }),
   );
+
   /** P37, Never skip: a held section's test or fight is listed, disabled, with the same reason as its choices. */
   const forcedRows = $derived.by(() => {
     if (!forced || !forcedBecause) return choiceRows;
     const because = forcedBecause;
     const extra: typeof choiceRows = [];
     if (section.test) extra.push({ id: "held-test", label: section.test.label, to: "", available: false, because });
+    // P38: an option's test is listed like any option, with the same reason.
     if (section.combat) extra.push({ id: "held-fight", label: section.combat.label, to: "", available: false, because });
     return [...extra, ...choiceRows];
   });
-  const testSkill = $derived.by(() => {
-    const test = section.test;
-    if (!test?.skill) return null;
-    const label = demoSystem.skills.find((skill) => skill.id === test.skill)?.label ?? test.skill;
-    return { label, bonus: skillAdjustment(demoSystem, session.state.skills, test.skill) };
+  function skillLabel(id: string): string {
+    return demoSystem.skills.find((skill) => skill.id === id)?.label ?? id;
+  }
+  /** P38: the skill this card uses: the held roll's, else the player's pick, else the better one. */
+  const testSkillId = $derived.by(() => {
+    const test = activeTest;
+    if (!test) return undefined;
+    if (heldTest?.skill) return heldTest.skill;
+    const pick = skillPick?.key === pickKey ? skillPick.skill : undefined;
+    return usedSkill(demoSystem, session.state.skills, test, pick);
   });
+  const testSkill = $derived(
+    testSkillId ? { label: skillLabel(testSkillId), bonus: skillAdjustment(demoSystem, session.state.skills, testSkillId) } : null,
+  );
+  /** P38: every term of the target, from the one shared rule. */
+  const testParts = $derived(activeTest ? targetParts(activeTest, session.state, demoSystem, testSkillId) : null);
   const testFormula = $derived.by(() => {
-    const test = section.test;
-    if (!test) return "";
-    const value = session.state.stats[test.stat];
-    return rollFormula(
-      test.dice,
-      statLabel(demoSystem, test.stat),
-      value ?? 0,
-      test.modifier ?? 0,
-      testSkill ?? undefined,
-    );
+    const test = activeTest;
+    if (!test || !testParts) return [];
+    return formulaParts(test.dice, statLabel(demoSystem, test.stat), testParts.stat, testParts.modifier, testSkill ?? undefined, testParts.keywords);
   });
-  const testAdjustment = $derived(testSkill ? skillClause(testSkill.label, testSkill.bonus) : "");
+  const testAdjustment = $derived(resultTerms(testSkill, testParts?.keywords ?? []));
+  /** P38: one line per keyword bonus, held (ok colour) or not (muted). */
+  const testKeywordLines = $derived(
+    activeTest ? keywordTerms(activeTest, session.state.keywords).map((term) => ({ ...keywordBonusLine(term.label, term.amount, term.held), held: term.held })) : [],
+  );
+  /** P38: "Test with" segments for a two-skill test, in the book's order. */
+  const testSkillOptions = $derived(
+    (activeTest?.skills ?? []).map((id) => {
+      const bonus = skillAdjustment(demoSystem, session.state.skills, id);
+      return { id, label: skillLabel(id), bonus: bonus > 0 ? `+${bonus}` : bonus < 0 ? `−${Math.abs(bonus)}` : "0" };
+    }),
+  );
+  const testRolledWith = $derived(activeTest?.skills && heldTest?.skill ? rolledWithLine(skillLabel(heldTest.skill)) : "");
   const combatFormula = $derived.by(() => {
     const combat = section.combat;
     if (!combat) return "";
     const value = session.state.stats[combat.stat];
     return rollFormula(combat.dice, statLabel(demoSystem, combat.stat), value ?? 0, combat.modifier ?? 0);
   });
-  const heldTest = $derived(
-    session.state.pending?.kind === "test" && session.state.pending.sectionId === section.id ? session.state.pending : null,
-  );
   const heldRoll = $derived<RollRecord | null>(heldTest?.roll ?? null);
   /** The roll the test card shows: the held roll, or the settled roll of a test before a fight. */
   const shownTestRoll = $derived<RollRecord | null>(heldRoll ?? (preFight ? (fightFor(session.state, section.id)?.roll ?? null) : null));
@@ -374,8 +448,8 @@
   const combatFortune = $derived(
     arrival?.kind === "combat" ? (arrival.session.state.stats[demoSystem.fortuneStat] ?? 0) : fortuneNow,
   );
-  const passTo = $derived(section.test?.success?.to ?? "");
-  const failTo = $derived(section.test?.failure?.to ?? "");
+  const passTo = $derived(activeTest?.success?.to ?? "");
+  const failTo = $derived(activeTest?.failure?.to ?? "");
   const passTitle = $derived(passTo ? sectionTitle(book.sections, passTo) : "");
   const failTitle = $derived(failTo ? sectionTitle(book.sections, failTo) : "");
   /** P35: the settled card keeps its result and buttons; only a skip adds a muted line. */
@@ -383,7 +457,7 @@
     preFight
       ? fightResult === "skipped" ? skippedLine(failStakeWords) : ""
       : heldWound ? woundHeldHint(fortuneNow >= demoSystem.fortuneRerollCost)
-      : section.test ? stayHint(section.test, heldRoll) : "",
+      : activeTest ? stayHint(activeTest, heldRoll, Boolean(activeChoice)) : "",
   );
   /** P32: after a pass that turns to a section, Pass is the only way on, so the choices go. */
   const passWaiting = $derived(Boolean(heldRoll?.success && passTo));
@@ -420,6 +494,17 @@
   onMount(() => {
     let ignore = false;
     const onKey = (event: KeyboardEvent) => {
+      if ((event.key === "r" || event.key === "R") && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        // R rolls the test card on screen, as its Roll button says. Typing in a field never rolls.
+        const target = event.target;
+        if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return;
+        if (phase !== "play" || (view !== "read" && view !== "test")) return;
+        const button = document.querySelector<HTMLButtonElement>('[data-testid="roll-test"]');
+        if (!button || button.disabled) return;
+        event.preventDefault();
+        button.click();
+        return;
+      }
       if (event.key !== "Escape") return;
       const target = event.target;
       const leavingSearch = target instanceof HTMLInputElement && target.dataset.navEsc === "back";
@@ -605,7 +690,39 @@
     clearMotion();
     arrival = null;
     panelOpen = false;
+    openChoice = null;
     session = land(choose(plainSession(), book, demoSystem, choiceId));
+  }
+
+  /**
+   * P38: picking an option that starts a test opens its compact card under it. A held failed roll on
+   * another option settles now, so Fortune on it ends. One card is open at a time.
+   */
+  function onPickTest(choiceId: string): void {
+    if (diceRolling || commitBusy) return;
+    if (activeChoice?.id === choiceId) return;
+    const next = startChoiceTest(plainSession(), book, choiceId);
+    if (next !== session) session = next;
+    openChoice = { sectionId: section.id, id: choiceId };
+    skillPick = null;
+  }
+
+  /** P38: Close backs out of an option's test before the dice are rolled. */
+  function onCloseTest(): void {
+    if (activeChoice) {
+      if (heldTest) return;
+      const id = activeChoice.id;
+      openChoice = null;
+      queueMicrotask(() => document.querySelector<HTMLElement>(`[data-testid="choice-${id}"]`)?.focus());
+      return;
+    }
+    closePanel();
+  }
+
+  /** P38: the "Test with" pick, until the dice are rolled. */
+  function onPickSkill(id: string): void {
+    if (heldTest || diceRolling) return;
+    skillPick = { key: pickKey, skill: id };
   }
 
   /** P37, Never skip: Continue → §N, the only way on from a section whose enter jump applies. */
@@ -620,11 +737,15 @@
 
   function onRollTest(faces?: number[]): void {
     if (diceRolling || !canStartRoll(heldTest !== null, rollBusy)) return;
-    const test = section.test;
+    const test = activeTest;
     if (!test) return;
     rollBusy = true;
     try {
-      const next = holdTestRoll(plainSession(), book, demoSystem, Math.random, faces);
+      // P38: an option's own test, or the section's; a two-skill test rolls with the picked skill.
+      const choice = activeChoice;
+      const next = choice
+        ? rollChoiceTest(plainSession(), book, demoSystem, choice.id, Math.random, faces, testSkillId)
+        : holdTestRoll(plainSession(), book, demoSystem, Math.random, faces, testSkillId);
       const pending = next.state.pending;
       if (!pending || pending.kind !== "test") return;
       startRoll(pending.roll.faces, () => {
@@ -747,6 +868,7 @@
     clearMotion();
     arrival = null;
     panelOpen = false;
+    openChoice = null;
     session = undo(plainSession());
   }
 
@@ -989,6 +1111,9 @@
               {/if}
               {#if section.combat}
                 {@render fightCard()}
+              {:else if launchedTests.length > 0}
+                <!-- P38: options that start their own tests; the picked one's card opens under it. -->
+                <Choices rows={choiceRows} {ready} {onChoose} lead="Choose:" onPick={onPickTest} card={launchedCard} />
               {:else if !section.test || (standingTest && !passWaiting && !heldWound)}
                 <Choices rows={choiceRows} {ready} {onChoose} lead={standingTest ? "Or choose:" : ""} />
               {/if}
@@ -1061,6 +1186,13 @@
       <div data-testid="test-view">
         {#if gameOver}
           {@render gameOverCard()}
+        {:else if launchedTests.length > 0}
+          <!-- P38: Test & fight shows the open option's test, or says where to pick one. -->
+          {#if activeChoice && !forced}
+            {@render testCard(false)}
+          {:else}
+            <p class="pick-test" data-testid="test-pick-hint">{PICK_TEST_HINT}</p>
+          {/if}
         {:else if section.test || section.combat}
           {#if section.test}
             {@render testCard(false)}
@@ -1112,15 +1244,24 @@
     {/each}
   </nav>
 </div>
+{#snippet launchedCard()}
+  {@render testCard(true)}
+{/snippet}
 {#snippet testCard(compact: boolean)}
-  {#if section.test}
+  {#if activeTest}
     <SkillTest
       {compact}
-      standing={standingTest}
+      standing={standingTest && !activeChoice}
+      closeUntilRoll={Boolean(activeChoice)}
       hint={testHint}
-      label={section.test.label}
-      dice={section.test.dice}
+      label={activeTest.label}
+      dice={activeTest.dice}
       formula={testFormula}
+      keywordLines={testKeywordLines}
+      skillOptions={testSkillOptions}
+      skillPicked={testSkillId ?? ""}
+      rolledWith={testRolledWith}
+      {onPickSkill}
       adjustment={testAdjustment}
       ready={ready && !forced}
       roll={shownTestRoll}
@@ -1134,7 +1275,7 @@
       {passStake}
       {failStake}
       settled={fightResult}
-      onSkip={section.test.optional && !heldTest && !fightResult ? onSkipTest : undefined}
+      onSkip={activeTest.optional && !heldTest && !fightResult ? onSkipTest : undefined}
       {skipLabel}
       plainResult={preFight}
       heldBecause={forcedBecause}
@@ -1146,7 +1287,7 @@
       onReroll={onRerollDie}
       onRoll={onRollTest}
       onArrive={onArriveTest}
-      onClose={closePanel}
+      onClose={onCloseTest}
       onFull={openFullTest}
     />
   {/if}
