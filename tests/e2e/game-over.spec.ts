@@ -127,7 +127,7 @@ test("a fight with a losing section still turns there and shows no card", async 
   await expect(page.getByTestId("game-over")).toHaveCount(0);
 });
 
-test("a test-only wound to 0 does not show the game-over card", async ({ page }) => {
+test("P37: a stay-here wound to 0 keeps the roll held with Fortune, and game over shows once the result is taken", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openRavine(page);
   await page.getByTestId("choice-climb-scree").click();
@@ -137,12 +137,69 @@ test("a test-only wound to 0 does not show the game-over card", async ({ page })
   await page.getByTestId("manual-die-1").fill("6");
   await page.getByTestId("manual-die-2").fill("6");
   await page.getByTestId("roll-test").click();
+  // The roll is still held: the test card and Fortune stay, and the game-over card waits.
+  await expect(page.getByTestId("test-full")).toBeVisible();
   await expect(page.getByTestId("test-result")).toHaveClass(/bad/);
+  await expect(page.getByTestId("game-over")).toHaveCount(0);
+  await expect(page.getByTestId("test-hint")).toHaveText("The Wound takes your Vitality to 0. Spend Fortune to re-roll, or take the result.");
+  await page.getByTestId("die-1").click();
+  await expect(page.getByTestId("fortune-reroll")).toBeEnabled();
+  await page.getByTestId("die-1").click();
+  const take = page.getByTestId("destination-fail");
+  await expect(take).toHaveText("Fail · The adventure ends");
+  await expect(take).toBeEnabled();
   await page.getByTestId("view-back").click();
   await expect(page.getByTestId("section-title")).toHaveText("§17");
+  await expect(page.getByTestId("test-panel")).toBeVisible();
   await expect(page.getByTestId("sheet-stat-vitality")).toHaveText("0");
+  await expect(page.getByTestId("choice-back-down")).toHaveCount(0);
   await expect(page.getByTestId("game-over")).toHaveCount(0);
+  // Taking the result, without spending Fortune, ends the adventure.
+  const fortune = await page.getByTestId("fortune-count").textContent();
+  await page.getByTestId("destination-fail").click();
+  await expect(page.getByTestId("game-over")).toBeVisible();
+  await expect(page.getByTestId("test-panel")).toHaveCount(0);
+  await expect(page.getByTestId("section-title")).toHaveCount(0);
+  await expect(page.getByTestId("game-over-happened")).toHaveText("You fell at §17.");
+  await expect(page.getByTestId("game-over-why")).toHaveText("A Wound took your Vitality to 0, so the adventure ends.");
+  await expect(page.getByTestId("sheet-stat-vitality")).toHaveText("0");
+  await expect(page.getByTestId("choice-back-down")).toHaveCount(0);
+  await page.getByTestId("side-test").click();
+  await expect(page.getByTestId("game-over")).toBeVisible();
+  await expect(page.getByTestId("test-full")).toHaveCount(0);
+  await page.getByTestId("side-read").click();
+  // Undo turn rewinds the take, back to the held roll with Fortune unspent.
+  await page.getByTestId("undo").click();
+  await expect(page.getByTestId("game-over")).toHaveCount(0);
+  await expect(page.getByTestId("test-result")).toHaveClass(/bad/);
+  await expect(page.getByTestId("fortune-count")).toHaveText(fortune ?? "");
+  await page.getByTestId("undo").click();
+  await expect(page.getByTestId("section-title")).toHaveText("§17");
+  await expect(page.getByTestId("sheet-stat-vitality")).toHaveText("3");
   await expect(page.getByTestId("choice-back-down")).toBeEnabled();
+});
+
+test("P37: a Fortune re-roll that turns the held wound fail into a pass takes the Wound back", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openRavine(page);
+  await page.getByTestId("choice-climb-scree").click();
+  await page.evaluate(() => {
+    Math.random = () => 0.999;
+  });
+  await page.getByTestId("roll-test").click();
+  await expect(page.getByTestId("test-result")).toHaveClass(/bad/);
+  await expect(page.getByTestId("sheet-stat-vitality")).toHaveText("0");
+  await page.getByTestId("die-1").click();
+  await page.evaluate(() => {
+    Math.random = () => 0;
+  });
+  await page.getByTestId("fortune-reroll").click();
+  await expect(page.getByTestId("test-result")).toHaveClass(/ok/);
+  await expect(page.getByTestId("sheet-stat-vitality")).toHaveText("3");
+  await expect(page.getByTestId("destination-fail")).toHaveCount(0);
+  await expect(page.getByTestId("game-over")).toHaveCount(0);
+  await page.getByTestId("destination-pass").click();
+  await expect(page.getByTestId("section-title")).toHaveText("§20");
 });
 
 test("at 390px the card is centred, the buttons stack full width, and nothing scrolls sideways", async ({ page }) => {

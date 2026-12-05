@@ -1,17 +1,17 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
-  import { demoBook, demoSystem, gladeBook, marshBook, ravineBook } from "../format/demo";
+  import { demoBook, demoSystem, gladeBook, marshBook, p37Book, ravineBook } from "../format/demo";
   import { exploredSections } from "../format/import-book";
   import type { Book, Character, GameState, Illustration, RollRecord, Session } from "../format/types";
   import { fixtureCharacter, gladeCharacter, marshCharacter } from "../engine/creation";
   import { autoRerolledDie, edgeNow, fightFor, fightLocked, fightTestResult } from "../engine/fight-edge";
   import { canRestore } from "../engine/restore";
-  import { conditionHolds, initialSession } from "../engine/state";
-  import { acceptTest, adventureOver, choicesOpen, choose, combatRoundStart, currentSection, holdTestRoll, rerollCombatDie, rerollFinalRound, rerollTestDie, rollCombatRound, selectTestDie, skipTest, startSession, tickFightBox, undo } from "../engine/rules";
+  import { applyEffects, conditionHolds, initialSession } from "../engine/state";
+  import { acceptTest, adventureOver, choicesOpen, choose, combatRoundStart, currentSection, endedBy, holdTestRoll, keywordLabel, rerollCombatDie, rerollFinalRound, rerollTestDie, rollCombatRound, selectTestDie, skipTest, startSession, takeJump, tickFightBox, undo, withSkips, woundHeld, type SkipMode } from "../engine/rules";
   import { outcomeLabel, rerollOrder, skippedLine, stake, waitingLine } from "./fight-wording";
   import { skillAdjustment } from "../engine/skills";
   import { playDiceSound, stopDiceSound } from "./dice-audio";
-  import { DICE_PREFS_KEY, parseStoredPrefs, resolveDicePrefs, withIllustration, withPref, type IllustrationMode, type StoredDicePrefs } from "./dice-prefs";
+  import { DICE_PREFS_KEY, parseStoredPrefs, resolveDicePrefs, withIllustration, withPref, withSkipMode, type IllustrationMode, type StoredDicePrefs } from "./dice-prefs";
   import { canStartRoll, stayHint } from "./skill-test";
   import { detectRuntime } from "../platform/runtime";
   import { createIndexedDbStore } from "../storage/indexeddb";
@@ -29,7 +29,7 @@
   import Sheet from "./Sheet.svelte";
   import SkillTest from "./SkillTest.svelte";
   import { formatSaveClock, noteKind, readSaveHook, SAVING_DELAY_MS, type SettledSave } from "./save-status";
-  import { blockedBecause, rollFormula, sectionTitle, skillClause, statLabel, testName, ticksOnSection } from "./wording";
+  import { blockedBecause, FIGHT_OVER_WHY, gameOverLine, missingKeywordReason, mustGoReason, plainReason, rollFormula, sectionTitle, skillClause, skippedNote, statLabel, testName, ticksOnSection, woundHeldHint, woundOverLine, WOUND_HELD_STAKE, WOUND_OVER_WHY, type ReasonText } from "./wording";
 
   type ViewName = "read" | "sheet" | "test" | "log" | "rules" | "library";
   type ViewMark = { view: ViewName; scroll: number };
@@ -115,14 +115,24 @@
    * The Mist Glade, a test with plain choices beside it, and a hero with Naturalist. ?fixture=p33 opens The Ash
    * Ravine with the ready-made hero: a fight with no losing section (game over), a fight with one, and a test
    * whose fail wounds. ?fixture=p35 opens The Salt Marsh with a hero who has Swimming: tests before fights,
-   * Advantage and Disadvantage (P35). Players never see these books: they are not Library cards, and a plain
-   * first launch has no book in play.
+   * Advantage and Disadvantage (P35). ?fixture=p37 opens The Salt Marsh (P37 edition): a fight win that ticks,
+   * a keyword-gated choice, a keyword skip and a ticked-box jump, and a test Wound that ends the adventure.
+   * Players never see these books: they are not Library cards, and a plain first launch has no book in play.
    */
   const fixtureName = typeof location !== "undefined" ? new URLSearchParams(location.search).get("fixture") : null;
-  const testFixture = fixtureName === "demo" || fixtureName === "p32" || fixtureName === "p33" || fixtureName === "p35";
+  const testFixture = fixtureName === "demo" || fixtureName === "p32" || fixtureName === "p33" || fixtureName === "p35" || fixtureName === "p37";
   const fixtureBook =
-    fixtureName === "p32" ? gladeBook : fixtureName === "p33" ? ravineBook : fixtureName === "p35" ? marshBook : demoBook;
-  const fixtureHero = fixtureName === "p32" ? gladeCharacter : fixtureName === "p35" ? marshCharacter : fixtureCharacter;
+    fixtureName === "p32"
+      ? gladeBook
+      : fixtureName === "p33"
+        ? ravineBook
+        : fixtureName === "p35"
+          ? marshBook
+          : fixtureName === "p37"
+            ? p37Book
+            : demoBook;
+  const fixtureHero =
+    fixtureName === "p32" ? gladeCharacter : fixtureName === "p35" ? marshCharacter : fixtureName === "p37" ? gladeCharacter : fixtureCharacter;
 
   /** Keeps the derived views valid while no game is running. It is never shown or saved. */
   function placeholder(target: Book): Session {
@@ -160,6 +170,22 @@
     } catch {
       // The picture still changes if this browser will not store settings.
     }
+  }
+
+  /** P37: Skipped sections. A jump already held stays held; the next one follows the new choice. */
+  function saveSkipMode(mode: SkipMode): void {
+    prefs = { ...prefs, skip: mode };
+    storedPrefs = withSkipMode(storedPrefs, mode);
+    try {
+      localStorage.setItem(DICE_PREFS_KEY, JSON.stringify(storedPrefs));
+    } catch {
+      // The setting still applies for this session if this browser will not store settings.
+    }
+  }
+
+  /** P37: every turn that moves the player goes through here, so Skip with note can take a held jump in the same turn. */
+  function land(next: Session): Session {
+    return withSkips(next, book, demoSystem, prefs.skip);
   }
 
   function openViewer(): void {
@@ -230,12 +256,31 @@
   }
 
   const section = $derived(currentSection(book, session));
+  /**
+   * P37: while a won fight is held before Fight over → §N, its win steps (a ticked box or count) show
+   * on the tick row, the sheet and Keywords & ticks. Taking the turn keeps them; Undo turn takes them back.
+   */
+  const shownState = $derived.by<GameState>(() => {
+    const effects = section.combat?.win?.effects;
+    if (!effects || arrival?.kind !== "combat" || arrival.session.state.sectionId !== section.combat?.then) return session.state;
+    return applyEffects($state.snapshot(session.state) as GameState, demoSystem, effects);
+  });
   const mentionedTicks = $derived(
     ticksOnSection(section).map((tick) => ({
       ...tick,
-      count: session.state.ticks[tick.id]?.count ?? 0,
+      count: shownState.ticks[tick.id]?.count ?? 0,
     })),
   );
+  /** P37, Never skip: this section's enter jump applies, so Continue is the only way on. */
+  const forced = $derived(session.state.forced?.from === section.id ? session.state.forced : null);
+  /**
+   * P37: a stay-here Wound took Vitality to 0 while the roll is held. The test card and Fortune stay;
+   * "Fail · The adventure ends" takes the result, and the choices wait.
+   */
+  const heldWound = $derived(!arrival && woundHeld(book, session.state));
+  /** P37, Never skip: the reason the muted test and fight cards give on Test & fight. */
+  const forcedBecause = $derived(forced ? mustGoReason(forced.because, forced.to) : null);
+  const skipNotes = $derived<ReasonText[]>(session.state.skipped.map((note) => skippedNote(note)));
   /** P32: a test with choices beside it is a standing card, always shown, with no Close. P35: so is a test before a fight. */
   const standingTest = $derived(Boolean(section.test && (section.choices || section.combat)));
   /** P35: the section's test comes before its fight. */
@@ -253,7 +298,9 @@
   );
   /** Outcome buttons for results that open the fight. A result that turns away keeps the "Pass → §N" form. */
   const passStake = $derived(preFight && !section.test?.success?.to ? outcomeLabel("Pass", passStakeWords) : "");
-  const failStake = $derived(preFight && !section.test?.failure?.to ? outcomeLabel("Fail", failStakeWords) : "");
+  const failStake = $derived(
+    preFight && !section.test?.failure?.to ? outcomeLabel("Fail", failStakeWords) : heldWound ? outcomeLabel("Fail", WOUND_HELD_STAKE) : "",
+  );
   /** An optional test takes the fail result on a skip: "Skip · Fight without Advantage". */
   const skipLabel = $derived(preFight && section.test?.optional ? outcomeLabel("Skip", failStakeWords) : "");
   const combatBoxes = $derived(
@@ -265,17 +312,31 @@
   /** Boxes are set before round 1, and not once the fight is over. */
   const boxesOpen = $derived(!arrival && session.state.pending === null && !adventureOver(book, session.state));
   const choiceRows = $derived(
-    (section.choices ?? []).map((choice) => {
-      const meets = !choice.when || conditionHolds(choice.when, session.state);
-      // A pass that turns to a section is taken as a pass always is, so the choices wait.
-      const open = choicesOpen(section, session.state);
-      const available = !arrival && open && meets;
-      let because = "";
-      if (arrival) because = "Take the turn from this roll first.";
-      else if (!meets && choice.when) because = blockedBecause(choice.when, section.test ? testName(demoSystem, section.test) : undefined);
-      return { choice, available, because };
-    }),
+    (section.choices ?? [])
+      // P37: an option removed because a keyword is set stays hidden, with no muted control.
+      .filter((choice) => !(choice.when?.op === "not" && choice.when.condition.op === "keyword" && !conditionHolds(choice.when, session.state)))
+      .map((choice) => {
+        const meets = !choice.when || conditionHolds(choice.when, session.state);
+        // A pass that turns to a section is taken as a pass always is, so the choices wait.
+        const open = choicesOpen(section, session.state);
+        const available = !arrival && !forced && open && meets;
+        let because: ReasonText | null = null;
+        if (forced) because = mustGoReason(forced.because, forced.to);
+        else if (arrival) because = plainReason("Take the turn from this roll first.");
+        else if (!meets && choice.when?.op === "keyword") because = missingKeywordReason(choice.when.label ?? keywordLabel(book, choice.when.id));
+        else if (!meets && choice.when) because = plainReason(blockedBecause(choice.when, section.test ? testName(demoSystem, section.test) : undefined));
+        return { id: choice.id, label: choice.label, to: choice.to, available, because };
+      }),
   );
+  /** P37, Never skip: a held section's test or fight is listed, disabled, with the same reason as its choices. */
+  const forcedRows = $derived.by(() => {
+    if (!forced || !forcedBecause) return choiceRows;
+    const because = forcedBecause;
+    const extra: typeof choiceRows = [];
+    if (section.test) extra.push({ id: "held-test", label: section.test.label, to: "", available: false, because });
+    if (section.combat) extra.push({ id: "held-fight", label: section.combat.label, to: "", available: false, because });
+    return [...extra, ...choiceRows];
+  });
   const testSkill = $derived.by(() => {
     const test = section.test;
     if (!test?.skill) return null;
@@ -319,7 +380,10 @@
   const failTitle = $derived(failTo ? sectionTitle(book.sections, failTo) : "");
   /** P35: the settled card keeps its result and buttons; only a skip adds a muted line. */
   const testHint = $derived(
-    preFight ? (fightResult === "skipped" ? skippedLine(failStakeWords) : "") : section.test ? stayHint(section.test, heldRoll) : "",
+    preFight
+      ? fightResult === "skipped" ? skippedLine(failStakeWords) : ""
+      : heldWound ? woundHeldHint(fortuneNow >= demoSystem.fortuneRerollCost)
+      : section.test ? stayHint(section.test, heldRoll) : "",
   );
   /** P32: after a pass that turns to a section, Pass is the only way on, so the choices go. */
   const passWaiting = $derived(Boolean(heldRoll?.success && passTo));
@@ -340,8 +404,15 @@
   const continueTitle = $derived(
     arrival?.kind === "combat" ? sectionTitle(book.sections, arrival.session.state.sectionId) : "",
   );
-  /** P33: a fight with no losing section was lost. The card replaces the passage and the fight. */
+  /**
+   * P33: a fight with no losing section was lost. P37: or a test's Wound took Vitality to 0. The card
+   * replaces the passage, and the fight or the settled test.
+   */
   const gameOver = $derived(phase === "play" && !arrival && adventureOver(book, session.state));
+  const overLines = $derived.by(() => {
+    if (endedBy(book, session.state) === "test-wound") return { happened: woundOverLine(section.id), why: WOUND_OVER_WHY };
+    return { happened: gameOverLine(section.id, section.combat?.label ?? ""), why: FIGHT_OVER_WHY };
+  });
   const defeated = $derived(
     arrival?.kind === "combat" && section.combat !== undefined && arrival.session.state.sectionId === section.combat.defeatSection,
   );
@@ -384,7 +455,7 @@
             bookmarks = migrated.bookmarks;
             if (migrated.session.state.pending?.kind === "test") panelOpen = true;
           } else {
-            session = startSession(fixtureBook, demoSystem, fixtureHero(demoSystem));
+            session = land(startSession(fixtureBook, demoSystem, fixtureHero(demoSystem)));
           }
           phase = "play";
         } else {
@@ -534,7 +605,17 @@
     clearMotion();
     arrival = null;
     panelOpen = false;
-    session = choose(plainSession(), book, demoSystem, choiceId);
+    session = land(choose(plainSession(), book, demoSystem, choiceId));
+  }
+
+  /** P37, Never skip: Continue → §N, the only way on from a section whose enter jump applies. */
+  function onTakeJump(): void {
+    if (commitBusy || !forced) return;
+    clearMotion();
+    arrival = null;
+    panelOpen = false;
+    session = land(takeJump(plainSession(), book, demoSystem));
+    queueMicrotask(() => window.scrollTo(0, 0));
   }
 
   function onRollTest(faces?: number[]): void {
@@ -630,7 +711,7 @@
   function onSkipTest(): void {
     if (diceRolling || commitBusy || heldTest) return;
     commitBusy = true;
-    session = skipTest(plainSession(), book, demoSystem);
+    session = land(skipTest(plainSession(), book, demoSystem));
     commitBusy = false;
   }
 
@@ -650,14 +731,14 @@
       if (previous?.view === "read") history = history.slice(0, -1);
       view = "read";
     }
-    session = next;
+    session = land(next);
     commitBusy = false;
   }
 
   function onArriveCombat(): void {
     if (commitBusy || !arrival) return;
     commitBusy = true;
-    session = arrival.session;
+    session = land(arrival.session);
     arrival = null;
     commitBusy = false;
   }
@@ -689,7 +770,7 @@
   }
 
   function onBegin(character: Character): void {
-    session = startSession(book, demoSystem, character);
+    session = land(startSession(book, demoSystem, character));
     bookmarks = [];
     phase = "play";
     view = "read";
@@ -882,12 +963,13 @@
       <Creation system={demoSystem} startSection={book.start} {onBegin} />
     {:else if view === "read"}
       <div class="layout">
-        {#if gameOver && section.combat}
-          {@render gameOverCard(section.combat.label)}
+        {#if gameOver}
+          {@render gameOverCard()}
         {:else}
           <div>
             <Reader
               {section}
+              notes={skipNotes}
               ticks={mentionedTicks}
               {panelOpen}
               onOpenTest={openPanel}
@@ -896,19 +978,25 @@
               illustrations={prefs.illus}
               onIllustrations={saveIllustration}
               onOpenArt={openViewer}
+              testOpen={!forced}
             />
-            {#if (panelOpen || standingTest) && section.test}
-              {@render testCard(true)}
-            {/if}
-            {#if section.combat}
-              {@render fightCard()}
-            {:else if !section.test || (standingTest && !passWaiting)}
-              <Choices rows={choiceRows} {ready} {onChoose} lead={standingTest ? "Or choose:" : ""} />
+            {#if forced}
+              <!-- P37, Never skip: Continue is the only way on; the test, fight and choices are listed, disabled. -->
+              <Choices rows={forcedRows} {ready} {onChoose} forcedTo={forced.to} onContinue={onTakeJump} />
+            {:else}
+              {#if (panelOpen || standingTest) && section.test}
+                {@render testCard(true)}
+              {/if}
+              {#if section.combat}
+                {@render fightCard()}
+              {:else if !section.test || (standingTest && !passWaiting && !heldWound)}
+                <Choices rows={choiceRows} {ready} {onChoose} lead={standingTest ? "Or choose:" : ""} />
+              {/if}
             {/if}
           </div>
         {/if}
         <aside aria-label="Quick adventure sheet">
-          <Sheet system={demoSystem} state={session.state} brief />
+          <Sheet system={demoSystem} state={shownState} brief />
           <button type="button" class="btn ghost" data-testid="open-sheet" onclick={() => show("sheet")}>Full sheet</button>
           {#if saveKind === "saving"}
             <p class="save busy" role="status" aria-live="polite" data-testid="autosave" data-phase="writing" data-saved-count={saveCount}>
@@ -931,7 +1019,7 @@
         </aside>
       </div>
     {:else if view === "log"}
-      <Log game={session.state} />
+      <Log game={shownState} />
     {:else if view === "rules"}
       <Rules />
     {:else if view === "test"}
@@ -963,9 +1051,16 @@
           <span class="note" data-testid="dice-sound-note">{soundNote}</span>
         {/if}
       </div>
+      <div class="prefrow" data-testid="skip-setting">
+        <span>Skipped sections:</span>
+        <div class="seg sm" role="group" aria-label="Skipped sections">
+          <button type="button" data-testid="skip-mode-note" aria-pressed={prefs.skip === "note"} onclick={() => saveSkipMode("note")}>Skip with note</button>
+          <button type="button" data-testid="skip-mode-never" aria-pressed={prefs.skip === "never"} onclick={() => saveSkipMode("never")}>Never skip</button>
+        </div>
+      </div>
       <div data-testid="test-view">
-        {#if gameOver && section.combat}
-          {@render gameOverCard(section.combat.label)}
+        {#if gameOver}
+          {@render gameOverCard()}
         {:else if section.test || section.combat}
           {#if section.test}
             {@render testCard(false)}
@@ -1027,7 +1122,7 @@
       dice={section.test.dice}
       formula={testFormula}
       adjustment={testAdjustment}
-      {ready}
+      ready={ready && !forced}
       roll={shownTestRoll}
       rolling={diceRolling && rollTarget === "test"}
       {rollingIndexes}
@@ -1042,6 +1137,7 @@
       onSkip={section.test.optional && !heldTest && !fightResult ? onSkipTest : undefined}
       {skipLabel}
       plainResult={preFight}
+      heldBecause={forcedBecause}
       fortune={fortuneNow}
       fortuneMax={fortuneStat?.max ?? 0}
       fortuneCost={demoSystem.fortuneRerollCost}
@@ -1067,7 +1163,7 @@
       previewFaces={dicePreview}
       vitality={combatVitality.current}
       vitalityMax={combatVitality.max}
-      {ready}
+      ready={ready && !forced}
       held={arrival?.kind === "combat"}
       {continueTo}
       {continueTitle}
@@ -1079,6 +1175,7 @@
       {rollingIndexes}
       locked={combatLocked}
       waiting={combatWaiting}
+      heldBecause={forcedBecause}
       edge={combatEdge}
       order={combatOrder}
       boxes={combatBoxes}
@@ -1092,8 +1189,8 @@
     />
   {/if}
 {/snippet}
-{#snippet gameOverCard(enemy: string)}
-  <GameOver sectionId={section.id} {enemy} {ready} onNewGame={onNewGame} onLibrary={() => show("library")} />
+{#snippet gameOverCard()}
+  <GameOver happened={overLines.happened} why={overLines.why} {ready} onNewGame={onNewGame} onLibrary={() => show("library")} />
 {/snippet}
 {#snippet padlock()}
   <svg class="lock" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><rect x="2.25" y="5.25" width="7.5" height="5.5" rx="1.1" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M4 5.25V3.7a2 2 0 0 1 4 0v1.55" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><circle cx="6" cy="8.1" r="0.7" fill="currentColor"/></svg>

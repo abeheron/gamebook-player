@@ -50,7 +50,8 @@ export type Effect =
 
 export type Condition =
   | { op: "hasItem"; id: string }
-  | { op: "keyword"; id: string }
+  /** `label` is the keyword as the book prints it, for reasons such as "You do not have the keyword Reed-mark". */
+  | { op: "keyword"; id: string; label?: string }
   | { op: "ticked"; id: string }
   | { op: "statAtLeast"; stat: string; value: number }
   | { op: "not"; condition: Condition }
@@ -129,6 +130,11 @@ export interface CombatDef {
   edge?: FightEdge;
   /** Boxes the player may tick before round 1. Any one ticked removes `edge`. Only with `edge`. */
   unless?: FightCondition[];
+  /**
+   * P37: steps a win takes, such as "put a tick in the box above". They apply as soon as the fight is
+   * won, before the player continues to `then`, and Undo turn takes them back with the win.
+   */
+  win?: { effects: Effect[] };
 }
 
 /** A section picture. The id names a bundled sample drawing. */
@@ -140,9 +146,12 @@ export interface Illustration {
 }
 
 /**
- * Runs when the player arrives at a section. If `jump.when` already holds, the player goes
- * straight to `jump.to`. Otherwise `effects` apply and the player stays. A box the book
- * asks you to tick ("If the box above is ticked, turn to N. If not, tick it now") uses this.
+ * Runs when the player arrives at a section. If `jump.when` already holds, the player must go
+ * to `jump.to`. Otherwise `effects` apply and the player stays. A box the book asks you to tick
+ * ("If the box above is ticked, turn to N. If not, tick it now") uses this, and so does a keyword
+ * skip ("If you have the keyword X, turn to N. If not, read on") (P37). There are no silent skips:
+ * the Skipped sections setting either holds the player on the section with only Continue open,
+ * or jumps with a note on the landing section.
  */
 export interface SectionEnter {
   jump?: { when: Condition; to: string };
@@ -256,6 +265,23 @@ export interface Character {
   shield: boolean;
 }
 
+/**
+ * P37: why an enter jump applies. `label` is the keyword or the box as the player sees it. Any
+ * other condition is "other", with no name to give.
+ */
+export interface JumpReason {
+  kind: "keyword" | "ticked" | "other";
+  id: string;
+  label: string;
+}
+
+/** P37: an enter jump from `from` to `to`, held on `from` (Never skip) or taken with a note (Skip with note). */
+export interface SkipNote {
+  from: string;
+  to: string;
+  because: JumpReason;
+}
+
 export interface GameState {
   sectionId: string;
   stats: Record<string, number>;
@@ -273,6 +299,10 @@ export interface GameState {
   pending: PendingAction | null;
   /** P35: the current section's fight set-up. Null when there is none. */
   fight: FightState | null;
+  /** P37, Never skip: this section's enter jump applies, so Continue is the only way on. */
+  forced: SkipNote | null;
+  /** P37, Skip with note: the jumps taken to reach this section, oldest first, shown under its title. */
+  skipped: SkipNote[];
 }
 
 export interface Session {

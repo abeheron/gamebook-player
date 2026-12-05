@@ -21,6 +21,8 @@ export function initialState(sectionId: string, character: Character): GameState
     rolls: [],
     pending: null,
     fight: null,
+    forced: null,
+    skipped: [],
   };
 }
 

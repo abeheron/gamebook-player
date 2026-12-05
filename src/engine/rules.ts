@@ -9,9 +9,11 @@ import type {
   Character,
   Choice,
   CombatDef,
+  Condition,
   DieReroll,
   Effect,
   GameState,
+  JumpReason,
   PendingAction,
   PendingCombat,
   RerollCause,
@@ -25,6 +27,9 @@ import type {
 
 const UNDO_LIMIT = 50;
 
+/** P37, the Skipped sections setting: jump with a note, or hold the player with Continue (the default). */
+export type SkipMode = "note" | "never";
+
 /** Starts a book at its start section with a character from creation, then runs that section's hook. */
 export function startSession(book: Book, system: SystemDef, character: Character): Session {
   const session = initialSession(book.id, book.start, character);
@@ -33,37 +38,141 @@ export function startSession(book: Book, system: SystemDef, character: Character
 
 /**
  * Runs the enter hook of the section the player has just reached. The jump is checked first,
- * so a box ticked on this visit cannot open its own jump. A jump lands on another section,
- * whose own hook then runs.
+ * so a box ticked on this visit cannot open its own jump. There are no silent skips (P37): a jump
+ * that applies holds the player here with `forced` set, and Continue (`takeJump`) is the only way
+ * on. With Skip with note, `skipAhead` takes the jump at once and leaves a note on the landing section.
  */
 export function arrive(book: Book, system: SystemDef, state: GameState): GameState {
-  const sections = sectionMap(book);
-  const seen = new Set<string>();
-  let next = state;
+  const next = cloneState(state);
+  next.skipped = [];
+  return enterSection(book, system, next);
+}
+
+/** The enter hook on a state this module owns. Earlier skip notes are kept. */
+function enterSection(book: Book, system: SystemDef, state: GameState): GameState {
   // A fight set-up belongs to the section it was made on.
-  if (next.fight && next.fight.sectionId !== next.sectionId) {
-    next = cloneState(next);
-    next.fight = null;
+  if (state.fight && state.fight.sectionId !== state.sectionId) state.fight = null;
+  state.forced = null;
+  const enter = sectionMap(book).get(state.sectionId)?.enter;
+  if (!enter) return state;
+  if (enter.jump && conditionHolds(enter.jump.when, state)) {
+    state.forced = { from: state.sectionId, to: enter.jump.to, because: jumpReason(book, enter.jump.when) };
+    return state;
   }
-  while (!seen.has(next.sectionId)) {
-    seen.add(next.sectionId);
-    const enter = sections.get(next.sectionId)?.enter;
-    if (!enter) return next;
-    if (enter.jump && conditionHolds(enter.jump.when, next)) {
-      next = cloneState(next);
-      next.sectionId = enter.jump.to;
-      next.fight = null;
-      continue;
-    }
-    return enter.effects ? applyEffects(next, system, enter.effects) : next;
+  return enter.effects ? applyEffects(state, system, enter.effects) : state;
+}
+
+/**
+ * P37, Skip with note: takes every enter jump that holds the player, in order, and notes each one
+ * on the landing section. It is part of the turn that arrived, so Undo turn rewinds the skip too.
+ * A loop of jumps stops on the section that would repeat, held as with Never skip.
+ */
+export function skipAhead(book: Book, system: SystemDef, state: GameState): GameState {
+  let next = state;
+  const seen = new Set<string>();
+  while (next.forced && next.forced.from === next.sectionId && !seen.has(next.forced.to)) {
+    const note = next.forced;
+    seen.add(note.from);
+    next = cloneState(next);
+    next.skipped = [...next.skipped, note];
+    next.sectionId = note.to;
+    next.pending = null;
+    next = enterSection(book, system, next);
   }
   return next;
 }
 
-/** A fight with no defeat section was lost: the adventure ends here. */
+/** P37: the session with any held enter jump taken now, when the player chose Skip with note. */
+export function withSkips(session: Session, book: Book, system: SystemDef, mode: SkipMode): Session {
+  if (mode !== "note" || !session.state.forced) return session;
+  return { bookId: session.bookId, state: skipAhead(book, system, session.state), undo: session.undo };
+}
+
+/** P37, Never skip: Continue → §N on a section whose enter jump applies. One undo step. */
+export function takeJump(session: Session, book: Book, system: SystemDef): Session {
+  const forced = session.state.forced;
+  if (!forced || forced.from !== session.state.sectionId) throw new Error("There is no jump to take.");
+  const state = cloneState(session.state);
+  state.sectionId = forced.to;
+  state.pending = null;
+  return commit(session, arrive(book, system, state));
+}
+
+/** The keyword or box behind an enter jump, named as the book names it. */
+function jumpReason(book: Book, when: Condition): JumpReason {
+  if (when.op === "keyword") return { kind: "keyword", id: when.id, label: when.label ?? keywordLabel(book, when.id) };
+  if (when.op === "ticked") return { kind: "ticked", id: when.id, label: tickLabel(book, when.id) };
+  return { kind: "other", id: "", label: "" };
+}
+
+/** A keyword's printed name: from a condition or a step that gives it, else its id. */
+export function keywordLabel(book: Book, id: string): string {
+  for (const section of book.sections) {
+    for (const condition of sectionConditions(section)) {
+      const found = findKeyword(condition, id);
+      if (found) return found;
+    }
+    for (const effect of sectionEffects(section)) {
+      if (effect.op === "gainKeyword" && effect.id === id) return effect.label;
+    }
+  }
+  return id;
+}
+
+/** A box's name from the step that ticks it, else its id. */
+export function tickLabel(book: Book, id: string): string {
+  for (const section of book.sections) {
+    for (const effect of sectionEffects(section)) {
+      if (effect.op === "tick" && effect.id === id) return effect.label;
+    }
+  }
+  return id;
+}
+
+function findKeyword(condition: Condition, id: string): string {
+  if (condition.op === "keyword") return condition.id === id && condition.label ? condition.label : "";
+  if (condition.op === "not") return findKeyword(condition.condition, id);
+  if (condition.op === "all") {
+    for (const entry of condition.conditions) {
+      const found = findKeyword(entry, id);
+      if (found) return found;
+    }
+  }
+  return "";
+}
+
+function sectionConditions(section: Section): Condition[] {
+  const list: Condition[] = [];
+  if (section.enter?.jump) list.push(section.enter.jump.when);
+  for (const choice of section.choices ?? []) if (choice.when) list.push(choice.when);
+  return list;
+}
+
+function sectionEffects(section: Section): Effect[] {
+  return [
+    ...(section.enter?.effects ?? []),
+    ...(section.choices ?? []).flatMap((choice) => choice.effects ?? []),
+    ...(section.test?.success?.effects ?? []),
+    ...(section.test?.failure?.effects ?? []),
+    ...(section.combat?.win?.effects ?? []),
+  ];
+}
+
+/**
+ * The adventure is over here (P33): a fight with no defeat section was lost, or (P37) a test's
+ * Wound took Vitality to 0.
+ */
 export function adventureOver(book: Book, state: GameState): boolean {
   const section = sectionMap(book).get(state.sectionId);
-  return section !== undefined && lostHere(section, state);
+  return section !== undefined && (lostHere(section, state) || woundedOut(section, state));
+}
+
+/** How the adventure ended on this section, for the game-over card. Null while it goes on. */
+export function endedBy(book: Book, state: GameState): "fight" | "test-wound" | null {
+  const section = sectionMap(book).get(state.sectionId);
+  if (!section) return null;
+  if (lostHere(section, state)) return "fight";
+  return woundedOut(section, state) ? "test-wound" : null;
 }
 
 function lostHere(section: Section, state: GameState): boolean {
@@ -71,6 +180,41 @@ function lostHere(section: Section, state: GameState): boolean {
   if (!combat || combat.defeatSection !== undefined || state.pending) return false;
   const wound = state.stats[combat.wound.stat];
   return wound !== undefined && wound <= combat.wound.defeatAtOrBelow;
+}
+
+/** GNAT: Vitality at 0 ends the adventure (p. 8). */
+const VITALITY = "vitality";
+
+/**
+ * P37: a test result's Wound took Vitality to 0 on this section. A test before a fight is left to
+ * the fight, as in P35. While the roll is still held it is not over yet (see `woundHeld`).
+ */
+function woundedOut(section: Section, state: GameState): boolean {
+  return woundAtZero(section, state) && !testHeldHere(section, state);
+}
+
+/**
+ * P37: a stay-here Wound has taken Vitality to 0 but the roll is still held. The test card and
+ * Fortune stay as on any held test; a re-roll that turns the fail into a pass takes the Wound back.
+ * The choices wait, and taking the result (`acceptTest`) ends the adventure.
+ */
+export function woundHeld(book: Book, state: GameState): boolean {
+  const section = sectionMap(book).get(state.sectionId);
+  return section !== undefined && woundAtZero(section, state) && testHeldHere(section, state);
+}
+
+function woundAtZero(section: Section, state: GameState): boolean {
+  const test = section.test;
+  if (!test || section.combat) return false;
+  const wounds = [test.success, test.failure].some((branch) =>
+    (branch?.effects ?? []).some((effect) => effect.op === "adjustStat" && effect.stat === VITALITY && effect.by < 0),
+  );
+  const vitality = state.stats[VITALITY];
+  return wounds && vitality !== undefined && vitality <= 0;
+}
+
+function testHeldHere(section: Section, state: GameState): boolean {
+  return state.pending?.kind === "test" && state.pending.sectionId === section.id;
 }
 
 export function undo(session: Session): Session {
@@ -84,7 +228,7 @@ export function undo(session: Session): Session {
 }
 
 export function visibleChoices(section: Section, state: GameState): Choice[] {
-  if (lostHere(section, state) || !choicesOpen(section, state)) return [];
+  if (lostHere(section, state) || woundAtZero(section, state) || state.forced || !choicesOpen(section, state)) return [];
   return (section.choices ?? []).filter((choice) => !choice.when || conditionHolds(choice.when, state));
 }
 
@@ -101,6 +245,7 @@ export function choicesOpen(section: Section, state: GameState): boolean {
 
 export function choose(session: Session, book: Book, system: SystemDef, choiceId: string): Session {
   const section = requireSection(book, session.state.sectionId);
+  if (session.state.forced) throw new Error("This section's jump must be taken.");
   if (!choicesOpen(section, session.state)) throw new Error("Finish the current action before choosing.");
   const choice = visibleChoices(section, session.state).find((entry) => entry.id === choiceId);
   if (!choice) throw new Error("That choice is not available.");
@@ -132,6 +277,7 @@ export function rollTest(session: Session, book: Book, system: SystemDef, rng: R
   const section = requireSection(book, session.state.sectionId);
   const test = section.test;
   if (!test) throw new Error("This section has no test.");
+  if (session.state.forced) throw new Error("This section's jump must be taken.");
   if (session.state.pending) throw new Error("Finish the current combat before rolling.");
   if (section.combat) {
     // A test before a fight: roll it, then take the result at once, as one turn.
@@ -161,8 +307,10 @@ export function rollTest(session: Session, book: Book, system: SystemDef, rng: R
     return commit(session, state);
   }
   state.rolls = recordRoll(state, roll);
-  state.sectionId = branch.to;
   state.pending = null;
+  // P37: a Wound that took Vitality to 0 ends the adventure here.
+  if (woundedOut(section, state)) return commit(session, state);
+  state.sectionId = branch.to;
   return commit(session, arrive(book, system, state));
 }
 
@@ -171,6 +319,7 @@ export function holdTestRoll(session: Session, book: Book, system: SystemDef, rn
   const section = requireSection(book, session.state.sectionId);
   const test = section.test;
   if (!test) throw new Error("This section has no test.");
+  if (session.state.forced) throw new Error("This section's jump must be taken.");
   if (session.state.pending) throw new Error("Finish the current action before rolling.");
   if (fightTestResult(section, session.state) !== null) throw new Error("This test is already settled.");
   const roll = judgeTest(session, section, system, rng, faces);
@@ -255,11 +404,21 @@ export function acceptTest(session: Session, book: Book, system: SystemDef): Ses
     };
     return commit(session, beforeRoundOne(book, system, section, state));
   }
-  if (branch?.to === undefined) throw new Error("This result stays here. Choose from the options.");
-  let state = applyEffects(session.state, system, branch.effects ?? []);
+  if (branch?.to === undefined) {
+    // P37: a stay-here Wound took Vitality to 0. Its effects are already on the sheet; taking the
+    // result settles the roll here and the adventure ends.
+    if (!woundAtZero(section, session.state)) throw new Error("This result stays here. Choose from the options.");
+    const state = cloneState(session.state);
+    state.rolls = recordRoll(state, pending.roll);
+    state.pending = null;
+    return commit(session, state);
+  }
+  const state = applyEffects(session.state, system, branch.effects ?? []);
   state.rolls = recordRoll(state, pending.roll);
-  state.sectionId = branch.to;
   state.pending = null;
+  // P37: a Wound that took Vitality to 0 ends the adventure here.
+  if (woundedOut(section, state)) return commit(session, state);
+  state.sectionId = branch.to;
   return commit(session, arrive(book, system, state));
 }
 
@@ -271,6 +430,7 @@ export function skipTest(session: Session, book: Book, system: SystemDef): Sessi
   const section = requireSection(book, session.state.sectionId);
   const test = section.test;
   if (!test?.optional || !section.combat?.afterTest) throw new Error("This test cannot be skipped.");
+  if (session.state.forced) throw new Error("This section's jump must be taken.");
   if (session.state.pending) throw new Error("Finish the current action before skipping.");
   if (fightTestResult(section, session.state) !== null) throw new Error("This test is already settled.");
   const branch = test.failure;
@@ -322,6 +482,7 @@ export function rollCombatRound(session: Session, book: Book, system: SystemDef,
   const combat = section.combat;
   if (!combat) throw new Error("This section has no combat.");
   if (adventureOver(book, session.state)) throw new Error("The adventure is over.");
+  if (session.state.forced) throw new Error("This section's jump must be taken.");
   if (fightLocked(section, session.state)) throw new Error("Settle the test before the fight.");
   const completed = completedRounds(session.state.pending, section.id);
   if (completed >= combat.rounds) throw new Error("This combat is already over.");
@@ -389,6 +550,8 @@ function resolveRound(start: GameState, section: Section, combat: CombatDef, rol
     state.sectionId = combat.defeatSection ?? section.id;
     state.pending = null;
   } else if (nextRound >= combat.rounds) {
+    // P37: a win's steps, such as a ticked box, apply as the fight is won, in the same turn.
+    state = applyEffects(state, system, combat.win?.effects ?? []);
     state.sectionId = combat.then;
     state.pending = null;
   } else {

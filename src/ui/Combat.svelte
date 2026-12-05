@@ -15,7 +15,7 @@
   import { roundMarks, roundName, roundSummary, type RoundMark } from "./combat-rounds";
   import Die from "./Die.svelte";
   import { ADVANTAGE_USED_NOTE, EDGE_BADGE, EDGE_RULE, noLosingNote, rerollLine } from "./fight-wording";
-  import { sectionDestination } from "./wording";
+  import { sectionDestination, type ReasonText } from "./wording";
 
   let {
     combat,
@@ -39,6 +39,7 @@
     rollingIndexes,
     locked = false,
     waiting = "",
+    heldBecause = null,
     edge = "none",
     order = "",
     boxes = [],
@@ -74,6 +75,8 @@
     locked?: boolean;
     /** The stakes line shown while locked. */
     waiting?: string;
+    /** P37, Never skip: the section's jump must be taken, so the card is muted with this reason. */
+    heldBecause?: ReasonText | null;
     edge?: EdgeNow;
     /** The re-roll order line. Empty for a plain fight. */
     order?: string;
@@ -121,7 +124,11 @@
   data-edge={locked ? "waiting" : edge}
   aria-label={locked ? "Fight, waiting" : "Fight"}
 >
-  {#if locked && waiting}
+  {#if heldBecause}
+    <p class="held-why" data-testid="fight-held-why"
+      >{heldBecause.lead}{#if heldBecause.name}<strong>{heldBecause.name}</strong>{/if}{heldBecause.tail}</p
+    >
+  {:else if locked && waiting}
     <p class="waiting" data-testid="combat-waiting">{waiting}</p>
   {/if}
   <div class="fight-tracker" role="group" aria-label={summary}>

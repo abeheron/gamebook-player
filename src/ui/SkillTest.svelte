@@ -2,7 +2,7 @@
   import type { FightTestResult, RollRecord } from "../format/types";
   import Die from "./Die.svelte";
   import { fightTestResultLine } from "./fight-wording";
-  import { sectionDestination } from "./wording";
+  import { sectionDestination, type ReasonText } from "./wording";
 
   let {
     compact,
@@ -14,6 +14,7 @@
     onSkip,
     skipLabel = "",
     plainResult = false,
+    heldBecause = null,
     label,
     dice,
     formula,
@@ -54,6 +55,8 @@
     skipLabel?: string;
     /** P35: the standing test before a fight reads "6 + 6 = 12. Swimming +2. Fail." even on a double. */
     plainResult?: boolean;
+    /** P37, Never skip: the section's jump must be taken, so the card is muted with this reason. */
+    heldBecause?: ReasonText | null;
     label: string;
     dice: string;
     formula: string;
@@ -124,6 +127,11 @@
   data-testid={compact ? "test-panel" : "test-full"}
   aria-label="Skill test"
 >
+  {#if heldBecause}
+    <p class="held-why" data-testid="test-held-why"
+      >{heldBecause.lead}{#if heldBecause.name}<strong>{heldBecause.name}</strong>{/if}{heldBecause.tail}</p
+    >
+  {/if}
   <h2>{label}</h2>
   <p class="formula" data-testid="test-formula">{formula}</p>
   {#if settled !== "skipped"}

@@ -360,9 +360,9 @@ function validateCombat(input: unknown, path: string, system: SystemDef): Combat
   const root = record(input, path);
   requireKeys(
     root,
-    ["id", "label", "rounds", "dice", "stat", "modifier", "wound", "defeatSection", "then", "afterTest", "edge", "unless"],
+    ["id", "label", "rounds", "dice", "stat", "modifier", "wound", "defeatSection", "then", "afterTest", "edge", "unless", "win"],
     path,
-    ["modifier", "defeatSection", "afterTest", "edge", "unless"],
+    ["modifier", "defeatSection", "afterTest", "edge", "unless", "win"],
   );
   const wound = record(root.wound, `${path}.wound`);
   requireKeys(wound, ["stat", "amount", "defeatAtOrBelow"], `${path}.wound`);
@@ -393,6 +393,16 @@ function validateCombat(input: unknown, path: string, system: SystemDef): Combat
     );
     if (new Set(boxes.map((box) => box.id)).size !== boxes.length) fail(`${path}.unless`, "duplicate box");
     combat.unless = boxes;
+  }
+  if ("win" in root) {
+    // P37: steps a win takes before the player continues, such as a ticked box.
+    const win = record(root.win, `${path}.win`);
+    requireKeys(win, ["effects"], `${path}.win`);
+    combat.win = {
+      effects: arrayOf(win.effects, `${path}.win.effects`, 1, 8).map((entry, index) =>
+        validateEffect(entry, `${path}.win.effects[${index}]`, system),
+      ),
+    };
   }
   return combat;
 }
@@ -446,7 +456,13 @@ function validateCondition(input: unknown, path: string, system: SystemDef, dept
     requireKeys(root, ["op"], path);
     return { op };
   }
-  if (op === "hasItem" || op === "keyword" || op === "ticked") {
+  if (op === "keyword") {
+    // P37: the label is the keyword as the book prints it, for the reason under a muted choice.
+    requireKeys(root, ["op", "id", "label"], path, ["label"]);
+    const id = identifier(root.id, `${path}.id`);
+    return "label" in root ? { op, id, label: text(root.label, `${path}.label`, 1, 80) } : { op, id };
+  }
+  if (op === "hasItem" || op === "ticked") {
     requireKeys(root, ["op", "id"], path);
     return { op, id: identifier(root.id, `${path}.id`) };
   }

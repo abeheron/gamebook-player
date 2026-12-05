@@ -13,12 +13,20 @@ Dice strings are `NdS`, `NdS+M`, or `NdS-M`, with small bounds (at most 20 dice,
 | op | meaning |
 | --- | --- |
 | `hasItem` | the item id is on the sheet |
-| `keyword` | the keyword id has been gained |
+| `keyword` | the keyword id has been gained. Optional `label` is the keyword as the book prints it, used in reasons such as "You do not have the keyword **Reed-mark**." (P37); without it the app uses the label of a step that gives that keyword, or the id |
 | `ticked` | that tick's count is at least 1 |
 | `statAtLeast` | the stat is at least `value` |
 | `not` | the nested condition is false |
 | `all` | every nested condition is true |
 | `testFailed` | only on a choice beside a test: the section's held test roll has failed. No roll yet, or a pass, keeps the choice locked |
+
+A choice whose `when` does not hold stays visible and muted, with a reason. The one exception (P37): a choice whose `when` is `not` of a `keyword` is an option removed once the player has that keyword, so it is hidden instead.
+
+## Entering a section
+
+A section may carry `enter`, which runs when the player arrives. `enter.jump` (`when`, `to`) is checked first: if `when` holds, the player must go to `to`, and `enter.effects` do not apply. Otherwise `enter.effects` apply and the player stays. A box the book asks you to tick ("If the box above is ticked, turn to N. If not, tick it now") is a `ticked` jump with a `tick` effect; a keyword skip ("If you have the keyword X, turn to N. If not, read on") is a `keyword` jump (P37). A section holds one jump.
+
+There are no silent skips (P37). The player's Skipped sections setting decides what a jump does. With Never skip, the default, the player stays on the section with `forced` set on the state: Continue → §N is the only way on, and every other option is shown disabled with the reason. With Skip with note, the jump is taken in the same turn, and the landing section shows a line under its title for each jump taken (`skipped` on the state), such as "Skipped §30 because you have the keyword **Reed-mark**." Undo turn rewinds the jump with the turn that arrived. A loop of jumps stops, held, on the section that would repeat.
 
 ## Effects
 
@@ -33,11 +41,13 @@ Dice strings are `NdS`, `NdS+M`, or `NdS-M`, with small bounds (at most 20 dice,
 
 ## Test
 
-A test rolls its dice once. The roll passes when the total is less than or equal to the named stat plus an optional modifier. If the test names a skill, the character's bonus for that skill is included in the target before the roll is judged. A skill the character does not have contributes the system's absent-skill penalty instead. A test that names no skill does not apply either number. Success and failure each name a destination section and optional effects. When the section also has choices, either result may leave out its destination, or be left out entirely: that result stays on the section and the player picks a choice. Effects on a result that stays apply as soon as the roll settles, and a Fortune re-roll that changes the result swaps them. A pass that stays needs at least one choice that is not `testFailed`. The faces are stored on the session. The stored total is the dice total. It does not have the skill bonus added to it.
+A test rolls its dice once. The roll passes when the total is less than or equal to the named stat plus an optional modifier. If the test names a skill, the character's bonus for that skill is included in the target before the roll is judged. A skill the character does not have contributes the system's absent-skill penalty instead. A test that names no skill does not apply either number. Success and failure each name a destination section and optional effects. If a result's effects take Vitality to 0 (a Wound), the adventure ends on the test's section, whatever the destination: the reader shows the Game over card with "You fell at §N." (P37). A test before a combat leaves that to the combat. When the section also has choices, either result may leave out its destination, or be left out entirely: that result stays on the section and the player picks a choice. Effects on a result that stays apply as soon as the roll settles, and a Fortune re-roll that changes the result swaps them. A pass that stays needs at least one choice that is not `testFailed`. The faces are stored on the session. The stored total is the dice total. It does not have the skill bonus added to it.
 
 ## Combat
 
 Combat resolves one round per action. Each round uses the same roll-under test. A failure subtracts the wound amount from the wound stat. If that stat is then at or below `defeatAtOrBelow`, play moves to `defeatSection`. Otherwise, after `rounds` rolls, play moves to `then`. With no `defeatSection`, a defeat ends the adventure: play stays on the fight's section and the reader shows a Game over card (P33) with New game and Library; Undo turn in the toolbar can still rewind the last round. The pending round is part of the save, so a reload continues the fight and undo returns to the previous round.
+
+A combat may carry `win` (P37): `{ "effects": [...] }`, one to eight steps a win takes, such as `{ "op": "tick", "id": "eel-path", "label": "Eel-path" }` for "If you win, tick the box and turn to 90". They apply as soon as the last round is won, in the same turn, so the tick shows on the section's tick row and in Keywords & ticks before the player takes Fight over → §N. Undo turn takes them back with the win. A loss cannot carry steps yet.
 
 A combat may carry `edge`: `"advantage"` or `"disadvantage"` (pp. 10–11). With `edge` it may also carry `unless`, up to four boxes (`id`, `label`) the player ticks before round 1, such as "I can cast a flight spell". Any one ticked removes that edge. The boxes are not read from the sheet yet.
 
@@ -59,4 +69,4 @@ The list below is the format the app accepts today. Draft plans that would add f
 
 String expressions such as `has("lantern")`, titles that persist across books, roll-over tests, opposed rolls, crits, fumbles, assault values, tests during a fight, and a shop. Gold is a number on the character; `adjustGold` changes it. Section ids are decimal strings so they can match a printed book. The sample has sections 1 through 9.
 
-Saves are version `6` records: a timestamp, the session, and bookmarks. Older versions are migrated on load. Version `1` gains the sample's starting skills, gold, and any starting item that is missing. Versions `1` to `4` gain a Talent maximum, a one-handed weapon, and no shield. Versions `1` to `5` gain `fight: null`, the fight set-up that holds a settled test before a fight and ticked boxes. Each change is made on the current state and on each undo entry. On load, `canRestore` checks the migrated session against the book and system currently in memory and ignores anything else.
+Saves are version `7` records: a timestamp, the session, and bookmarks. Older versions are migrated on load. Version `1` gains the sample's starting skills, gold, and any starting item that is missing. Versions `1` to `4` gain a Talent maximum, a one-handed weapon, and no shield. Versions `1` to `5` gain `fight: null`, the fight set-up that holds a settled test before a fight and ticked boxes. Versions `1` to `6` gain `forced: null` and `skipped: []`, the held enter jump and the skip notes (P37). Each change is made on the current state and on each undo entry. On load, `canRestore` checks the migrated session against the book and system currently in memory and ignores anything else.

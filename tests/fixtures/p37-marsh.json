@@ -1,0 +1,192 @@
+{
+  "id": "p37-marsh",
+  "title": "The Salt Marsh",
+  "author": "Gamebook Player sample",
+  "rights": "Original sample text written for this repository. It is not a published gamebook, and this repository has no chosen license for it.",
+  "system": "gnat-demo",
+  "start": "1",
+  "sections": [
+    {
+      "id": "1",
+      "title": "The causeway",
+      "body": [
+        "The causeway of grey planks ends at a fork of channels. A carved post leans in the reeds, a boardwalk runs off to the east, and smoke rises from a reed-cutter's hut."
+      ],
+      "choices": [
+        { "id": "mud-bank", "label": "Climb down to the mud bank", "to": "12" },
+        { "id": "carved-post", "label": "Walk to the carved post", "to": "20" },
+        { "id": "inner-crossing", "label": "Take the inner crossing", "to": "30" },
+        { "id": "boardwalk", "label": "Step onto the boardwalk", "to": "18" },
+        { "id": "reed-hut", "label": "Knock at the reed-cutter's hut", "to": "5" },
+        { "id": "ferryman", "label": "Wait for the ferryman", "to": "7", "when": { "op": "not", "condition": { "op": "keyword", "id": "reed-mark", "label": "Reed-mark" } } },
+        { "id": "mire", "label": "Cross the sucking mire", "to": "40" },
+        { "id": "heron-pool", "label": "Wade to the heron pool", "to": "50" }
+      ]
+    },
+    {
+      "id": "5",
+      "title": "The reed-cutter's hut",
+      "body": [
+        "The reed-cutter paints a green stripe on the back of your hand. \"The marsh folk will know you now,\" she says. You gain the keyword Reed-mark."
+      ],
+      "choices": [
+        {
+          "id": "take-mark",
+          "label": "Thank her and go back to the causeway",
+          "to": "1",
+          "effects": [{ "op": "gainKeyword", "id": "reed-mark", "label": "Reed-mark" }]
+        }
+      ]
+    },
+    {
+      "id": "7",
+      "title": "The ferry landing",
+      "body": [
+        "You wait on the landing until the light fails. The ferryman only stops for travellers who carry the reed-mark, and he poles past without a glance."
+      ],
+      "choices": [{ "id": "back", "label": "Go back to the causeway", "to": "1" }]
+    },
+    {
+      "id": "12",
+      "title": "The mud bank",
+      "body": ["The mud eel comes up from the channel. Fight it, two rounds. If you win, tick the box and turn to 90."],
+      "combat": {
+        "id": "mud-eel",
+        "label": "The mud eel",
+        "rounds": 2,
+        "dice": "2d6",
+        "stat": "talent",
+        "wound": { "stat": "vitality", "amount": 1, "defeatAtOrBelow": 0 },
+        "defeatSection": "14",
+        "then": "90",
+        "win": { "effects": [{ "op": "tick", "id": "eel-path", "label": "Eel-path" }] }
+      }
+    },
+    {
+      "id": "14",
+      "title": "The channel edge",
+      "body": ["The eel drags you through the silt and lets go. You crawl out on the far side, soaked and shaking."],
+      "choices": [{ "id": "back", "label": "Go back to the causeway", "to": "1" }]
+    },
+    {
+      "id": "18",
+      "title": "The boardwalk",
+      "body": [
+        "Grey boards run out over the water on posts of black oak. If the Boardwalk box is ticked, turn to 90. If not, tick it now and read on."
+      ],
+      "enter": {
+        "jump": { "when": { "op": "ticked", "id": "boardwalk" }, "to": "90" },
+        "effects": [{ "op": "tick", "id": "boardwalk", "label": "Boardwalk" }]
+      },
+      "choices": [{ "id": "mend-boards", "label": "Stay and mend the boards", "to": "19" }]
+    },
+    {
+      "id": "19",
+      "title": "Loose boards",
+      "body": ["You wedge two loose boards back into place. The boardwalk will hold next time."],
+      "choices": [{ "id": "back", "label": "Walk back to the causeway", "to": "1" }]
+    },
+    {
+      "id": "20",
+      "title": "The carved post",
+      "body": ["A carved post marks two ways on. One needs the reed-mark."],
+      "choices": [
+        {
+          "id": "inner-path",
+          "label": "Show the reed-mark and take the inner path",
+          "to": "91",
+          "when": { "op": "keyword", "id": "reed-mark", "label": "Reed-mark" }
+        },
+        { "id": "outer-channel", "label": "Wade the outer channel", "to": "92" }
+      ]
+    },
+    {
+      "id": "30",
+      "title": "The inner crossing",
+      "body": [
+        "The inner crossing is narrow. The post said those with the reed-mark should turn aside. If you have the keyword Reed-mark, turn to 90. If not, read on."
+      ],
+      "enter": { "jump": { "when": { "op": "keyword", "id": "reed-mark", "label": "Reed-mark" }, "to": "90" } },
+      "choices": [{ "id": "pick-along", "label": "Pick along the crossing", "to": "88" }]
+    },
+    {
+      "id": "40",
+      "title": "The sucking mire",
+      "body": [
+        "The mire takes you to the knees, then to the waist. Test Climbing to haul yourself onto the mangrove roots. If you succeed, turn to 41. If you fail, the mire squeezes the breath from you: lose 3 Vitality and turn to 42."
+      ],
+      "test": {
+        "id": "mire-roots",
+        "label": "Test Climbing",
+        "dice": "2d6",
+        "stat": "talent",
+        "skill": "climbing",
+        "success": { "to": "41" },
+        "failure": { "to": "42", "effects": [{ "op": "adjustStat", "stat": "vitality", "by": -3 }] }
+      }
+    },
+    {
+      "id": "41",
+      "title": "The mangrove roots",
+      "body": ["You drag yourself up onto the roots and lie there, muddy to the chest, until your breath comes back."],
+      "choices": [{ "id": "back", "label": "Go back to the causeway", "to": "1" }]
+    },
+    {
+      "id": "42",
+      "title": "Under the mire",
+      "body": ["The mire closes over you."],
+      "choices": [{ "id": "back", "label": "Go back to the causeway", "to": "1" }]
+    },
+    {
+      "id": "50",
+      "title": "The heron pool",
+      "body": [
+        "A grey heron the height of a man stands in the shallows and stabs at anything that comes near. Those who carry the reed-mark are let by. If you have the keyword Reed-mark, turn to 90. If not, read on.",
+        "Test Climbing to edge round it on the mangrove roots. Pass and you fight as normal; fail and you slip into the water, so you fight with Disadvantage. Then fight the heron, two rounds. If you win, turn to 90; if you lose, turn to 14."
+      ],
+      "enter": { "jump": { "when": { "op": "keyword", "id": "reed-mark", "label": "Reed-mark" }, "to": "90" } },
+      "test": { "id": "heron-roots", "label": "Test Climbing", "dice": "2d6", "stat": "talent", "skill": "climbing", "failure": { "edge": "disadvantage" } },
+      "combat": {
+        "id": "grey-heron",
+        "label": "The grey heron",
+        "rounds": 2,
+        "dice": "2d6",
+        "stat": "talent",
+        "wound": { "stat": "vitality", "amount": 1, "defeatAtOrBelow": 0 },
+        "defeatSection": "14",
+        "then": "90",
+        "afterTest": true
+      }
+    },
+    {
+      "id": "88",
+      "title": "The narrow way",
+      "body": ["You pick along the crossing from stone to stone. Halfway over, the stones give out."],
+      "choices": [{ "id": "back", "label": "Go back to the causeway", "to": "1" }]
+    },
+    {
+      "id": "90",
+      "title": "The reed path",
+      "body": ["The reed path is quiet. The channel is behind you."],
+      "choices": [{ "id": "path-on", "label": "Follow the path on", "to": "104" }]
+    },
+    {
+      "id": "91",
+      "title": "The inner path",
+      "body": ["The marsh folk nod as you show the stripe on your hand, and wave you along the dry inner path."],
+      "choices": [{ "id": "back", "label": "Go back to the causeway", "to": "1" }]
+    },
+    {
+      "id": "92",
+      "title": "The outer channel",
+      "body": ["The outer channel is cold and slow. You come out of it grey with silt."],
+      "choices": [{ "id": "back", "label": "Go back to the causeway", "to": "1" }]
+    },
+    {
+      "id": "104",
+      "title": "The far bank",
+      "body": ["The path ends on firm ground. Behind you the marsh hisses in the wind."],
+      "choices": [{ "id": "back", "label": "Go back to the causeway", "to": "1" }]
+    }
+  ]
+}
