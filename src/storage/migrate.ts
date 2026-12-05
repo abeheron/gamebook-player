@@ -3,13 +3,15 @@ import { TALENT } from "../engine/creation";
 import { SAVE_VERSION, type SaveRecord } from "./types";
 
 /**
- * Turns a version 1 to 6 save into version 7. A version 7 save is returned unchanged.
+ * Turns a version 1 to 7 save into version 8. A version 8 save is returned unchanged.
  * Saves before version 5 were the ready-made demo character: no trades and no chosen weapon.
  * They gain a Talent maximum at the starting Talent, a one-handed weapon, and no shield.
  * Saves before version 6 had no fight set-up (P35): every state gains `fight: null`. Their fight
  * rolls have no re-roll notes, which is still a valid roll.
  * Saves before version 7 had no held or noted enter jumps (P37): every state gains `forced: null`
  * and `skipped: []`. An older save that was moved straight through a ticked-box jump stays where it is.
+ * Saves before version 8 had no choice tests (P38): every state gains `launched: null`. A held section
+ * test keeps its shape; it has no `choiceId` and no picked skill.
  */
 export function migrateSave(value: unknown, system: SystemDef, book: Book): SaveRecord | null {
   if (!isRecord(value) || typeof value.savedAt !== "string") return null;
@@ -20,7 +22,7 @@ export function migrateSave(value: unknown, system: SystemDef, book: Book): Save
     if (!bookmarks) return null;
     return { version: SAVE_VERSION, savedAt: value.savedAt, session: value.session, bookmarks };
   }
-  if (version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5 && version !== 6) return null;
+  if (version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5 && version !== 6 && version !== 7) return null;
   if (!isSession(value.session)) return null;
   const bookmarks = version >= 3 ? parseBookmarks(value.bookmarks, book) : [];
   if (!bookmarks) return null;
@@ -28,11 +30,17 @@ export function migrateSave(value: unknown, system: SystemDef, book: Book): Save
   if (!earlier) return null;
   const equipped = version >= 5 ? earlier : equipSession(earlier, system);
   if (!equipped) return null;
-  const fought = version === 6 ? equipped : eachState(equipped, (state) => (state.fight = null));
+  const fought = version >= 6 ? equipped : eachState(equipped, (state) => (state.fight = null));
   if (!fought) return null;
-  const session = eachState(fought, (state) => {
-    state.forced = null;
-    state.skipped = [];
+  const held = version >= 7
+    ? fought
+    : eachState(fought, (state) => {
+        state.forced = null;
+        state.skipped = [];
+      });
+  if (!held) return null;
+  const session = eachState(held, (state) => {
+    state.launched = null;
   });
   if (!session) return null;
   return { version: SAVE_VERSION, savedAt: value.savedAt, session, bookmarks };

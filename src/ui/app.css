@@ -2544,3 +2544,108 @@ button.die {
     width: 100%;
   }
 }
+
+/* P38: an option that starts its own test. "Test Search" sits where a turn shows §N. */
+.choice .test-to {
+  font: 600 13px var(--sans);
+}
+
+/* P38: the picked option has the accent outline; its compact test card opens under it. */
+.choice.picked {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.choices li > .test-panel {
+  margin-top: 8px;
+}
+
+.pick-test {
+  color: var(--muted);
+}
+
+/* P38: "Test with" on a test that names two skills. Locked once the dice are rolled. */
+.test-with {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: -4px 0 0;
+}
+
+.test-with-label {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.test-with .seg button {
+  min-height: 40px;
+  white-space: nowrap;
+}
+
+.test-with .seg button:disabled {
+  cursor: default;
+}
+
+.test-with .seg button.dim {
+  opacity: 0.45;
+}
+
+.test-panel .rolled-with {
+  font-size: 13px;
+  margin: 10px 0 0;
+}
+
+/* P38: keyword names in the formula and the bonus lines are bold. */
+.formula strong {
+  font-weight: 700;
+}
+
+/* P38: each term (a keyword name, the "= N" total) stays whole; the line wraps only between terms. */
+.formula .term {
+  white-space: nowrap;
+}
+
+.keyword-line {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+  margin: 6px 0;
+}
+
+.keyword-line.held {
+  color: var(--ok);
+}
+
+.keyword-line strong {
+  font-weight: 700;
+}
+
+@media (max-width: 390px) {
+  /* P38 phone: Test with, Roll, Close and Full test are full width; each skill keeps one segment. */
+  .test-with {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .test-with .seg {
+    display: flex;
+    width: 100%;
+  }
+
+  .test-with .seg button {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 44px;
+  }
+
+  .test-panel.wide [data-testid="roll-test"],
+  .test-panel.wide .test-tools .btn {
+    width: 100%;
+  }
+
+  .test-panel.wide .test-tools {
+    flex-direction: column;
+  }
+}

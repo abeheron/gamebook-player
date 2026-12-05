@@ -1,4 +1,4 @@
-import type { Book, Choice, CombatDef, Condition, Effect, FightEdge, Section, SectionEnter, SystemDef, TestBranch } from "./types";
+import type { Book, Choice, CombatDef, Condition, Effect, FightEdge, KeywordBonus, Section, SectionEnter, SystemDef, TestBranch, TestDef } from "./types";
 import { BookValidationError, validateBook } from "./validate";
 
 export interface SourcePage {
@@ -19,6 +19,35 @@ export interface DraftChoice {
    * removed because the player has the keyword is hidden.
    */
   keyword?: { label: string; has: boolean };
+  /**
+   * P38: the choice starts its own test ("If you want to …, Test Search and if you succeed, turn to N").
+   * `to` is then the pass destination.
+   */
+  test?: DraftChoiceTest;
+  /** P38: open only once every test on the section has failed ("If none of these work, turn to N"). */
+  allFailed?: boolean;
+  /** P38: steps an all-failed exit takes, such as "lose one Talent". */
+  effects?: Effect[];
+}
+
+/** P38: "+1 bonus if you have the keyword X". */
+export interface DraftKeywordBonus {
+  label: string;
+  amount: number;
+}
+
+/** P38: a test started from a choice. The choice's `to` is where a pass turns. */
+export interface DraftChoiceTest {
+  /** The test's words, as in "Test Search or Test Larceny (your choice)". */
+  label: string;
+  /** Skill id, or empty for a Talent test. */
+  skill: string;
+  /** The second skill of "Test A or Test B", or empty. */
+  orSkill: string;
+  modifier: string;
+  keywordBonuses: DraftKeywordBonus[];
+  /** Empty when a fail stays on the section. */
+  failTo: string;
 }
 
 /** A section the reader can correct before it is stored. */
@@ -29,6 +58,10 @@ export interface DraftSection {
   choices: DraftChoice[];
   testLabel: string;
   skill: string;
+  /** P38: the second skill of "Test A or Test B" (the player picks), or empty. */
+  orSkill: string;
+  /** P38: keyword bonuses on the section's test. */
+  keywordBonuses: DraftKeywordBonus[];
   /** Signed test modifier, such as "−2" for "at -2". Empty when the text gives none. */
   testModifier: string;
   passTo: string;
@@ -224,6 +257,23 @@ const CLAUSE_EDGE = /\b(?:have|fight with)\s+(advantage|disadvantage)\b/i;
 /** P35: the section offers the test, as in "You can try to sneak up …, in which case Test Stealth". */
 const OPTIONAL_TEST = /\byou (?:can|may|could) try\b/i;
 const EDGE_WORD = /\b(?:advantage|disadvantage)\b/i;
+/** P38: a test's pass link inside the option that starts it. */
+const LAUNCH_PASS = /\bif you (?:are successful|succeed),?\s*turn to (\d+)/i;
+/** P38: "…, but if you fail, turn to M" after a launched test's pass link, in the same sentence. */
+const BUT_FAIL = /^(?:but\s+)?if you fail,?\s*turn to (\d+)[\s.]*$/i;
+/** P38: an exit open only after every test on the section has failed. */
+const ALL_FAILED = /^if you (?:don['’]t|do not) succeed (?:on|in|at) any of (?:these|the) tests\b|^if you fail (?:both|all) (?:of )?(?:these |the )?tests\b|^if none of these (?:work|succeed)\b/i;
+/** P38: "You can either Test Climbing to go over the willow, or Test Tracking to find a way round." Two tests, one sentence. */
+const EITHER_TESTS = /\beither test (?:your )?([A-Za-z]+)\b([^,]*),?\s+or test (?:your )?([A-Za-z]+)\b([^.]*)/i;
+/** P38: "If you fail both tests, you must lose one Talent …" with no link of its own. */
+const FAIL_BOTH = /^if you fail both tests,?\s*(.*)$/i;
+/** P38: "Test A or Test B (your choice)" straight after the first test. */
+const OR_TEST = /^\s+or test (?:your )?([A-Za-z]+)\b(\s*\(\s*your choice\s*\))?/i;
+/** P38: "(with a +1 bonus if you have the keyword Reed-mark)". */
+const BONUS_ONE = /^\s*,?\s*\(?\s*with an? \+(\d) bonus if you have the keyword ([A-Z][A-Za-z-]{0,40})\s*\)?/;
+/** P38: "with a +1 bonus for each of the following keywords: Reed-mark, Ferry-pass and Salt-friend". */
+const BONUS_EACH =
+  /^\s*,?\s*\(?\s*with an? \+(\d) bonus for each of the following keywords:?\s*([A-Z][A-Za-z-]{0,40}(?:\s*,\s*[A-Z][A-Za-z-]{0,40})*(?:\s*,?\s*and\s+[A-Z][A-Za-z-]{0,40})?)\s*\)?/;
 const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 
 /** Turn extracted pages into a draft. Uncertain structure is flagged, not guessed. */
@@ -365,7 +415,7 @@ export function placeFlags(section: DraftSection): PlacedFlags {
     if (destination?.[1]) {
       let used = false;
       section.choices.forEach((choice, index) => {
-        if (choice.to === destination[1]) {
+        if (choice.to === destination[1] || choice.test?.failTo === destination[1]) {
           placed.choices[index]?.push(flag);
           used = true;
         }
@@ -436,7 +486,7 @@ function parseSection(
   system: SystemDef,
 ): DraftSection {
   const flags: string[] = [];
-  const units = sentences(logicalLines(raw.lines));
+  const units = joinKeywordLists(sentences(logicalLines(raw.lines)));
   const segmented = units.map((unit) => turnSegments(unit));
   const winIndex = segmented.findIndex((segments) => segments.some((segment) => WIN.test(segment)));
   const sawFight =
@@ -489,6 +539,20 @@ function parseSection(
   /** For each choice: the sentence it came from and where that sentence would sit in the passage. */
   const choiceAt: { unit: number; body: number }[] = [];
   const body: string[] = [];
+  let orSkill = "";
+  let keywordBonuses: DraftKeywordBonus[] = [];
+  /**
+   * P38: tests started from choices. Every test in the section sits in its own option with its own pass
+   * link ("If you want to …, Test X and if you succeed, turn to N"), and there are at least two. One
+   * test with a pass link stays a P32 section test with choices beside it.
+   */
+  const launchCount = sawFight ? 0 : segmented.flat().filter((segment) => launchedTest(segment, system)).length;
+  const testTotal = units.reduce((sum, unit) => sum + (findTest(unit, system)?.count ?? 0), 0);
+  const launchedMode = launchCount >= 2 && launchCount === testTotal;
+  /** P38, §328's shape: "either Test A …, or Test B …", "If you fail both tests, …", then one bare "Turn to N". */
+  const eitherPair = !sawFight && !launchedMode && testTotal === 2 ? eitherTests(units, segmented, system) : null;
+  /** The sentence of the last launched test, so its "but if you fail, turn to M" pairs with it and no other. */
+  let launchUnit = -1;
 
   units.forEach((unit, index) => {
     if (!unit) {
@@ -528,9 +592,14 @@ function parseSection(
       edgeUnits.add(index);
     }
     const test = findTest(unit, system);
-    if (test) {
+    if (test && (launchedMode || eitherPair)) {
+      // P38: each test belongs to its option, not to the section.
+      sawTest = true;
+    } else if (test) {
       sawTest = true;
       tests += test.count;
+      orSkill = test.orSkill;
+      keywordBonuses = test.bonuses;
       // A long sentence would clip the skill's name, so the label then starts at the test.
       testLabel = clip(unit.length > 160 ? unit.slice(test.at) : unit, 160);
       skill = test.skill;
@@ -549,6 +618,37 @@ function parseSection(
     if (sawFight && !winTo && segments.length === 0 && winLead(unit)) pendingWin = true;
     else if (pendingWin && segments.length === 0 && MECHANICS.test(unit)) pendingWin = false;
     for (const segment of segments) {
+      if (launchedMode) {
+        const launched = launchedTest(segment, system);
+        if (launched) {
+          if (launched.unknownSkill) problems.add(FLAG.testSkill);
+          if (launched.unstorable) problems.add(FLAG.testModifier);
+          choices.push(launched.choice);
+          choiceAt.push({ unit: index, body: body.length });
+          launchUnit = index;
+          continue;
+        }
+        const failLink = BUT_FAIL.exec(segment);
+        const last = choices[choices.length - 1];
+        if (failLink?.[1] && launchUnit === index && last?.test && !last.test.failTo) {
+          // §162 and §331: the fail link belongs to the test in the same sentence, never to another test.
+          last.test.failTo = failLink[1];
+          continue;
+        }
+        if (ALL_FAILED.test(segment)) {
+          const lead = segment.replace(TRAILING_TURN, "").replace(ALL_FAILED, "");
+          const steps = readEffects(lead, raw.number);
+          if (MECHANICS.test(steps.rest)) extra.add("fail");
+          choices.push({
+            label: clip(segment, 160),
+            to: TURN.exec(segment)?.[1] ?? "",
+            allFailed: true,
+            ...(steps.effects.length > 0 ? { effects: steps.effects } : {}),
+          });
+          choiceAt.push({ unit: index, body: body.length });
+          continue;
+        }
+      }
       if (pendingWin && !winTo && segments.length === 1 && index === lastLinkUnit && bareLink(segment)) {
         winTo = TURN.exec(segment)?.[1] ?? "";
         pendingWin = false;
@@ -625,9 +725,27 @@ function parseSection(
   });
   if ((passTo || failTo) && !sawTest) sawTest = true;
 
+  // P38, §328's shape: two tests whose pass both lead on, and the one bare link is the way on after both fail.
+  if (eitherPair) {
+    const link = choices[0];
+    if (link) {
+      choices.length = 0;
+      choiceAt.length = 0;
+      for (const entry of eitherPair.tests) choices.push({ label: entry.label, to: link.to, test: entry.test });
+      choices.push({
+        label: clip(eitherPair.failLabel, 160),
+        to: link.to,
+        allFailed: true,
+        ...(eitherPair.effects.length > 0 ? { effects: eitherPair.effects } : {}),
+      });
+      if (eitherPair.extra) extra.add("fail");
+    }
+  }
+  const launchedSection = launchedMode || Boolean(eitherPair);
+
   // A test whose results are told in the section, then one destination for everyone.
   const shared =
-    !sawFight && tests === 1 && !passTo && !failTo && extra.size === 0 && choices.length === 1
+    !launchedSection && !sawFight && tests === 1 && !passTo && !failTo && extra.size === 0 && choices.length === 1
       ? sharedOutcome(units, segmented, testIndex, testRest, choiceAt[0]?.unit ?? -1, raw.number)
       : null;
   if (shared) {
@@ -641,7 +759,7 @@ function parseSection(
 
   // P32: one test with plain choices beside it. Results with no destination stay here.
   const withChoices =
-    !shared && !sawFight && tests === 1 && choices.length > 0 && extra.size === 0 &&
+    !launchedSection && !shared && !sawFight && tests === 1 && choices.length > 0 && extra.size === 0 &&
     !problems.has(FLAG.secondPass) && !problems.has(FLAG.secondFail) &&
     !choices.some((choice) => DIE_ROLL.test(choice.label)) &&
     // "Either Test Climbing or cast a spell" is an either/or test, which the format cannot hold.
@@ -654,7 +772,7 @@ function parseSection(
   if (withChoices) {
     if (!passTo) passEffects = withChoices.pass;
     if (!failTo) failEffects = withChoices.fail;
-  } else {
+  } else if (!launchedSection) {
     // Not a test with choices: a fail-only option is an extra step on the fail link, as before.
     for (const choice of choices) {
       if (!choice.failOnly) continue;
@@ -723,7 +841,14 @@ function parseSection(
     if (edgeTwice || units.some((unit, index) => EDGE_WORD.test(unit) && !edgeUnits.has(index))) flags.push(FLAG.edgeUnstored);
   }
   if (midFight) flags.push(FLAG.midFight);
-  if (sawTest && !midFight) {
+  if (launchedSection) {
+    // P38: each option's test has its pass link. A fail that stays here needs another way on.
+    for (const flag of [FLAG.testModifier, FLAG.testSkill]) if (problems.has(flag)) flags.push(flag);
+    if (extra.has("fail")) flags.push(FLAG.failExtra);
+    const stays = choices.filter((choice) => choice.test && !choice.test.failTo);
+    const onward = (choice: DraftChoice) => !choice.test || Boolean(choice.test.failTo);
+    if (stays.some((choice) => !choices.some((other) => other !== choice && onward(other)))) flags.push(FLAG.noFail);
+  } else if (sawTest && !midFight) {
     if (tests === 0) flags.push(FLAG.noTest);
     if (tests > 1) flags.push(FLAG.testTwice);
     for (const flag of [FLAG.testModifier, FLAG.testSkill]) if (problems.has(flag)) flags.push(flag);
@@ -737,7 +862,7 @@ function parseSection(
     else if (!failTo && !withChoices && !preFight) flags.push(FLAG.noFail);
     if (problems.has(FLAG.secondFail)) flags.push(FLAG.secondFail);
   }
-  const modes = withChoices || preFight ? 1 : [sawFight, sawTest, choices.length > 0].filter(Boolean).length;
+  const modes = withChoices || preFight || launchedSection ? 1 : [sawFight, sawTest, choices.length > 0].filter(Boolean).length;
   if (modes > 1) flags.push(FLAG.mixedExits);
   if (!sawFight && !sawTest && choices.length === 0) flags.push(FLAG.noExits);
   if (problems.has(FLAG.tickCondition)) flags.push(FLAG.tickCondition);
@@ -753,6 +878,8 @@ function parseSection(
     choices,
     testLabel,
     skill,
+    orSkill,
+    keywordBonuses,
     testModifier: sawTest ? testModifier : "",
     passTo,
     failTo,
@@ -779,6 +906,78 @@ function parseSection(
     flags,
     checked: false,
   };
+}
+
+/**
+ * P38: one option that starts its own test: "If you want to …, Test X [or Test Y] [(bonus)] and if
+ * you succeed, turn to N". The words before the test are the option's label; the pass link is `to`.
+ * Returns null for any other segment, or when the segment names more than one test.
+ */
+function launchedTest(
+  segment: string,
+  system: SystemDef,
+): { choice: DraftChoice; unknownSkill: boolean; unstorable: boolean } | null {
+  const found = findTest(segment, system);
+  if (!found || found.count !== 1) return null;
+  const pass = LAUNCH_PASS.exec(segment.slice(found.end));
+  if (!pass?.[1]) return null;
+  // Only "and", a comma or a semicolon may sit between the test and its pass link.
+  const between = segment.slice(found.end, found.end + (pass.index ?? 0));
+  if (!/^[\s,;]*(?:and\s*)?$/i.test(between)) return null;
+  const lead = segment.slice(0, found.at).replace(/[\s,;:]+$/, "").trim();
+  const words = segment.slice(found.at, found.end).replace(/[\s,;]+$/, "").trim();
+  return {
+    choice: {
+      label: clip(lead || words, 160),
+      to: pass[1],
+      test: {
+        label: clip(words, 160),
+        skill: found.skill,
+        orSkill: found.orSkill,
+        modifier: found.modifier,
+        keywordBonuses: found.bonuses,
+        failTo: "",
+      },
+    },
+    unknownSkill: found.unknownSkill,
+    unstorable: found.unstorable,
+  };
+}
+
+/**
+ * P38, §328's shape: "You can either Test A to …, or Test B to …", then "If you fail both tests, …"
+ * with steps the draft can store, then a single bare "Turn to N". Both tests pass on to N; the way on
+ * after both fail is N with the steps. Returns null for anything else.
+ */
+function eitherTests(
+  units: readonly string[],
+  segmented: readonly string[][],
+  system: SystemDef,
+): { tests: { label: string; test: DraftChoiceTest }[]; failLabel: string; effects: Effect[]; extra: boolean } | null {
+  const links = segmented.flat();
+  if (links.length !== 1 || !links[0] || !bareLink(links[0])) return null;
+  const at = units.findIndex((unit) => EITHER_TESTS.test(unit) && (findTest(unit, system)?.count ?? 0) === 2);
+  if (at < 0 || (segmented[at] ?? []).length > 0) return null;
+  const match = EITHER_TESTS.exec(units[at] ?? "");
+  const failAt = units.findIndex((unit, index) => index > at && FAIL_BOTH.test(unit));
+  const failUnit = units[failAt] ?? "";
+  if (!match || failAt < 0 || (segmented[failAt] ?? []).length > 0) return null;
+  const tests: { label: string; test: DraftChoiceTest }[] = [];
+  for (const [word, purpose] of [
+    [match[1], match[2]],
+    [match[3], match[4]],
+  ] as const) {
+    const name = (word ?? "").toLowerCase();
+    const known = system.skills.find((entry) => entry.label.toLowerCase() === name);
+    if (!known && name !== "talent") return null;
+    const label = `Test ${known?.label ?? "your Talent"}`;
+    tests.push({
+      label: clip(`${label}${(purpose ?? "").replace(/[\s,;]+$/, "")}`, 160),
+      test: { label, skill: known?.id ?? "", orSkill: "", modifier: "", keywordBonuses: [], failTo: "" },
+    });
+  }
+  const steps = readEffects(FAIL_BOTH.exec(failUnit)?.[1] ?? "", "");
+  return { tests, failLabel: failUnit, effects: steps.effects, extra: MECHANICS.test(steps.rest) };
 }
 
 /**
@@ -1119,7 +1318,7 @@ function noteMissingDestinations(sections: DraftSection[]): void {
 
 function destinations(section: DraftSection): string[] {
   return [
-    ...section.choices.map((choice) => choice.to),
+    ...section.choices.flatMap((choice) => [choice.to, choice.test?.failTo ?? ""]),
     section.passTo,
     section.failTo,
     section.winTo,
@@ -1223,7 +1422,8 @@ function buildSection(section: DraftSection, system: SystemDef): { ok: true; sec
           dice: "2d6",
           stat: "talent",
           ...(modifier === undefined ? {} : { modifier }),
-          ...(section.skill ? { skill: section.skill } : {}),
+          ...skillFields(section.skill, section.orSkill),
+          ...bonusFields(section.keywordBonuses),
           ...(success ? { success } : {}),
           ...(failure ? { failure } : {}),
           ...(combat && section.testOptional ? { optional: true as const } : {}),
@@ -1255,21 +1455,71 @@ function buildChoices(
   box: Effect,
 ): { ok: true; choices: Choice[] } | { ok: false; step: 5; error: string } {
   if (choices.length > 12) return { ok: false, step: 5, error: `Section ${number} has too many choices.` };
-  const built: Choice[] = choices.map((choice, index) => ({
-    id: `c${index + 1}`,
-    label: clip(choice.label.trim(), 160),
-    to: choice.to.trim(),
-    ...(choice.failOnly
-      ? { when: { op: "testFailed" as const } }
-      : choice.keyword
-        ? { when: choice.keyword.has ? keywordCondition(choice.keyword.label) : { op: "not" as const, condition: keywordCondition(choice.keyword.label) } }
-        : {}),
-    ...(choice.tick && tickTo ? { effects: [box] } : {}),
-  }));
-  if (built.some((choice) => !choice.label || !choice.to)) {
+  const launched = choices.some((choice) => choice.test);
+  const built: Choice[] = [];
+  for (const [index, choice] of choices.entries()) {
+    const id = `c${index + 1}`;
+    const label = clip(choice.label.trim(), 160);
+    const to = choice.to.trim();
+    if (choice.test) {
+      // P38: the option starts its own test. A pass turns to `to`; a fail with no section stays here.
+      const modifier = choice.test.modifier.trim() ? penaltyModifier(choice.test.modifier) : undefined;
+      if (choice.test.modifier.trim() && modifier === undefined) {
+        return { ok: false, step: 5, error: `Section ${number} has a test modifier this format cannot store.` };
+      }
+      const failTo = choice.test.failTo.trim();
+      const test: TestDef = {
+        id,
+        label: clip(choice.test.label.trim() || "Test your Talent", 160),
+        dice: "2d6",
+        stat: "talent",
+        ...(modifier === undefined ? {} : { modifier }),
+        ...skillFields(choice.test.skill, choice.test.orSkill),
+        ...bonusFields(choice.test.keywordBonuses),
+        success: { to },
+        ...(failTo ? { failure: { to: failTo } } : {}),
+      };
+      built.push({ id, label, test });
+      continue;
+    }
+    const steps = [...(choice.tick && tickTo ? [box] : []), ...(choice.effects ?? [])].slice(0, 8);
+    built.push({
+      id,
+      label,
+      to,
+      ...(choice.allFailed && launched
+        ? { when: { op: "allTestsFailed" as const } }
+        : choice.failOnly
+          ? { when: { op: "testFailed" as const } }
+          : choice.keyword
+            ? { when: choice.keyword.has ? keywordCondition(choice.keyword.label) : { op: "not" as const, condition: keywordCondition(choice.keyword.label) } }
+            : {}),
+      ...(steps.length > 0 ? { effects: steps } : {}),
+    });
+  }
+  if (built.some((choice) => !choice.label || !(choice.to ?? choice.test?.success?.to))) {
     return { ok: false, step: 5, error: `Section ${number} has a choice without words or a destination.` };
   }
   return { ok: true, choices: built };
+}
+
+/** One skill, or (P38) the two of "Test A or Test B", in the book's order. */
+function skillFields(skill: string, orSkill: string): Pick<TestDef, "skill" | "skills"> {
+  if (skill && orSkill && skill !== orSkill) return { skills: [skill, orSkill] };
+  return skill ? { skill } : {};
+}
+
+/** P38: keyword bonuses, each keyword once. The id matches "Gain the keyword X", which stores X in lower case. */
+function bonusFields(bonuses: readonly DraftKeywordBonus[]): Pick<TestDef, "keywordBonuses"> {
+  const list: KeywordBonus[] = [];
+  for (const bonus of bonuses) {
+    const label = clip(bonus.label.trim(), 80);
+    const keyword = label.toLowerCase();
+    if (!label || !/^[a-z0-9][a-z0-9-]{0,40}$/.test(keyword) || list.some((entry) => entry.keyword === keyword)) continue;
+    if (!Number.isInteger(bonus.amount) || bonus.amount < 1 || bonus.amount > 6) continue;
+    list.push({ keyword, label, amount: bonus.amount });
+  }
+  return list.length > 0 ? { keywordBonuses: list.slice(0, 6) } : {};
 }
 
 /** P37: a keyword as the book prints it. The id matches "Gain the keyword X", which stores X in lower case. */
@@ -1342,6 +1592,25 @@ function tidyLine(line: string): string {
 }
 
 /**
+ * P38: "… for each of the following keywords:" with the list on the next line ("Reed-mark, Ferry-pass and
+ * Salt-friend.") is one sentence, so the test reads its keyword bonuses.
+ */
+function joinKeywordLists(units: readonly string[]): string[] {
+  const out: string[] = [];
+  for (let index = 0; index < units.length; index += 1) {
+    const unit = units[index] ?? "";
+    const next = units[index + 1] ?? "";
+    if (/\bfollowing keywords:\s*$/i.test(unit) && /^[A-Z][A-Za-z-]*(?:\s*,\s*[A-Z][A-Za-z-]*)*(?:\s*,?\s*and\s+[A-Z][A-Za-z-]*)?[.!]?$/.test(next)) {
+      out.push(`${unit} ${next}`);
+      index += 1;
+      continue;
+    }
+    out.push(unit);
+  }
+  return out;
+}
+
+/**
  * Split logical lines into sentences. Blank lines stay as paragraph breaks. A capital "If you"
  * straight after a lowercase word starts a new sentence too: a stat line such as
  * "Wolf Fight one round with Advantage if you can" has no full stop before "If you win".
@@ -1377,13 +1646,26 @@ function turnSegments(unit: string): string[] {
 /**
  * "Test your X" is always a test. "Test X" counts only when X is Talent or a skill of this
  * system, so ordinary words such as "test the rope" are left alone. Quoted speech and
- * "test your skills" are never a test. A plain "at -2" is kept as the modifier. Other
- * modifiers, such as "with a +1 bonus if you have a keyword", cannot be stored yet.
+ * "test your skills" are never a test. A plain "at -2" is kept as the modifier. P38: "Test A or
+ * Test B (your choice)" is one test with two skills, and "(with a +1 bonus if you have the keyword
+ * X)" or "with a +1 bonus for each of the following keywords: X, Y and Z" are keyword bonuses. Other
+ * modifiers cannot be stored yet. `end` is where the test's own words stop.
  */
 function findTest(
   unit: string,
   system: SystemDef,
-): { skill: string; unknownSkill: boolean; modifier: string; unstorable: boolean; count: number; at: number; rest: string } | null {
+): {
+  skill: string;
+  orSkill: string;
+  bonuses: DraftKeywordBonus[];
+  unknownSkill: boolean;
+  modifier: string;
+  unstorable: boolean;
+  count: number;
+  at: number;
+  end: number;
+  rest: string;
+} | null {
   const named = [...withoutSpeech(unit).matchAll(/\btest (your )?([A-Za-z]+)/gi)].filter((found) => {
     const word = found[2]?.toLowerCase() ?? "";
     if (word === "skills" || word === "skill") return false;
@@ -1394,14 +1676,48 @@ function findTest(
   if (!match || !word) return null;
   const known = system.skills.find((entry) => entry.label.toLowerCase() === word);
   const talent = word === "talent";
-  const rest = unit.slice((match.index ?? 0) + match[0].length);
+  const start = (match.index ?? 0) + match[0].length;
+  let rest = unit.slice(start);
+  // P38: "Test Search or Test Larceny (your choice)" is one test the player picks a skill for.
+  let orSkill = "";
+  let merged = 0;
+  const either = known ? OR_TEST.exec(rest) : null;
+  const second = either?.[1] ? system.skills.find((entry) => entry.label.toLowerCase() === either[1]?.toLowerCase()) : undefined;
+  if (either && second && second.id !== known?.id) {
+    orSkill = second.id;
+    merged = 1;
+    rest = rest.slice(either[0].length);
+  }
   const plain = /^\s*\(?\s*at\s*([−+-]\s*\d+)\b\s*\)?/i.exec(rest);
-  const after = plain ? rest.slice(plain[0].length) : rest;
+  let after = plain ? rest.slice(plain[0].length) : rest;
   const modifier = plain?.[1] ? normalizePenalty(plain[1].replace(/\s+/g, "")) : "";
+  const bonuses: DraftKeywordBonus[] = [];
+  const one = BONUS_ONE.exec(after);
+  const each = one ? null : BONUS_EACH.exec(after);
+  if (one?.[1] && one[2]) {
+    bonuses.push({ label: one[2], amount: Number(one[1]) });
+    after = after.slice(one[0].length);
+  } else if (each?.[1] && each[2]) {
+    for (const label of each[2].split(/\s*,\s*|\s+and\s+/).map((entry) => entry.replace(/^and\s+/, "").trim()).filter(Boolean)) {
+      bonuses.push({ label, amount: Number(each[1]) });
+    }
+    after = after.slice(each[0].length);
+  }
   const unstorable = (Boolean(plain) && !modifier) || /^\s*,?\s*\(?\s*(?:at\s*[−+-]?\s*\d|with\b)/i.test(after);
-  // "Test A or Test B", or "Test Swimming twice", is more than one test.
-  const count = named.length + (/^\s*twice\b/i.test(after) ? 1 : 0);
-  return { skill: known?.id ?? "", unknownSkill: !known && !talent, modifier, unstorable, count, at: match.index ?? 0, rest: after };
+  // "Test A, and later Test B", or "Test Swimming twice", is more than one test.
+  const count = named.length - merged + (/^\s*twice\b/i.test(after) ? 1 : 0);
+  return {
+    skill: known?.id ?? "",
+    orSkill,
+    bonuses,
+    unknownSkill: !known && !talent,
+    modifier,
+    unstorable,
+    count,
+    at: match.index ?? 0,
+    end: unit.length - after.length,
+    rest: after,
+  };
 }
 
 /** Blank out quoted speech, keeping positions, so "'Let's test your skills!' it says" is not a test. */

@@ -141,3 +141,19 @@ export function marshCharacter(system: SystemDef): Character {
     ],
   };
 }
+
+/**
+ * The ready-made hero for the hidden P38 fixture: the starting kit (Talent 9, Fortune 3, a ration and
+ * 10gp), with Search and Linguistics as the free skills. Every other skill is −2, so §120 pre-selects
+ * Search (+2) over Larceny (−2).
+ */
+export function p38Character(system: SystemDef): Character {
+  const base = fixtureCharacter(system);
+  return {
+    ...base,
+    skills: [
+      { id: "search", bonus: system.basicSkillBonus },
+      { id: "linguistics", bonus: system.basicSkillBonus },
+    ],
+  };
+}

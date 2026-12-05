@@ -32,3 +32,14 @@ export const P35_FIXTURE_URL = "/?fixture=p35";
  * and a test whose fail takes 3 Vitality (§40). Not linked anywhere.
  */
 export const P37_FIXTURE_URL = "/?fixture=p37";
+
+/**
+ * Opens The Salt Marsh, P38 edition (original sample text), on the landing (§100), with a hero who has
+ * Search and Linguistics +2, Talent 9 and Fortune 3 (P38). From the landing: §110 and §115 (tests started
+ * from a choice, §115 with a way out after both fail), §120 (Larceny or Search), §130 and §140 (keyword
+ * bonuses), §150 (all three) and §160 (Take the eastern boardwalk: a choice test, Jump the gap, Test
+ * Climbing at 7, whose fail stays on §160 and takes 3 Vitality, so the hero's Vitality 3 goes to 0).
+ * Without any keyword by default: §101 gives Reed-mark and §102 gives Ferry-pass, each returning to the
+ * landing. Not linked anywhere.
+ */
+export const P38_FIXTURE_URL = "/?fixture=p38";

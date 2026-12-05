@@ -2,7 +2,9 @@
   import type { FightTestResult, RollRecord } from "../format/types";
   import Die from "./Die.svelte";
   import { fightTestResultLine } from "./fight-wording";
-  import { sectionDestination, type ReasonText } from "./wording";
+  import { sectionDestination, totalTerm, type ReasonText, type TextPart } from "./wording";
+
+  type SkillOption = { id: string; label: string; bonus: string };
 
   let {
     compact,
@@ -15,6 +17,12 @@
     skipLabel = "",
     plainResult = false,
     heldBecause = null,
+    closeUntilRoll = false,
+    keywordLines = [],
+    skillOptions = [],
+    skillPicked = "",
+    rolledWith = "",
+    onPickSkill,
     label,
     dice,
     formula,
@@ -57,9 +65,20 @@
     plainResult?: boolean;
     /** P37, Never skip: the section's jump must be taken, so the card is muted with this reason. */
     heldBecause?: ReasonText | null;
+    /** P38: a test started from an option: Close shows only until the dice are rolled. */
+    closeUntilRoll?: boolean;
+    /** P38: one line per keyword bonus under the formula. */
+    keywordLines?: (ReasonText & { held: boolean })[];
+    /** P38: "Test with" segments for a two-skill test, in the book's order. Empty for one skill. */
+    skillOptions?: SkillOption[];
+    skillPicked?: string;
+    /** P38: "Rolled with Larceny. The skill is fixed once the dice are rolled." once rolled. */
+    rolledWith?: string;
+    onPickSkill?: (id: string) => void;
     label: string;
     dice: string;
-    formula: string;
+    /** The formula as terms (P38: it wraps only between them); keyword names are the bold parts. */
+    formula: TextPart[][];
     adjustment: string;
     ready: boolean;
     roll: RollRecord | null;
@@ -124,6 +143,7 @@
   class="card test-panel"
   class:compact
   class:standing
+  class:wide={closeUntilRoll || skillOptions.length > 0 || keywordLines.length > 0}
   data-testid={compact ? "test-panel" : "test-full"}
   aria-label="Skill test"
 >
@@ -133,7 +153,38 @@
     >
   {/if}
   <h2>{label}</h2>
-  <p class="formula" data-testid="test-formula">{formula}</p>
+  {#if skillOptions.length > 0}
+    {@const locked = Boolean(roll) || rolling || settled !== null}
+    <div class="test-with" data-testid="test-with">
+      <span class="test-with-label" id={compact ? "test-with-label-compact" : "test-with-label-full"}>Test with</span>
+      <div class="seg" role="group" aria-labelledby={compact ? "test-with-label-compact" : "test-with-label-full"}>
+        {#each skillOptions as option (option.id)}
+          <button
+            type="button"
+            data-testid="test-with-{option.id}"
+            aria-pressed={skillPicked === option.id}
+            class:dim={locked && skillPicked !== option.id}
+            disabled={locked || !ready}
+            onclick={() => onPickSkill?.(option.id)}>{option.label} {option.bonus}</button
+          >
+        {/each}
+      </div>
+    </div>
+    {#if rolledWith}
+      <p class="note rolled-with" data-testid="test-rolled-with">{rolledWith}</p>
+    {/if}
+  {/if}
+  <!-- P38: the line wraps only between terms, never inside a keyword name; "= N" stays with the term before it. -->
+  <p class="formula" data-testid="test-formula"
+    >{#each formula as term, index (index)}{#if index > 0}{totalTerm(term) ? "\u00a0" : " "}{/if}<span class="term" data-testid="test-formula-term"
+        >{#each term as part, at (at)}{#if part.strong}<strong>{part.text}</strong>{:else}{part.text}{/if}{/each}</span
+      >{/each}</p
+  >
+  {#each keywordLines as line, index (index)}
+    <p class="keyword-line" class:held={line.held} data-testid="test-keyword-line" data-held={line.held ? "true" : "false"}
+      >{line.lead}<strong>{line.name}</strong>{line.tail}</p
+    >
+  {/each}
   {#if settled !== "skipped"}
     <p class="note" data-testid="test-rules-note">Double 1 always passes · double 6 always fails. Select a die, then spend Fortune to re-roll it.</p>
   {/if}
@@ -223,8 +274,8 @@
       {/if}
   {/if}
   {#if !roll && !settled}
-    <button type="button" class="btn" data-testid="roll-test" disabled={!ready || rolling} onclick={useDice}>
-      {manual && !compact ? "Use these dice" : `Roll ${dice}`}
+    <button type="button" class="btn" data-testid="roll-test" aria-keyshortcuts="r" disabled={!ready || rolling} onclick={useDice}>
+      {manual && !compact ? "Use these dice" : `Roll ${dice} (R)`}
     </button>
     {#if onSkip}
       <button type="button" class="btn ghost skip-test" data-testid="skip-test" disabled={!ready || rolling} onclick={onSkip}>{skipLabel}</button>
@@ -245,10 +296,18 @@
   </div>
   {/if}
   {#if compact}
-    <div class="test-tools">
-      <button type="button" class="btn ghost" data-testid="open-full-test" onclick={onFull}>Full test</button>
-      {#if !standing}
-        <button type="button" class="btn ghost" data-testid="close-test" onclick={onClose}>Close</button>
+    <div class="test-tools" class:launched={closeUntilRoll}>
+      {#if closeUntilRoll}
+        <!-- P38: a test started from an option can be closed for free until the dice are rolled. -->
+        {#if !roll && !rolling}
+          <button type="button" class="btn ghost" data-testid="close-test" onclick={onClose}>Close</button>
+        {/if}
+        <button type="button" class="btn ghost" data-testid="open-full-test" onclick={onFull}>Full test</button>
+      {:else}
+        <button type="button" class="btn ghost" data-testid="open-full-test" onclick={onFull}>Full test</button>
+        {#if !standing}
+          <button type="button" class="btn ghost" data-testid="close-test" onclick={onClose}>Close</button>
+        {/if}
       {/if}
     </div>
   {/if}

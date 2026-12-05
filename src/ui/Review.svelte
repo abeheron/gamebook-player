@@ -50,7 +50,12 @@
     draft.sections.flatMap((entry, index) => (entry.flags.length > 0 && !entry.checked ? [index] : [])),
   );
   const showTest = $derived(
-    Boolean(section && (testOpened || section.sawTest || section.testLabel || section.passTo || section.failTo)),
+    Boolean(
+      section &&
+        (testOpened || section.testLabel || section.passTo || section.failTo ||
+          // P38: tests started from choices live on those choices, not in the section's test fields.
+          (section.sawTest && !section.choices.some((choice) => choice.test))),
+    ),
   );
   const showFight = $derived(
     Boolean(section && (fightOpened || section.sawFight || section.fightName || section.fightRounds || section.winTo || section.loseTo)),
@@ -199,6 +204,14 @@
                 />
                 Only if the test fails
               </label>
+            {/if}
+            {#if choice.test}
+              <!-- P38: this option starts its own test; → § above is where a pass turns. -->
+              <p class="note" data-testid="review-choice-test-{index}">
+                Starts a test: {choice.test.label}. Pass → §{choice.to}{choice.test.failTo ? `, fail → §${choice.test.failTo}` : ", a fail stays here"}.
+              </p>
+            {:else if choice.allFailed}
+              <p class="note" data-testid="review-choice-all-failed-{index}">Open only after every test on this section has failed.</p>
             {/if}
             {@render fieldFlags(flags.choices[index] ?? [])}
           </div>
