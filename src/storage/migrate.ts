@@ -3,7 +3,7 @@ import { TALENT } from "../engine/creation";
 import { SAVE_VERSION, type SaveRecord } from "./types";
 
 /**
- * Turns a version 1 to 8 save into version 9. A version 9 save is returned unchanged.
+ * Turns a version 1 to 9 save into version 10. A version 10 save is returned unchanged.
  * Saves before version 5 were the ready-made demo character: no trades and no chosen weapon.
  * They gain a Talent maximum at the starting Talent, a one-handed weapon, and no shield.
  * Saves before version 6 had no fight set-up (P35): every state gains `fight: null`. Their fight
@@ -14,6 +14,9 @@ import { SAVE_VERSION, type SaveRecord } from "./types";
  * test keeps its shape; it has no `choiceId` and no picked skill.
  * Saves before version 9 had no hand changes on a Manual section (P39): every state gains `edits: null`.
  * A fight set-up keeps its shape; it was never marked won.
+ * Saves before version 10 named one check in a held or noted enter jump (P37). P40 names every check up
+ * to the deciding one, as a list: a keyword or box becomes a one-item list of a check that held, and a
+ * check with no name becomes an empty list, which reads "You must go to §N." as before.
  */
 export function migrateSave(value: unknown, system: SystemDef, book: Book): SaveRecord | null {
   if (!isRecord(value) || typeof value.savedAt !== "string") return null;
@@ -24,7 +27,7 @@ export function migrateSave(value: unknown, system: SystemDef, book: Book): Save
     if (!bookmarks) return null;
     return { version: SAVE_VERSION, savedAt: value.savedAt, session: value.session, bookmarks };
   }
-  if (version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5 && version !== 6 && version !== 7 && version !== 8) return null;
+  if (typeof version !== "number" || !Number.isInteger(version) || version < 1 || version > 9) return null;
   if (!isSession(value.session)) return null;
   const bookmarks = version >= 3 ? parseBookmarks(value.bookmarks, book) : [];
   if (!bookmarks) return null;
@@ -47,8 +50,16 @@ export function migrateSave(value: unknown, system: SystemDef, book: Book): Save
         state.launched = null;
       });
   if (!launched) return null;
-  const session = eachState(launched, (state) => {
-    state.edits = null;
+  const edited = version >= 9
+    ? launched
+    : eachState(launched, (state) => {
+        state.edits = null;
+      });
+  if (!edited) return null;
+  const session = eachState(edited, (state) => {
+    const raw = state as unknown as Record<string, unknown>;
+    raw.forced = isRecord(raw.forced) ? listReason(raw.forced) : raw.forced;
+    raw.skipped = Array.isArray(raw.skipped) ? raw.skipped.map((note: unknown) => (isRecord(note) ? listReason(note) : note)) : raw.skipped;
   });
   if (!session) return null;
   return { version: SAVE_VERSION, savedAt: value.savedAt, session, bookmarks };
@@ -71,6 +82,14 @@ function eachState(session: Session, change: (state: GameState) => void): Sessio
     undo.push(next);
   }
   return { bookId: session.bookId, state, undo };
+}
+
+/** P40: a version 7 to 9 skip note's single reason as a list. */
+function listReason(note: Record<string, unknown>): Record<string, unknown> {
+  const because = note.because;
+  if (!isRecord(because)) return note;
+  const named = (because.kind === "keyword" || because.kind === "ticked") && typeof because.label === "string" && because.label !== "";
+  return { ...note, because: named ? [{ kind: because.kind, id: because.id, label: because.label, held: true }] : [] };
 }
 
 function parseBookmarks(value: unknown, book: Book): string[] | null {

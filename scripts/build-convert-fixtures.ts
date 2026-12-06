@@ -6,11 +6,38 @@ import JSZip from "jszip";
 const root = resolve(import.meta.dirname, "../tests/fixtures/convert");
 const pages = readFileSync(resolve(root, "copper-lantern.txt"), "utf8").split("\f");
 
+/** P40: file names to build, such as `salt-marsh-p40.pdf`. With none, every fixture is rebuilt. */
+const only = process.argv.slice(2);
+const wanted = (name: string) => only.length === 0 || only.includes(name);
+
 mkdirSync(root, { recursive: true });
 
-await writePdf("copper-lantern.pdf", "The Copper Lantern", pages);
+if (wanted("copper-lantern.pdf")) await writePdf("copper-lantern.pdf", "The Copper Lantern", pages);
 // P39: an original draft with a Manual section, a fight whose win opens a die table, an unnamed enemy, an ending and back matter.
-await writePdf("salt-marsh-p39.pdf", "The Salt Marsh Draft", readFileSync(resolve(root, "salt-marsh-p39.txt"), "utf8").split("\f"));
+if (wanted("salt-marsh-p39.pdf")) await writePdf("salt-marsh-p39.pdf", "The Salt Marsh Draft", readFileSync(resolve(root, "salt-marsh-p39.txt"), "utf8").split("\f"));
+// P40: an original draft whose §280 starts with a keyword check and a box check. The unsure copy spells the keyword
+// "Lanternbearer" in the check, which the book's keyword list does not hold.
+for (const name of ["salt-marsh-p40", "salt-marsh-p40-unsure"]) {
+  if (wanted(`${name}.pdf`)) await writePdf(`${name}.pdf`, "The Salt Marsh Draft", withStubs(readFileSync(resolve(root, `${name}.txt`), "utf8").split("\f")));
+}
+
+/**
+ * P40: the draft keeps the handoff's section numbers (§280 on), so every other number up to the last is a
+ * one-line stub that turns to the first real section. The numbering then starts at 1 and has no gaps.
+ */
+function withStubs(texts: string[]): string[] {
+  const numbers = new Set(texts.join("\n").split("\n").flatMap((line) => /^(\d{1,4})\.$/.exec(line.trim())?.[1] ?? []).map(Number));
+  const first = Math.min(...numbers);
+  const last = Math.max(...numbers);
+  const stubs = (from: number, to: number) => {
+    const lines: string[] = [];
+    for (let number = from; number <= to; number += 1) if (!numbers.has(number)) lines.push(`${number}.`, "Mist lies on the reeds.", `Turn to ${first}.`);
+    const pages: string[] = [];
+    for (let at = 0; at < lines.length; at += 30) pages.push(lines.slice(at, at + 30).join("\n"));
+    return pages;
+  };
+  return [...stubs(1, first - 1), ...texts, ...stubs(first + 1, last)];
+}
 
 async function writePdf(name: string, title: string, texts: string[]): Promise<void> {
   const pdf = await PDFDocument.create();
@@ -39,10 +66,12 @@ async function writePdf(name: string, title: string, texts: string[]): Promise<v
   writeFileSync(resolve(root, name), await pdf.save());
 }
 
-const blank = await PDFDocument.create();
-blank.addPage([612, 792]);
-writeFileSync(resolve(root, "scanned.pdf"), await blank.save());
-writeFileSync(resolve(root, "unreadable.bin"), Buffer.from("this is not a book file\n"));
+if (wanted("scanned.pdf")) {
+  const blank = await PDFDocument.create();
+  blank.addPage([612, 792]);
+  writeFileSync(resolve(root, "scanned.pdf"), await blank.save());
+}
+if (wanted("unreadable.bin")) writeFileSync(resolve(root, "unreadable.bin"), Buffer.from("this is not a book file\n"));
 
 const epubPages = pages.map((page) =>
   page
@@ -52,8 +81,8 @@ const epubPages = pages.map((page) =>
     .map((line) => `<p>${escapeXml(line)}</p>`)
     .join("\n"),
 );
-await writeEpub(resolve(root, "paper-moth.epub"), "The Paper Moth", epubPages, false);
-await writeEpub(resolve(root, "protected.epub"), "Locked sample", ["<p>Locked.</p>"], true);
+if (wanted("paper-moth.epub")) await writeEpub(resolve(root, "paper-moth.epub"), "The Paper Moth", epubPages, false);
+if (wanted("protected.epub")) await writeEpub(resolve(root, "protected.epub"), "Locked sample", ["<p>Locked.</p>"], true);
 
 async function writeEpub(path: string, title: string, bodies: string[], locked: boolean): Promise<void> {
   const zip = new JSZip();

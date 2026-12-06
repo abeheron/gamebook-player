@@ -7,7 +7,7 @@ async function reachMark(page: import("@playwright/test").Page): Promise<void> {
   await page.getByTestId("choice-take-lantern").click();
   await page.getByTestId("choice-tick-and-study").click();
   await expect(page.getByTestId("section-title")).toHaveText("The mark");
-  await expect(page.getByTestId("sheet-tick-landing-box")).toContainText("Landing box: 1");
+  await expect(page.getByTestId("sheet-tick-landing-box")).toHaveText("Landing box");
 }
 
 test("opens a compact test beside the passage on a desktop width", async ({ page }) => {

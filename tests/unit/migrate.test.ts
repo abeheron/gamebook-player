@@ -93,7 +93,7 @@ describe("save migration", () => {
     );
     expect(saved?.bookmarks).toEqual(["2"]);
     expect(migrateSave({ version: 3, savedAt: "2026-11-09T00:00:00.000Z", session, bookmarks: ["99"] }, demoSystem, demoBook)).toBeNull();
-    expect(migrateSave({ version: 10, savedAt: "2026-11-09T00:00:00.000Z", session, bookmarks: [] }, demoSystem, demoBook)).toBeNull();
+    expect(migrateSave({ version: 11, savedAt: "2026-11-09T00:00:00.000Z", session, bookmarks: [] }, demoSystem, demoBook)).toBeNull();
     expect(migrateSave({ version: 1, session }, demoSystem, demoBook)).toBeNull();
   });
 

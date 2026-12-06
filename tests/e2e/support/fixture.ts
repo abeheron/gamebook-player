@@ -53,3 +53,13 @@ export const P38_FIXTURE_URL = "/?fixture=p38";
  * matter, never offered. Not linked anywhere.
  */
 export const P39_FIXTURE_URL = "/?fixture=p39";
+
+/**
+ * Opens The Salt Marsh, P40 edition (original sample text), on the landing (§300), with the P35 hero
+ * (Talent 9, Vitality 3) (P40). §280 checks Lantern-bearer (→ §290), then the Net-mender box (→ §291),
+ * else ticks the box and reads on; §320 checks Spring-tide (→ §330), then the Well-keeper box (→ §331, also
+ * the target of one of its choices); §340 checks Crypt-sign (→ §350), then the Sentinel box (→ §351), on a
+ * fight section. Landing options give each keyword, tick the Sentinel box, or tick the multi-use Eel-trap.
+ * Not linked anywhere.
+ */
+export const P40_FIXTURE_URL = "/?fixture=p40";

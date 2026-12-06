@@ -10,6 +10,7 @@
 </script>
 
 <script lang="ts">
+  import Reason from "./Reason.svelte";
   import type { CombatDef, RollRecord } from "../format/types";
   import { advantageUsed, replacedFaces, type EdgeNow } from "../engine/fight-edge";
   import { roundMarks, roundName, roundSummary, type RoundMark } from "./combat-rounds";
@@ -116,6 +117,11 @@
   /** Fortune and Advantage appear only once the round is rolled and there are dice to re-roll. */
   const showRerolls = $derived(!locked && !won && rolls.length > 0);
   const canReroll = $derived(ready && !rolling && rolls.length > 0 && selected !== null && !usedAdvantage);
+  /**
+   * P40: on a visit whose enter check sends the player on, the fight is shown muted: its name, edge,
+   * formula and rounds, with the reason, and no round tracker or Roll control.
+   */
+  const muted = $derived(Boolean(heldBecause));
 
   function glyph(mark: RoundMark, roundNumber: number): string {
     if (mark === "held") return "✓";
@@ -133,15 +139,12 @@
 <section
   class="card mechanic fight-panel"
   class:is-locked={locked}
+  class:muted
   data-testid="combat"
   data-edge={locked ? "waiting" : edge}
   aria-label={locked ? "Fight, waiting" : "Fight"}
 >
-  {#if heldBecause}
-    <p class="held-why" data-testid="fight-held-why"
-      >{heldBecause.lead}{#if heldBecause.name}<strong>{heldBecause.name}</strong>{/if}{heldBecause.tail}</p
-    >
-  {:else if locked && waiting}
+  {#if locked && waiting && !muted}
     <p class="waiting" data-testid="combat-waiting">{waiting}</p>
   {/if}
   <div class="fight-tracker" role="group" aria-label={summary}>
@@ -155,6 +158,7 @@
           <span class="badge {edge === "advantage" ? "adv" : edge === "disadvantage" ? "dis" : "cancel"}" data-testid="combat-edge">{EDGE_BADGE[edge]}</span>
         {/if}
       </div>
+      {#if !muted}
       <div class="vit" data-testid="combat-vitality" aria-label="Vitality {vitality} of {vitalityMax}">
         <span class="labs">Vitality</span>
         <span class="pips">
@@ -164,14 +168,15 @@
         </span>
         <span>{vitality}/{vitalityMax}</span>
       </div>
+      {/if}
     </div>
     {#if won}
       <p class="won-line" data-testid="combat-won-line">{WON_LINE}</p>
     {/if}
-    {#if !locked && edge !== "none"}
+    {#if !locked && edge !== "none" && !muted}
       <p class="rule" data-testid="combat-rule">{EDGE_RULE[edge]}</p>
     {/if}
-    {#if boxes.length > 0}
+    {#if boxes.length > 0 && !muted}
       <div class="checks" data-testid="combat-boxes">
         {#each boxes as box (box.id)}
           <label class="check">
@@ -199,6 +204,9 @@
       >
     {/each}
     <p class="note" data-testid="combat-rounds-note">{roundsNote(combat.rounds)}</p>
+    {#if heldBecause}
+      <p class="note held-reason" data-testid="fight-held-why"><Reason reason={heldBecause} /></p>
+    {:else}
     <ul class="rounds" data-testid="combat-round">
       {#each marks as mark, index (index)}
         <li
@@ -215,14 +223,15 @@
     <p class="rt-sum" data-testid="combat-summary">
       <strong>{summary}</strong>{#if vitality <= 0}<span> · Vitality 0 = defeat</span>{/if}
     </p>
-    {#if held}
+    {/if}
+    {#if held && !muted}
       <p class="outcome {defeated ? "lose" : "win"}" role="status" data-testid="combat-outcome">
         {#if chooseAfter}You win the fight · choose a way on{:else}{defeated ? `Defeat · turn to §${continueTo}` : `You win the fight · turn to §${continueTo}`}{continueTitle.trim() ? ` · ${continueTitle}` : ""}{/if}
       </p>
     {/if}
   </div>
-  {#if won}
-    <!-- P39: the won fight stays as a record; its dice and buttons go. -->
+  {#if won || muted}
+    <!-- P39: the won fight stays as a record; its dice and buttons go. P40: so does a muted fight's. -->
   {:else if rolling}
     <div class="dice" aria-hidden="true">
       {#each previewFaces as face, index (`roll-${index}`)}
@@ -256,10 +265,10 @@
       <p class="note reroll-line" data-testid="reroll-line">{rerollLine(entry)}</p>
     {/each}
   {/if}
-  {#if !locked && !won && order}
+  {#if !locked && !won && !muted && order}
     <p class="note" data-testid="reroll-order">{order}</p>
   {/if}
-  {#if showRerolls}
+  {#if showRerolls && !muted}
   <div class="fortune-row">
     <button
       type="button"
@@ -285,11 +294,11 @@
     </div>
   {/if}
   {/if}
-  {#if winNote && !won}
+  {#if winNote && !won && !muted}
     <p class="note" data-testid="combat-win-note">{winNote}</p>
   {/if}
-  {#if won}
-    <!-- P39: the choices under the card are open now. -->
+  {#if won || muted}
+    <!-- P39: the choices under the card are open now. P40: a muted fight has no Roll control. -->
   {:else if held}
     <div class="dest">
       <button type="button" class="btn" data-testid="fight-continue" aria-label={outcome.name} disabled={!ready || rolling} onclick={onContinue}>

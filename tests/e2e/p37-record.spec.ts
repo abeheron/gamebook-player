@@ -67,7 +67,7 @@ test("records P37: a win tick, a keyword check, both Skipped sections settings, 
   await demoClick(page.getByTestId("skip-mode-note"));
   await demoClick(page.getByTestId("side-read"));
   await demoClick(page.getByTestId("choice-inner-crossing"));
-  await expect(page.getByTestId("skip-note")).toHaveText("Skipped §30 because you have the keyword Reed-mark.");
+  await expect(page.getByTestId("skip-note")).toHaveText("Skipped §30: you have the keyword Reed-mark.");
   await page.getByTestId("skip-note").hover();
   await demoHold(page, 2500);
   await demoClick(page.getByTestId("undo"));

@@ -171,7 +171,7 @@ function isEdits(value: unknown, sectionId: string, book: Book): boolean {
   return ["talent", "vitality", "gold"].every((key) => typeof from[key] === "number" && Number.isSafeInteger(from[key]) && (from[key] as number) >= 0);
 }
 
-/** P37: a held enter jump is this section's own jump. */
+/** P37: a held enter jump is one of this section's own enter checks. */
 function isForced(value: unknown, sectionId: string, book: Book): boolean {
   if (value === null) return true;
   return isSkipNote(value, book) && isRecord(value) && value.from === sectionId;
@@ -192,12 +192,19 @@ function isSkipped(value: unknown, sectionId: string, book: Book): boolean {
 function isSkipNote(value: unknown, book: Book): boolean {
   if (!isRecord(value) || Object.keys(value).length !== 3) return false;
   if (typeof value.from !== "string" || typeof value.to !== "string") return false;
-  const jump = sectionMap(book).get(value.from)?.enter?.jump;
-  if (!jump || jump.to !== value.to) return false;
+  // P40: any of the section's enter checks that goes to `to`, not only a single jump.
+  const jumps = sectionMap(book).get(value.from)?.enter?.jumps ?? [];
+  if (!jumps.some((jump) => jump.to === value.to)) return false;
   const because = value.because;
-  if (!isRecord(because) || Object.keys(because).length !== 3) return false;
-  if (because.kind !== "keyword" && because.kind !== "ticked" && because.kind !== "other") return false;
-  return typeof because.id === "string" && typeof because.label === "string" && because.label.length <= 80;
+  return Array.isArray(because) && because.length <= 12 && because.every((entry) => isJumpReason(entry));
+}
+
+/** P40: one check named in a jump's reason. */
+function isJumpReason(value: unknown): boolean {
+  if (!isRecord(value) || Object.keys(value).length !== 4) return false;
+  if (value.kind !== "keyword" && value.kind !== "ticked" && value.kind !== "other") return false;
+  if (typeof value.held !== "boolean") return false;
+  return typeof value.id === "string" && typeof value.label === "string" && value.label.length <= 80;
 }
 
 /** Each stored ceiling names a known stat, stays inside the system bounds, and is not below the current value. */

@@ -65,8 +65,8 @@ describe("P37 win ticks (original sample: The Salt Marsh)", () => {
   });
 
   it("shows a win's box on the section's tick row", () => {
-    expect(ticksOnSection(section("12"))).toEqual([{ id: "eel-path", label: "Eel-path" }]);
-    expect(ticksOnSection(section("18"))).toEqual([{ id: "boardwalk", label: "Boardwalk" }]);
+    expect(ticksOnSection(section("12"))).toEqual([{ id: "eel-path", label: "Eel-path", max: 3 }]);
+    expect(ticksOnSection(section("18"))).toEqual([{ id: "boardwalk", label: "Boardwalk", max: 1 }]);
   });
 
   it("accepts win steps in the format and rejects an empty list", () => {
@@ -104,13 +104,13 @@ describe("P37 keyword checks", () => {
 });
 
 describe("P37 skipped sections", () => {
-  const keyword = { kind: "keyword", id: "reed-mark", label: "Reed-mark" } as const;
-  const box = { kind: "ticked", id: "boardwalk", label: "Boardwalk" } as const;
+  const keyword = [{ kind: "keyword", id: "reed-mark", label: "Reed-mark", held: true }] as const;
+  const box = [{ kind: "ticked", id: "boardwalk", label: "Boardwalk", held: true }] as const;
 
   it("Never skip holds the player on a keyword skip with Continue as the only way on", () => {
     const held = walk(marsh(), "reed-hut", "take-mark", "inner-crossing");
     expect(held.state.sectionId).toBe("30");
-    expect(held.state.forced).toEqual({ from: "30", to: "90", because: keyword });
+    expect(held.state.forced).toEqual({ from: "30", to: "90", because: [...keyword] });
     expect(visibleChoices(section("30"), held.state)).toEqual([]);
     expect(() => choose(held, p37Book, demoSystem, "pick-along")).toThrow(/jump must be taken/);
     expect(reasonString(mustGoReason(keyword, "90"))).toBe("You have the keyword Reed-mark, so you must go to §90.");
@@ -125,7 +125,7 @@ describe("P37 skipped sections", () => {
   it("Never skip holds a section with a test and a fight: rolling stays disabled until Continue", () => {
     const held = walk(marsh(), "reed-hut", "take-mark", "heron-pool");
     expect(held.state.sectionId).toBe("50");
-    expect(held.state.forced).toEqual({ from: "50", to: "90", because: keyword });
+    expect(held.state.forced).toEqual({ from: "50", to: "90", because: [...keyword] });
     expect(() => holdTestRoll(held, p37Book, demoSystem, ones)).toThrow(/jump must be taken/);
     expect(() => skipTest(held, p37Book, demoSystem)).toThrow();
     expect(takeJump(held, p37Book, demoSystem).state.sectionId).toBe("90");
@@ -140,7 +140,7 @@ describe("P37 skipped sections", () => {
     expect(ticked.state.forced).toBeNull();
     expect(ticked.state.ticks.boardwalk?.count).toBe(1);
     const held = walk(ticked, "mend-boards", "back", "boardwalk");
-    expect(held.state.forced).toEqual({ from: "18", to: "90", because: box });
+    expect(held.state.forced).toEqual({ from: "18", to: "90", because: [...box] });
     expect(held.state.ticks.boardwalk?.count).toBe(1);
     expect(reasonString(mustGoReason(box, "90"))).toBe("The Boardwalk box is ticked, so you must go to §90.");
   });
@@ -150,9 +150,10 @@ describe("P37 skipped sections", () => {
     const skipped = withSkips(choose(before, p37Book, demoSystem, "inner-crossing"), p37Book, demoSystem, "note");
     expect(skipped.state.sectionId).toBe("90");
     expect(skipped.state.forced).toBeNull();
-    expect(skipped.state.skipped).toEqual([{ from: "30", to: "90", because: keyword }]);
-    expect(reasonString(skippedNote({ from: "30", to: "90", because: keyword }))).toBe("Skipped §30 because you have the keyword Reed-mark.");
-    expect(reasonString(skippedNote({ from: "18", to: "90", because: box }))).toBe("Skipped §18 because the Boardwalk box is ticked.");
+    expect(skipped.state.skipped).toEqual([{ from: "30", to: "90", because: [...keyword] }]);
+    // P40: the section, a colon, then the check that decided.
+    expect(reasonString(skippedNote({ from: "30", to: "90", because: [...keyword] }))).toBe("Skipped §30: you have the keyword Reed-mark.");
+    expect(reasonString(skippedNote({ from: "18", to: "90", because: [...box] }))).toBe("Skipped §18: the Boardwalk box is ticked.");
     expect(canRestore(skipped, p37Book, demoSystem)).toBe(true);
     const back = undo(skipped);
     expect(back.state.sectionId).toBe("1");
@@ -169,7 +170,7 @@ describe("P37 skipped sections", () => {
   });
 
   it("names a converted box once: a label that ends in box is not doubled", () => {
-    expect(reasonString(mustGoReason({ kind: "ticked", id: "box-172", label: "§172 box" }, "88"))).toBe(
+    expect(reasonString(mustGoReason([{ kind: "ticked", id: "box-172", label: "§172 box", held: true }], "88"))).toBe(
       "The §172 box is ticked, so you must go to §88.",
     );
   });
@@ -180,7 +181,7 @@ describe("P37 skipped sections", () => {
     if (wrong.state.forced) wrong.state.forced.to = "88";
     expect(canRestore(wrong, p37Book, demoSystem)).toBe(false);
     const stray = structuredClone(held);
-    stray.state.skipped = [{ from: "18", to: "90", because: { kind: "ticked", id: "boardwalk", label: "Boardwalk" } }];
+    stray.state.skipped = [{ from: "18", to: "90", because: [{ kind: "ticked", id: "boardwalk", label: "Boardwalk", held: true }] }];
     expect(canRestore(stray, p37Book, demoSystem)).toBe(false);
   });
 });

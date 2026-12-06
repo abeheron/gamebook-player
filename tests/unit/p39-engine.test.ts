@@ -256,8 +256,8 @@ describe("P39 saves", () => {
     delete older.state.edits;
     for (const entry of older.undo) delete entry.edits;
     const saved = migrateSave({ version: 8, savedAt: "2026-12-01T00:00:00.000Z", session: older, bookmarks: ["210"] }, demoSystem, p39Book);
-    expect(SAVE_VERSION).toBe(9);
-    expect(saved?.version).toBe(9);
+    expect(SAVE_VERSION).toBe(10);
+    expect(saved?.version).toBe(10);
     expect(saved?.bookmarks).toEqual(["210"]);
     expect(saved?.session.state.edits).toBeNull();
     expect(saved?.session.undo.every((entry) => entry.edits === null)).toBe(true);

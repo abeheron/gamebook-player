@@ -1,0 +1,181 @@
+{
+  "id": "p40-marsh",
+  "title": "The Salt Marsh",
+  "author": "Gamebook Player sample",
+  "rights": "Original sample text written for this repository. It is not a published gamebook, and this repository has no chosen license for it.",
+  "system": "gnat-demo",
+  "start": "300",
+  "sections": [
+    {
+      "id": "300",
+      "title": "The tar-yard",
+      "body": [
+        "Smoke from the tar-pots hangs low over the yard where the marsh-folk mend their boats. A lamp-keeper trims wicks on an upturned crate, a girl watches the water rise along the channel, and a warden with a lump of chalk leans on the steps that go down to the old chamber. Lanes lead off to the net-mender's stall and to the silt shrine."
+      ],
+      "choices": [
+        { "id": "stall", "label": "Walk to the net-mender's stall", "to": "280" },
+        {
+          "id": "stall-lantern",
+          "label": "Carry a lantern for the lamp-keeper, then walk to the net-mender's stall",
+          "to": "280",
+          "effects": [{ "op": "gainKeyword", "id": "lantern-bearer", "label": "Lantern-bearer" }]
+        },
+        { "id": "shrine", "label": "Follow the lane to the silt shrine", "to": "320" },
+        {
+          "id": "shrine-tide",
+          "label": "Wait with the girl for the high water, then wade to the silt shrine",
+          "to": "320",
+          "effects": [{ "op": "gainKeyword", "id": "spring-tide", "label": "Spring-tide" }]
+        },
+        { "id": "chamber", "label": "Go down the steps to the sealed chamber", "to": "340" },
+        {
+          "id": "chamber-sign",
+          "label": "Copy the warden's chalk mark onto your palm, then go down the steps",
+          "to": "340",
+          "effects": [{ "op": "gainKeyword", "id": "crypt-sign", "label": "Crypt-sign" }]
+        },
+        {
+          "id": "chamber-chalked",
+          "label": "Let the warden chalk the sentinel's plinth for you, then go down the steps",
+          "to": "340",
+          "effects": [{ "op": "tick", "id": "sentinel", "label": "Sentinel" }]
+        },
+        {
+          "id": "eel-trap",
+          "label": "Set an eel-trap in the channel",
+          "to": "301",
+          "effects": [{ "op": "tick", "id": "eel-trap", "label": "Eel-trap", "max": 3 }]
+        }
+      ]
+    },
+    {
+      "id": "301",
+      "title": "The channel",
+      "body": ["You wedge the wicker trap between two stakes and weight it with a stone. Something will find it by morning."],
+      "choices": [{ "id": "back", "label": "Go back to the tar-yard", "to": "300" }]
+    },
+    {
+      "id": "280",
+      "title": "The net-mender's stall",
+      "body": [
+        "If you have the keyword Lantern-bearer, turn to §290. If not, but the box above is ticked, turn to §291. Otherwise, put a tick there now and read on.",
+        "The net-mender sits cross-legged among heaps of cord, knotting a torn seine without looking at his hands. Cork floats hang in strings above him, and a pot of tar ticks and spits on a flat stone at his elbow. He nods at the carved float on your belt as if he has been expecting it. There is rope for sale, too, and the boardwalk is behind you."
+      ],
+      "enter": {
+        "jumps": [
+          { "when": { "op": "keyword", "id": "lantern-bearer", "label": "Lantern-bearer" }, "to": "290" },
+          { "when": { "op": "ticked", "id": "net-mender" }, "to": "291" }
+        ],
+        "effects": [{ "op": "tick", "id": "net-mender", "label": "Net-mender" }]
+      },
+      "choices": [
+        { "id": "float", "label": "Hand over the carved float", "to": "281" },
+        { "id": "rope", "label": "Buy rope and walk on", "to": "282" }
+      ]
+    },
+    {
+      "id": "281",
+      "title": "A coil of spare rope",
+      "body": ["He turns the float over twice, grunts, and hangs it with the others. In return he pushes a coil of spare rope across the boards."],
+      "choices": [{ "id": "back", "label": "Go back to the tar-yard", "to": "300" }]
+    },
+    {
+      "id": "282",
+      "title": "The boardwalk",
+      "body": ["The boards are slick with spilled tar. You pick your way back towards the smoke of the yard."],
+      "choices": [{ "id": "back", "label": "Go back to the tar-yard", "to": "300" }]
+    },
+    {
+      "id": "290",
+      "title": "A lantern in the porch",
+      "body": ["The net-mender sees the lamp-keeper's lantern and waves you through to the back porch, where a second lantern hangs, still warm."],
+      "choices": [{ "id": "back", "label": "Go back to the tar-yard", "to": "300" }]
+    },
+    {
+      "id": "291",
+      "title": "The net-mender remembers you",
+      "body": ["The net-mender grins and sets his knife down. 'You again. Sit, then, and tell me what the tide brought in.'"],
+      "choices": [{ "id": "back", "label": "Go back to the tar-yard", "to": "300" }]
+    },
+    {
+      "id": "320",
+      "title": "The silt shrine",
+      "body": [
+        "If you have the keyword Spring-tide, turn to §330. If not, but the box above is ticked, turn to §331. Otherwise, put a tick there now and read on.",
+        "The shrine is a ring of silt-grey stones around a spring that has run dry. Its keeper, an old man in an oilskin coat, rakes the silt into slow spirals and frowns at the empty hollow where a bowl once sat. If you carry a carved bowl, he would gladly see it back in its place. If not, the lane back to the yard is open behind you."
+      ],
+      "enter": {
+        "jumps": [
+          { "when": { "op": "keyword", "id": "spring-tide", "label": "Spring-tide" }, "to": "330" },
+          { "when": { "op": "ticked", "id": "well-keeper" }, "to": "331" }
+        ],
+        "effects": [{ "op": "tick", "id": "well-keeper", "label": "Well-keeper" }]
+      },
+      "choices": [
+        { "id": "bowl", "label": "Hand over the carved bowl", "to": "331" },
+        { "id": "back", "label": "Take the path back", "to": "332" }
+      ]
+    },
+    {
+      "id": "330",
+      "title": "The flooded steps",
+      "body": ["The high water has filled the spring to its rim. The keeper laughs, shakes the wet from his rake, and waves you down the flooded steps."],
+      "choices": [{ "id": "back", "label": "Go back to the tar-yard", "to": "300" }]
+    },
+    {
+      "id": "331",
+      "title": "The well-keeper's thanks",
+      "body": ["The keeper settles the bowl into its hollow, and for a moment you hear water moving far below."],
+      "choices": [{ "id": "back", "label": "Go back to the tar-yard", "to": "300" }]
+    },
+    {
+      "id": "332",
+      "title": "The lane",
+      "body": ["Reeds brush your sleeves all the way back to the yard."],
+      "choices": [{ "id": "back", "label": "Go back to the tar-yard", "to": "300" }]
+    },
+    {
+      "id": "340",
+      "title": "The sealed chamber",
+      "body": [
+        "If you have the keyword Crypt-sign, turn to §350. If not, but the box above is ticked, turn to §351. Otherwise, read on.",
+        "The steps end in a square room with a dry trough down the middle. The west wall is one block of pale stone, carved as a standing figure with a spear. As you step in, its joints grind and it steps down off the wall. You must face it for a single round, at Disadvantage. Beat it, mark the box above, and go on to §352."
+      ],
+      "enter": {
+        "jumps": [
+          { "when": { "op": "keyword", "id": "crypt-sign", "label": "Crypt-sign" }, "to": "350" },
+          { "when": { "op": "ticked", "id": "sentinel" }, "to": "351" }
+        ]
+      },
+      "combat": {
+        "id": "marble-sentinel",
+        "label": "The marble sentinel",
+        "rounds": 1,
+        "dice": "2d6",
+        "stat": "talent",
+        "wound": { "stat": "vitality", "amount": 1, "defeatAtOrBelow": 0 },
+        "then": "352",
+        "edge": "disadvantage",
+        "win": { "effects": [{ "op": "tick", "id": "sentinel", "label": "Sentinel" }] }
+      }
+    },
+    {
+      "id": "350",
+      "title": "The sign on the door",
+      "body": ["The sentinel's stone eyes fix on the chalk mark on your palm. It stays on its plinth, and the inner door swings open."],
+      "choices": [{ "id": "back", "label": "Go back to the tar-yard", "to": "300" }]
+    },
+    {
+      "id": "351",
+      "title": "The empty plinth",
+      "body": ["The sentinel lies in pieces where it fell. Dust has already settled on the broken spear."],
+      "choices": [{ "id": "back", "label": "Go back to the tar-yard", "to": "300" }]
+    },
+    {
+      "id": "352",
+      "title": "Behind the wall",
+      "body": ["Where the sentinel stood, a narrow stair climbs back up into daylight and the smell of tar."],
+      "choices": [{ "id": "back", "label": "Go back to the tar-yard", "to": "300" }]
+    }
+  ]
+}

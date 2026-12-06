@@ -158,8 +158,9 @@ export function validateBook(input: unknown, system: SystemDef): Book {
         fail(`book.sections.${section.id}.combat`, "unknown destination");
       }
     }
-    const jump = section.enter?.jump;
-    if (jump && (!ids.has(jump.to) || jump.to === section.id)) fail(`book.sections.${section.id}.enter.jump`, "unknown destination");
+    for (const [index, jump] of (section.enter?.jumps ?? []).entries()) {
+      if (!ids.has(jump.to) || jump.to === section.id) fail(`book.sections.${section.id}.enter.jumps[${index}]`, "unknown destination");
+    }
   }
   // P39: back matter is never offered as a choice and never played.
   const back = new Set(sections.filter((section) => section.backMatter).map((section) => section.id));
@@ -185,7 +186,8 @@ export function validateBook(input: unknown, system: SystemDef): Book {
 export function sectionDestinations(section: Section): string[] {
   const list: (string | undefined)[] = [];
   for (const choice of section.choices ?? []) list.push(choice.to, choice.test?.success?.to, choice.test?.failure?.to);
-  list.push(section.test?.success?.to, section.test?.failure?.to, section.combat?.then, section.combat?.defeatSection, section.enter?.jump?.to);
+  list.push(section.test?.success?.to, section.test?.failure?.to, section.combat?.then, section.combat?.defeatSection);
+  for (const jump of section.enter?.jumps ?? []) list.push(jump.to);
   return list.filter((to): to is string => to !== undefined);
 }
 
@@ -332,24 +334,33 @@ export function failOnly(condition: Condition | undefined): boolean {
   return false;
 }
 
+/**
+ * P40: an ordered list of enter checks, at most four. A stored book's single `jump` (P37) is read as
+ * `jumps: [jump]`, so books already in the library keep working.
+ */
 function validateEnter(input: unknown, path: string, system: SystemDef): SectionEnter {
   const root = record(input, path);
-  requireKeys(root, ["jump", "effects"], path, ["jump", "effects"]);
+  requireKeys(root, ["jump", "jumps", "effects"], path, ["jump", "jumps", "effects"]);
+  if ("jump" in root && "jumps" in root) fail(path, "expected jump or jumps, not both");
   const enter: SectionEnter = {};
-  if ("jump" in root) {
-    const jump = record(root.jump, `${path}.jump`);
-    requireKeys(jump, ["when", "to"], `${path}.jump`);
-    enter.jump = {
-      when: validateCondition(jump.when, `${path}.jump.when`, system, 0),
-      to: sectionId(jump.to, `${path}.jump.to`),
-    };
+  const listed = "jumps" in root ? arrayOf(root.jumps, `${path}.jumps`, 1, 4) : "jump" in root ? [root.jump] : [];
+  const where = (index: number) => ("jumps" in root ? `${path}.jumps[${index}]` : `${path}.jump`);
+  if (listed.length > 0) {
+    enter.jumps = listed.map((entry, index) => {
+      const jump = record(entry, where(index));
+      requireKeys(jump, ["when", "to"], where(index));
+      return {
+        when: validateCondition(jump.when, `${where(index)}.when`, system, 0),
+        to: sectionId(jump.to, `${where(index)}.to`),
+      };
+    });
   }
   if ("effects" in root) {
     enter.effects = arrayOf(root.effects, `${path}.effects`, 1, 8).map((entry, index) =>
       validateEffect(entry, `${path}.effects[${index}]`, system),
     );
   }
-  if (!enter.jump && !enter.effects) fail(path, "expected a jump or effects");
+  if (!enter.jumps && !enter.effects) fail(path, "expected jumps or effects");
   return enter;
 }
 
@@ -569,8 +580,10 @@ function validateEffect(input: unknown, path: string, system: SystemDef): Effect
     return { op, id: identifier(root.id, `${path}.id`), label: text(root.label, `${path}.label`, 1, 80) };
   }
   if (op === "tick") {
-    requireKeys(root, ["op", "id", "label"], path);
-    return { op, id: identifier(root.id, `${path}.id`), label: text(root.label, `${path}.label`, 1, 80) };
+    // P40: `max` only for a box that can be ticked more than once.
+    requireKeys(root, ["op", "id", "label", "max"], path, ["max"]);
+    const max = "max" in root ? integer(root.max, `${path}.max`, 2, 99) : undefined;
+    return { op, id: identifier(root.id, `${path}.id`), label: text(root.label, `${path}.label`, 1, 80), ...(max === undefined ? {} : { max }) };
   }
   if (op === "adjustGold") {
     requireKeys(root, ["op", "by"], path);

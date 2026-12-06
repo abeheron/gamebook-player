@@ -13,6 +13,7 @@ import type {
   Condition,
   DieReroll,
   Effect,
+  EnterJump,
   GameState,
   JumpReason,
   PendingAction,
@@ -60,8 +61,12 @@ function enterSection(book: Book, system: SystemDef, state: GameState): GameStat
   state.forced = null;
   const enter = sectionMap(book).get(state.sectionId)?.enter;
   if (!enter) return state;
-  if (enter.jump && conditionHolds(enter.jump.when, state)) {
-    state.forced = { from: state.sectionId, to: enter.jump.to, because: jumpReason(book, enter.jump.when) };
+  // P40: the checks are read in order against the state as the visit starts; the first that holds wins.
+  const jumps = enter.jumps ?? [];
+  const at = jumps.findIndex((jump) => conditionHolds(jump.when, state));
+  const jump = jumps[at];
+  if (jump) {
+    state.forced = { from: state.sectionId, to: jump.to, because: jumpReasons(book, state, jumps.slice(0, at + 1)) };
     return state;
   }
   return enter.effects ? applyEffects(state, system, enter.effects) : state;
@@ -103,11 +108,44 @@ export function takeJump(session: Session, book: Book, system: SystemDef): Sessi
   return commit(session, arrive(book, system, state));
 }
 
-/** The keyword or box behind an enter jump, named as the book names it. */
-function jumpReason(book: Book, when: Condition): JumpReason {
-  if (when.op === "keyword") return { kind: "keyword", id: when.id, label: when.label ?? keywordLabel(book, when.id) };
-  if (when.op === "ticked") return { kind: "ticked", id: when.id, label: tickLabel(book, when.id) };
-  return { kind: "other", id: "", label: "" };
+/**
+ * P40: the checks named in an enter jump's reason, in order: what made each earlier check fail, then
+ * the deciding check. A miss the deciding check already names is not named twice (§46's shape: "the box
+ * is ticked and you don't have X"). A first-check hit names only that check.
+ */
+export function jumpReasons(book: Book, state: GameState, checks: readonly EnterJump[]): JumpReason[] {
+  const last = checks[checks.length - 1];
+  if (!last) return [];
+  const deciding = conditionFacts(book, state, last.when, true);
+  const same = (a: JumpReason, b: JumpReason) => a.kind === b.kind && a.id === b.id;
+  const misses: JumpReason[] = [];
+  for (const check of checks.slice(0, -1)) {
+    for (const fact of conditionFacts(book, state, check.when, false)) {
+      if (!deciding.some((entry) => same(entry, fact)) && !misses.some((entry) => same(entry, fact))) misses.push(fact);
+    }
+  }
+  return [...misses, ...deciding];
+}
+
+/**
+ * The keywords and boxes that make a condition come out as `value`, named as the book names them,
+ * each with whether it is held now.
+ */
+function conditionFacts(book: Book, state: GameState, when: Condition, value: boolean): JumpReason[] {
+  switch (when.op) {
+    case "keyword":
+      return [{ kind: "keyword", id: when.id, label: when.label ?? keywordLabel(book, when.id), held: conditionHolds(when, state) }];
+    case "ticked":
+      return [{ kind: "ticked", id: when.id, label: tickLabel(book, when.id), held: conditionHolds(when, state) }];
+    case "not":
+      return conditionFacts(book, state, when.condition, !value);
+    case "all": {
+      const parts = value ? when.conditions : when.conditions.filter((entry) => !conditionHolds(entry, state));
+      return parts.flatMap((entry) => conditionFacts(book, state, entry, value));
+    }
+    default:
+      return [{ kind: "other", id: "", label: "", held: value }];
+  }
 }
 
 /** A keyword's printed name: from a condition or a step that gives it, else its id. */
@@ -134,6 +172,18 @@ export function tickLabel(book: Book, id: string): string {
   return id;
 }
 
+/**
+ * P40: the boxes that can be ticked more than once (a tick step with `max` above 1). Every other box is
+ * single-use and shows with no count.
+ */
+export function multiTicks(book: Book): Set<string> {
+  const ids = new Set<string>();
+  for (const section of book.sections) {
+    for (const effect of sectionEffects(section)) if (effect.op === "tick" && (effect.max ?? 1) > 1) ids.add(effect.id);
+  }
+  return ids;
+}
+
 function findKeyword(condition: Condition, id: string): string {
   if (condition.op === "keyword") return condition.id === id && condition.label ? condition.label : "";
   if (condition.op === "not") return findKeyword(condition.condition, id);
@@ -148,7 +198,7 @@ function findKeyword(condition: Condition, id: string): string {
 
 function sectionConditions(section: Section): Condition[] {
   const list: Condition[] = [];
-  if (section.enter?.jump) list.push(section.enter.jump.when);
+  for (const jump of section.enter?.jumps ?? []) list.push(jump.when);
   for (const choice of section.choices ?? []) if (choice.when) list.push(choice.when);
   return list;
 }

@@ -130,11 +130,11 @@ export function sectionHeading(id: string, title: string): string {
 
 /**
  * The boxes and counts a section shows on its tick row: the ones its choices tick, its enter hook
- * ticks, or (P37) a fight win ticks.
+ * ticks, or (P37) a fight win ticks. P40: `max` above 1 is a box that can be ticked more than once.
  */
-export function ticksOnSection(section: Section): { id: string; label: string }[] {
+export function ticksOnSection(section: Section): { id: string; label: string; max: number }[] {
   const seen = new Set<string>();
-  const ticks: { id: string; label: string }[] = [];
+  const ticks: { id: string; label: string; max: number }[] = [];
   const effects = [
     ...(section.enter?.effects ?? []),
     ...(section.choices ?? []).flatMap((choice) => choice.effects ?? []),
@@ -143,16 +143,34 @@ export function ticksOnSection(section: Section): { id: string; label: string }[
   for (const effect of effects) {
     if (effect.op !== "tick" || seen.has(effect.id)) continue;
     seen.add(effect.id);
-    ticks.push({ id: effect.id, label: effect.label });
+    ticks.push({ id: effect.id, label: effect.label, max: effect.max ?? 1 });
   }
   return ticks;
 }
 
-/** A reason line with one name in bold, as names are in Keywords & ticks (P37). */
+/**
+ * P40: a box's tick text. A single-use box is its label alone ("Net-mender"); a multi-use box adds its
+ * count once ticked ("Eel-path: 1").
+ */
+export function tickText(label: string, count: number, multi: boolean): string {
+  return multi && count > 0 ? `${label}: ${count}` : label;
+}
+
+/** P40, Keywords & ticks: "Tick count N" for a multi-use box, else "ticked" or "not ticked". */
+export function tickDetail(count: number, multi: boolean): string {
+  if (multi) return `Tick count ${count}`;
+  return count > 0 ? "ticked" : "not ticked";
+}
+
+/**
+ * A reason line with one name in bold, as names are in Keywords & ticks (P37). P40: `more` holds any
+ * further names, each followed by its own text, for a reason that names several checks.
+ */
 export interface ReasonText {
   lead: string;
   name: string;
   tail: string;
+  more?: { name: string; tail: string }[];
 }
 
 export function plainReason(text: string): ReasonText {
@@ -160,7 +178,7 @@ export function plainReason(text: string): ReasonText {
 }
 
 export function reasonString(reason: ReasonText): string {
-  return reason.lead + reason.name + reason.tail;
+  return reason.lead + reason.name + reason.tail + (reason.more ?? []).map((part) => part.name + part.tail).join("");
 }
 
 /** P37: under a choice that needs a keyword the player does not have. */
@@ -173,18 +191,45 @@ function boxName(label: string): string {
   return label.replace(/\s+box$/i, "");
 }
 
-/** P37, Never skip: under every option but Continue on a section whose enter jump applies. */
-export function mustGoReason(because: JumpReason, to: string): ReasonText {
-  if (because.kind === "keyword") return { lead: "You have the keyword ", name: because.label, tail: `, so you must go to §${to}.` };
-  if (because.kind === "ticked") return { lead: "The ", name: boxName(because.label), tail: ` box is ticked, so you must go to §${to}.` };
-  return plainReason(`You must go to §${to}.`);
+/** One named check as words around its name: "you have the keyword ", "Reed-mark", "". */
+function factWords(fact: JumpReason): [string, string, string] {
+  if (fact.kind === "keyword") return fact.held ? ["you have the keyword ", fact.label, ""] : ["you don't have ", fact.label, ""];
+  return ["the ", boxName(fact.label), fact.held ? " box is ticked" : " box is not ticked"];
 }
 
-/** P37, Skip with note: the line under the landing section's title. */
+/**
+ * P40: the named checks behind an enter jump, in order, joined with "and", as one reason with every
+ * name in bold. Null when no check has a name to give.
+ */
+function factsReason(because: readonly JumpReason[], capitalise: boolean, lead: string, end: string): ReasonText | null {
+  const words = because.filter((fact) => fact.kind !== "other" && fact.label).map(factWords);
+  const first = words[0];
+  if (!first) return null;
+  const joiner = (index: number) => (index === words.length - 1 ? "" : index === words.length - 2 ? " and " : ", ");
+  const opening = capitalise ? capital(first[0]) : first[0];
+  const parts = words.map(([, name, after], index) => ({ name, tail: after + joiner(index) + (words[index + 1]?.[0] ?? "") }));
+  const last = parts[parts.length - 1];
+  if (last) last.tail += end;
+  const [head, ...more] = parts;
+  return { lead: lead + opening, name: head?.name ?? "", tail: head?.tail ?? "", ...(more.length > 0 ? { more } : {}) };
+}
+
+function capital(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/**
+ * P37, Never skip: under every option but Continue on a section whose enter jump applies. P40: it names
+ * every check in order up to and including the one that decided, as "You don't have Lantern-bearer and
+ * the Net-mender box is ticked, so you must go to §291."
+ */
+export function mustGoReason(because: readonly JumpReason[], to: string): ReasonText {
+  return factsReason(because, true, "", `, so you must go to §${to}.`) ?? plainReason(`You must go to §${to}.`);
+}
+
+/** P37, Skip with note: the line under the landing section's title, as "Skipped §30: you have the keyword Reed-mark." */
 export function skippedNote(note: SkipNote): ReasonText {
-  if (note.because.kind === "keyword") return { lead: `Skipped §${note.from} because you have the keyword `, name: note.because.label, tail: "." };
-  if (note.because.kind === "ticked") return { lead: `Skipped §${note.from} because the `, name: boxName(note.because.label), tail: " box is ticked." };
-  return plainReason(`Skipped §${note.from}.`);
+  return factsReason(note.because, false, `Skipped §${note.from}: `, ".") ?? plainReason(`Skipped §${note.from}.`);
 }
 
 /**

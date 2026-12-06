@@ -59,7 +59,7 @@
         "wound": { "stat": "vitality", "amount": 1, "defeatAtOrBelow": 0 },
         "defeatSection": "14",
         "then": "90",
-        "win": { "effects": [{ "op": "tick", "id": "eel-path", "label": "Eel-path" }] }
+        "win": { "effects": [{ "op": "tick", "id": "eel-path", "label": "Eel-path", "max": 3 }] }
       }
     },
     {

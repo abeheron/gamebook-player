@@ -1,0 +1,20 @@
+280.
+[ ] Net-mender
+If you have the keyword Lantern-bearer, turn to 290.
+If not, but the box above is ticked, turn to 291.
+Otherwise, put a tick there now and read on.
+The net-mender sits cross-legged among heaps of cord, knotting a torn seine without looking at his hands. He nods at the carved float on your belt as if he has been expecting it.
+If you want to hand over the carved float, turn to 281.
+If you would rather buy rope and walk on, turn to 282.
+281.
+A coil of spare rope hangs from the stall. He takes the float, ties a strip of lamp-cord round your wrist, and points you to the lamp-keeper's porch. Gain the keyword Lantern-bearer.
+Turn to 280.
+282.
+The boardwalk boards are slick with tar, and the yard smoke drifts across them.
+Turn to 280.
+290.
+A lantern hangs in the porch, still warm. The net-mender waves you through.
+Turn to 280.
+291.
+The net-mender grins and sets his knife down. 'You again. Sit, then.'
+Turn to 280.

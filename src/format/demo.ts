@@ -5,6 +5,7 @@ import rawMarsh from "../../tests/fixtures/p35-marsh.json";
 import rawP37 from "../../tests/fixtures/p37-marsh.json";
 import rawP38 from "../../tests/fixtures/p38-marsh.json";
 import rawP39 from "../../tests/fixtures/p39-marsh.json";
+import rawP40 from "../../tests/fixtures/p40-marsh.json";
 import { gnatDemoSystem } from "../systems/gnat";
 import { validateBook } from "./validate";
 
@@ -40,6 +41,14 @@ export const p38Book = validateBook(rawP38, demoSystem);
  * give Reed-mark and Salt-friend on the way.
  */
 export const p39Book = validateBook(rawP39, demoSystem);
+/**
+ * Hidden P40 test fixture: original sample text (The Salt Marsh, P40 edition). Ordered enter checks: §280
+ * (Lantern-bearer, then the Net-mender box, else tick it and read on), §320 (Spring-tide, then the
+ * Well-keeper box, with a choice to the same section as the box check) and §340 (Crypt-sign, then the
+ * Sentinel box, on a fight section whose win ticks the box). The landing (§300) links to each, with options
+ * that give each keyword or tick the Sentinel box on the way, and a multi-use Eel-trap box.
+ */
+export const p40Book = validateBook(rawP40, demoSystem);
 
 /**
  * Opens The Salt Marsh, P37 edition (original sample text), with the P32 hero (Climbing and Naturalist +2,

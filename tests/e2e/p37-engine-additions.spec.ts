@@ -35,7 +35,9 @@ async function takeReedMark(page: Page): Promise<void> {
 
 async function tickBoardwalk(page: Page): Promise<void> {
   await go(page, "boardwalk", "The boardwalk");
-  await expect(page.getByTestId("tickrow-boardwalk")).toContainText("Boardwalk: 1");
+  await expect(page.getByTestId("tickrow-boardwalk")).toContainText("Boardwalk");
+  // P40: a single-use box shows its label alone, with no count.
+  await expect(page.getByTestId("tickrow-boardwalk")).not.toContainText(":");
   await expect(page.getByTestId("jump-continue")).toHaveCount(0);
   await go(page, "mend-boards", "Loose boards");
   await go(page, "back", "The causeway");
@@ -145,7 +147,8 @@ test("Never skip: on Test & fight the muted test and fight cards give the must-g
   await expect(page.getByTestId("fight-held-why").locator("strong")).toHaveText("Reed-mark");
   await expect(page.getByTestId("combat-waiting")).toHaveCount(0);
   await expect(page.getByTestId("roll-test")).toBeDisabled();
-  await expect(page.getByTestId("roll-combat")).toBeDisabled();
+  // P40: the fight on a jump is muted with no Roll control.
+  await expect(page.getByTestId("roll-combat")).toHaveCount(0);
   await expect(page.getByTestId("jump-continue")).toHaveCount(0);
   await page.getByTestId("side-read").click();
   await page.getByTestId("jump-continue").click();
@@ -166,7 +169,9 @@ test("Never skip: a ticked box holds the player with the box named in the reason
   await openMarsh(page);
   await tickBoardwalk(page);
   await go(page, "boardwalk", "The boardwalk");
-  await expect(page.getByTestId("tickrow-boardwalk")).toContainText("Boardwalk: 1");
+  await expect(page.getByTestId("tickrow-boardwalk")).toContainText("Boardwalk");
+  // P40: a single-use box shows its label alone, with no count.
+  await expect(page.getByTestId("tickrow-boardwalk")).not.toContainText(":");
   await expect(page.getByTestId("jump-continue-to")).toHaveText("§90");
   await expect(page.getByTestId("choice-why-mend-boards")).toHaveText("The Boardwalk box is ticked, so you must go to §90.");
   await expect(page.getByTestId("choice-why-mend-boards").locator("strong")).toHaveText("Boardwalk");
@@ -180,7 +185,7 @@ test("Skip with note: the jump is taken with a line under the landing title, and
   await takeReedMark(page);
   await page.getByTestId("choice-inner-crossing").click();
   await expect(page.getByTestId("section-title")).toHaveText("The reed path");
-  await expect(page.getByTestId("skip-note")).toHaveText("Skipped §30 because you have the keyword Reed-mark.");
+  await expect(page.getByTestId("skip-note")).toHaveText("Skipped §30: you have the keyword Reed-mark.");
   await expect(page.getByTestId("skip-note").locator("strong")).toHaveText("Reed-mark");
   await page.getByTestId("undo").click();
   await expect(page.getByTestId("section-title")).toHaveText("The causeway");
@@ -188,7 +193,7 @@ test("Skip with note: the jump is taken with a line under the landing title, and
   await tickBoardwalk(page);
   await page.getByTestId("choice-boardwalk").click();
   await expect(page.getByTestId("section-title")).toHaveText("The reed path");
-  await expect(page.getByTestId("skip-note")).toHaveText("Skipped §18 because the Boardwalk box is ticked.");
+  await expect(page.getByTestId("skip-note")).toHaveText("Skipped §18: the Boardwalk box is ticked.");
   await go(page, "path-on", "The far bank");
   await expect(page.getByTestId("skip-note")).toHaveCount(0);
 });

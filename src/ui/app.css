@@ -297,13 +297,19 @@ input {
   display: flex;
   flex-wrap: nowrap;
   gap: 8px;
-  align-items: center;
+  align-items: flex-start;
 }
 
-.choice-edit .choice-text {
+/* P40: the label field wraps a long label onto more lines; → § stays at the top of the row. */
+.review textarea.choice-text {
   flex: 1 1 0;
   width: 0;
   min-width: 0;
+  min-height: 44px;
+  resize: none;
+  overflow: hidden;
+  line-height: 1.5;
+  overflow-wrap: break-word;
 }
 
 .dest-field {
@@ -1167,6 +1173,35 @@ h2 {
 /* P39: a muted choice does not answer the pointer: no hover or pressed tint. */
 .choice:not(.forced):is(:disabled, [aria-disabled="true"]):is(:hover, :active, :focus) {
   background: var(--panel);
+}
+
+/* P40 phone: on a choice with a line under its label, §N sits level with the label's first line and the
+   line under it runs the full width of the card. */
+@media (max-width: 430px) {
+  .choice:has(.why) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 12px;
+    align-items: baseline;
+  }
+
+  .choice:has(.why) > .choice-body {
+    display: contents;
+  }
+
+  .choice:has(.why) .choice-label {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .choice:has(.why) > .to {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .choice:has(.why) .why {
+    grid-column: 1 / -1;
+  }
 }
 
 /* P32: a locked choice keeps its section number, muted. */
@@ -2934,4 +2969,113 @@ button.die {
 
 .endsel .note {
   margin: 6px 0 0;
+}
+
+/* P40: How this section starts. The checks in the order the book prints them, each field editable. */
+.endsel.starts {
+  margin: 14px 0;
+}
+
+.start-checks {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  display: grid;
+  gap: 10px;
+}
+
+.start-checks li {
+  display: grid;
+  grid-template-columns: 1.2em minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  align-items: center;
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.start-checks .n {
+  font: 600 14px var(--sans);
+  color: var(--muted);
+  grid-row: 1 / span 2;
+  align-self: start;
+  padding-top: 2px;
+}
+
+.start-checks .if {
+  grid-column: 2 / -1;
+  line-height: 1.3;
+}
+
+.start-checks .start-fields {
+  grid-column: 2;
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.start-checks .start-fields input,
+.start-checks select {
+  min-height: 44px;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.start-checks select {
+  grid-column: 2 / -1;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--panel);
+  color: var(--ink);
+  font: 16px var(--sans);
+}
+
+.start-checks .dest-field {
+  grid-column: 3;
+}
+
+.start-checks .flag-msg {
+  grid-column: 2 / -1;
+  margin: 0;
+}
+
+/* P40: a fight on a visit whose enter check sends the player on: muted, with the reason, no Roll control. */
+.fight-panel.muted {
+  background: var(--panel);
+  color: var(--muted);
+}
+
+.fight-panel.muted h2,
+.fight-panel.muted .formula {
+  color: var(--muted);
+}
+
+.fight-panel.muted .badge {
+  opacity: 0.62;
+}
+
+.fight-panel.muted .held-reason {
+  margin: 12px 0 0;
+}
+
+.fight-panel.muted .held-reason strong {
+  font-weight: 700;
+}
+
+/* P40: the muted fight card sits under Continue with the choice cards' 10px gap. */
+.held-fight {
+  margin-top: 10px;
+  max-width: 64ch;
+}
+
+.held-fight > .mechanic {
+  margin-top: 0;
+}
+
+/* P40: at phone width, Undo turn and New game are at least 44px tall, as Continue and the choices are. */
+@media (max-width: 430px) {
+  .toolbar .btn {
+    min-height: 44px;
+  }
 }

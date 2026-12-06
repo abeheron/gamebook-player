@@ -27,6 +27,7 @@ process.stdout.write(`${formatCounts(countDraft(result.draft))}\n`);
 const routing = routeDraft(result.draft, demoSystem);
 const lines: [string, string[]][] = [
   ["fight win to choices, wired", routing.fightWinChoices],
+  ["ordered enter jumps, wired", routing.enterJumps],
   ["enemy name from the text, wired", routing.enemyFromText],
   ["play manually", routing.manual],
   ["ending: you won", routing.won],

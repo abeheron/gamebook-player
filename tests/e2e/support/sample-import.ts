@@ -51,3 +51,17 @@ export const saltMarshPdf = {
   mimeType: "application/pdf",
   buffer: readFileSync(new URL("../../fixtures/convert/salt-marsh-p39.pdf", import.meta.url)),
 };
+
+/** P40: an original draft whose §280 starts with a keyword check and a box check. Not published book text. */
+export const saltMarshP40Pdf = {
+  name: "salt-marsh-p40.pdf",
+  mimeType: "application/pdf",
+  buffer: readFileSync(new URL("../../fixtures/convert/salt-marsh-p40.pdf", import.meta.url)),
+};
+
+/** P40: the same draft with the keyword spelled "Lanternbearer" in the check, so the app is not sure of it. */
+export const saltMarshP40UnsurePdf = {
+  name: "salt-marsh-p40-unsure.pdf",
+  mimeType: "application/pdf",
+  buffer: readFileSync(new URL("../../fixtures/convert/salt-marsh-p40-unsure.pdf", import.meta.url)),
+};

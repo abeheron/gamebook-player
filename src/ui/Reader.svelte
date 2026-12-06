@@ -2,7 +2,8 @@
   import { onMount } from "svelte";
   import { isSampleArtId } from "../format/sample-art";
   import type { Section } from "../format/types";
-  import { sectionHeading, type ReasonText } from "./wording";
+  import { sectionHeading, tickText, type ReasonText } from "./wording";
+  import Reason from "./Reason.svelte";
   import type { IllustrationMode } from "./dice-prefs";
   import SampleArt from "./SampleArt.svelte";
   import TickBox from "./TickBox.svelte";
@@ -28,7 +29,7 @@
     manual = false,
   }: {
     section: Section;
-    ticks: { id: string; label: string; count: number }[];
+    ticks: { id: string; label: string; count: number; max: number }[];
     panelOpen: boolean;
     onOpenTest: () => void;
     bookmarked: boolean;
@@ -77,12 +78,12 @@
   </div>
   <h1 data-testid="section-title">{sectionHeading(section.id, section.title)}</h1>
   {#each notes as note, index (index)}
-    <p class="skip-note" data-testid="skip-note">{note.lead}{#if note.name}<strong>{note.name}</strong>{/if}{note.tail}</p>
+    <p class="skip-note" data-testid="skip-note"><Reason reason={note} /></p>
   {/each}
   {#each ticks as tick (tick.id)}
     <p class="tickrow" data-testid="tickrow-{tick.id}">
       <TickBox ticked={tick.count > 0} label={tick.label} />
-      <span>{tick.label}{tick.count > 0 ? `: ${tick.count}` : ""}</span>
+      <span>{tickText(tick.label, tick.count, tick.max > 1)}</span>
     </p>
   {/each}
   {#if section.illustration && isSampleArtId(section.illustration.id)}

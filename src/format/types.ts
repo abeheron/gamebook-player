@@ -43,7 +43,11 @@ export type Effect =
   | { op: "addItem"; id: string; label: string }
   | { op: "removeItem"; id: string }
   | { op: "gainKeyword"; id: string; label: string }
-  | { op: "tick"; id: string; label: string }
+  /**
+   * P40: `max` is how many times the box can be ticked, when more than once. A box without it is
+   * single-use: it shows as the box and its label, with no count.
+   */
+  | { op: "tick"; id: string; label: string; max?: number }
   | { op: "adjustStat"; stat: string; by: number }
   /** Coins in or out of the pouch. The pouch never goes below 0. */
   | { op: "adjustGold"; by: number };
@@ -189,16 +193,24 @@ export interface Illustration {
   alt: string;
 }
 
+/** P40: one enter check. If `when` holds as the visit starts, the player must go to `to`. */
+export interface EnterJump {
+  when: Condition;
+  to: string;
+}
+
 /**
- * Runs when the player arrives at a section. If `jump.when` already holds, the player must go
- * to `jump.to`. Otherwise `effects` apply and the player stays. A box the book asks you to tick
- * ("If the box above is ticked, turn to N. If not, tick it now") uses this, and so does a keyword
- * skip ("If you have the keyword X, turn to N. If not, read on") (P37). There are no silent skips:
- * the Skipped sections setting either holds the player on the section with only Continue open,
- * or jumps with a note on the landing section.
+ * Runs when the player arrives at a section. `jumps` are read in order against the state as the visit
+ * starts, and the first that holds sends the player on (P40), so a tick made on this visit cannot open
+ * a jump. If none holds, `effects` apply and the player stays. A box the book asks you to tick ("If the
+ * box above is ticked, turn to N. If not, tick it now") uses this, and so does a keyword skip ("If you
+ * have the keyword X, turn to N. If not, read on") (P37), and a keyword check followed by a box check
+ * (P40). There are no silent skips: the Skipped sections setting either holds the player on the section
+ * with only Continue open, or jumps with a note on the landing section. A stored book's single `jump`
+ * is read as a one-item `jumps` list by validation.
  */
 export interface SectionEnter {
-  jump?: { when: Condition; to: string };
+  jumps?: EnterJump[];
   effects?: Effect[];
 }
 
@@ -350,20 +362,26 @@ export interface Character {
 }
 
 /**
- * P37: why an enter jump applies. `label` is the keyword or the box as the player sees it. Any
+ * P37, P40: one check named in an enter jump's reason. `label` is the keyword or the box as the player
+ * sees it; `held` says whether it was true ("you have the keyword X") or not ("you don't have X"). Any
  * other condition is "other", with no name to give.
  */
 export interface JumpReason {
   kind: "keyword" | "ticked" | "other";
   id: string;
   label: string;
+  held: boolean;
 }
 
-/** P37: an enter jump from `from` to `to`, held on `from` (Never skip) or taken with a note (Skip with note). */
+/**
+ * P37: an enter jump from `from` to `to`, held on `from` (Never skip) or taken with a note (Skip with
+ * note). P40: `because` names every check in order up to and including the one that decided, so the
+ * reason is rebuilt from the saved state.
+ */
 export interface SkipNote {
   from: string;
   to: string;
-  because: JumpReason;
+  because: JumpReason[];
 }
 
 export interface GameState {
