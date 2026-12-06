@@ -297,13 +297,19 @@ input {
   display: flex;
   flex-wrap: nowrap;
   gap: 8px;
-  align-items: center;
+  align-items: flex-start;
 }
 
-.choice-edit .choice-text {
+/* P40: the label field wraps a long label onto more lines; → § stays at the top of the row. */
+.review textarea.choice-text {
   flex: 1 1 0;
   width: 0;
   min-width: 0;
+  min-height: 44px;
+  resize: none;
+  overflow: hidden;
+  line-height: 1.5;
+  overflow-wrap: break-word;
 }
 
 .dest-field {
@@ -1167,6 +1173,35 @@ h2 {
 /* P39: a muted choice does not answer the pointer: no hover or pressed tint. */
 .choice:not(.forced):is(:disabled, [aria-disabled="true"]):is(:hover, :active, :focus) {
   background: var(--panel);
+}
+
+/* P40 phone: on a choice with a line under its label, §N sits level with the label's first line and the
+   line under it runs the full width of the card. */
+@media (max-width: 430px) {
+  .choice:has(.why) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 12px;
+    align-items: baseline;
+  }
+
+  .choice:has(.why) > .choice-body {
+    display: contents;
+  }
+
+  .choice:has(.why) .choice-label {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .choice:has(.why) > .to {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .choice:has(.why) .why {
+    grid-column: 1 / -1;
+  }
 }
 
 /* P32: a locked choice keeps its section number, muted. */

@@ -64,8 +64,8 @@
           aria-expanded={row.test ? Boolean(row.picked) : undefined}
           onclick={() => (row.test ? onPick?.(row.id) : onChoose(row.id))}
         >
-          <span>
-            {row.label}
+          <span class="choice-body">
+            <span class="choice-label" data-testid="choice-label-{row.id}">{row.label}</span>
             {#if !row.available && row.because}
               <span class="why" data-testid="choice-why-{row.id}"
                 ><Reason reason={row.because} /></span

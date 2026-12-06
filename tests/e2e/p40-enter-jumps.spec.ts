@@ -41,6 +41,65 @@ async function namesOnOneLine(reason: Locator): Promise<void> {
   }
 }
 
+/**
+ * P40 phone: on a muted choice, §N sits level with the label's first line, and the reason runs the full
+ * content width of the card underneath both, clear of §N.
+ */
+async function mutedChoiceLayout(page: Page, id: string): Promise<void> {
+  const m = await page.getByTestId(`choice-${id}`).evaluate((button) => {
+    const label = button.querySelector(".choice-label") as HTMLElement;
+    const to = button.querySelector(".to") as HTMLElement;
+    const why = button.querySelector(".why") as HTMLElement;
+    const style = getComputedStyle(button);
+    const box = button.getBoundingClientRect();
+    const contentLeft = box.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+    const contentRight = box.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+    const labelLine = label.getClientRects()[0];
+    const toBox = to.getBoundingClientRect();
+    const whyBox = why.getBoundingClientRect();
+    return {
+      labelTop: labelLine.top,
+      labelRight: Math.max(...[...label.getClientRects()].map((rect) => rect.right)),
+      toTop: toBox.top,
+      toBottom: toBox.bottom,
+      toLeft: toBox.left,
+      whyTop: whyBox.top,
+      whyLeft: whyBox.left,
+      whyRight: whyBox.right,
+      contentLeft,
+      contentRight,
+    };
+  });
+  expect(Math.abs(m.toTop - m.labelTop)).toBeLessThanOrEqual(4);
+  expect(m.labelRight).toBeLessThanOrEqual(m.toLeft);
+  expect(Math.abs(m.whyLeft - m.contentLeft)).toBeLessThanOrEqual(1);
+  expect(Math.abs(m.whyRight - m.contentRight)).toBeLessThanOrEqual(1);
+  expect(m.whyTop).toBeGreaterThanOrEqual(m.toBottom - 1);
+}
+
+/** P40: a long choice label in import review wraps whole, with no clipping, and → § stays at the top of its row. */
+async function reviewLabelsWhole(page: Page): Promise<void> {
+  // The field fits itself on the next frame, so wait for the longer label to grow past one line.
+  await expect
+    .poll(() => page.getByTestId("review-choice-label-0").evaluate((node) => node.getBoundingClientRect().height))
+    .toBeGreaterThan(50);
+  for (const index of [0, 1]) {
+    const field = page.getByTestId(`review-choice-label-${index}`);
+    const fit = await field.evaluate((node) => ({
+      scrollWidth: node.scrollWidth,
+      clientWidth: node.clientWidth,
+      scrollHeight: node.scrollHeight,
+      clientHeight: node.clientHeight,
+      top: node.getBoundingClientRect().top,
+    }));
+    expect(fit.scrollWidth).toBeLessThanOrEqual(fit.clientWidth);
+    expect(fit.scrollHeight).toBeLessThanOrEqual(fit.clientHeight + 1);
+    const destination = await page.locator(".choice-edit").nth(index).locator(".dest-field").boundingBox();
+    expect(Math.abs((destination?.y ?? 0) - fit.top)).toBeLessThanOrEqual(1);
+    expect((await field.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  }
+}
+
 const BOX_REASON = "You don't have Lantern-bearer and the Net-mender box is ticked, so you must go to §291.";
 
 test.describe("P40 desktop", () => {
@@ -184,6 +243,7 @@ test.describe("P40 desktop", () => {
     await expect(page.getByTestId("review-start-otherwise").locator("option:checked")).toHaveText("tick the box and read on");
     await expect(starts.locator(".flag-msg")).toHaveCount(0);
     await expect(page.getByTestId("review-passage")).toHaveValue(/^If you have the keyword Lantern-bearer, turn to 290\. If not, but the box above is ticked, turn to 291\./);
+    await reviewLabelsWhole(page);
     await expect(page.getByTestId("review-add")).toBeEnabled();
     await page.getByTestId("review-add").click();
     await expect(page.getByTestId("library-book-the-salt-marsh-draft")).toBeVisible();
@@ -225,13 +285,47 @@ test.describe("P40 at 390px", () => {
       const box = await page.getByTestId(id).boundingBox();
       expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
     }
-    const label = await page.getByTestId("choice-float").locator("span").first().boundingBox();
-    const why = await page.getByTestId("choice-why-float").boundingBox();
-    const to = await page.getByTestId("choice-to-float").boundingBox();
-    expect(why && to && why.x + why.width <= to.x + 1).toBe(true);
-    expect(why && label && why.y >= label.y).toBe(true);
+    await mutedChoiceLayout(page, "float");
+    await mutedChoiceLayout(page, "rope");
     await namesOnOneLine(page.getByTestId("choice-why-float"));
     await namesOnOneLine(page.getByTestId("choice-why-rope"));
+    await noSidewaysScroll(page);
+  });
+
+  test("§320: §N level with the label, the reason full width under both", async ({ page }) => {
+    await openMarsh(page);
+    await go(page, "shrine", "The silt shrine");
+    await go(page, "back", "The lane");
+    await go(page, "back", "The tar-yard");
+    await go(page, "shrine", "The silt shrine");
+    await expect(page.getByTestId("choice-why-bowl")).toBeVisible();
+    await mutedChoiceLayout(page, "bowl");
+    await namesOnOneLine(page.getByTestId("choice-why-bowl"));
+    await noSidewaysScroll(page);
+  });
+
+  test("a first-check hit: §N level with the label, the reason full width under both", async ({ page }) => {
+    await openMarsh(page);
+    await visitStallOnce(page);
+    await go(page, "stall-lantern", "The net-mender's stall");
+    await expect(page.getByTestId("jump-continue-to")).toHaveText("§290");
+    await mutedChoiceLayout(page, "float");
+    await noSidewaysScroll(page);
+  });
+
+  test("import review: long choice labels wrap whole beside → §, no sideways scroll", async ({ page }) => {
+    await page.goto("/");
+    await page.getByTestId("import-input").setInputFiles(saltMarshP40Pdf);
+    await expect(page.getByTestId("review")).toBeVisible();
+    await page.getByTestId("review-section-279").click();
+    await expect(page.getByTestId("review-number")).toHaveValue("280");
+    await reviewLabelsWhole(page);
+    // The label stays editable, and stays one line of text.
+    const field = page.getByTestId("review-choice-label-1");
+    await field.click();
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    await expect(field).not.toHaveValue(/\n/);
     await noSidewaysScroll(page);
   });
 

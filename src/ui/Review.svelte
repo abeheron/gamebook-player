@@ -98,6 +98,30 @@
     });
   }
 
+  /** P40: a choice label's field grows to show its whole text, and follows the width it is given. */
+  function growToFit(field: HTMLTextAreaElement, _label: string) {
+    let width = -1;
+    const fit = () => {
+      width = field.clientWidth;
+      field.style.height = "auto";
+      field.style.height = `${field.scrollHeight + field.offsetHeight - field.clientHeight}px`;
+    };
+    // The value and the layout settle after the action runs, so fit once they have.
+    const soon = () => requestAnimationFrame(fit);
+    soon();
+    const watch =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(() => {
+            if (field.clientWidth !== width) fit();
+          });
+    watch?.observe(field);
+    return {
+      update: soon,
+      destroy: () => watch?.disconnect(),
+    };
+  }
+
   function patchChoice(index: number, partial: Partial<DraftChoice>): void {
     if (!section) return;
     patch({
@@ -331,12 +355,22 @@
         {#each section.choices as choice, index (index)}
           <div class="choice-block">
             <div class="choice-edit">
-              <input
+              <!-- P40: a long label wraps onto more lines instead of clipping; it stays one line of text. -->
+              <textarea
                 class="choice-text"
+                rows="1"
                 data-testid="review-choice-label-{index}"
                 value={choice.label}
-                oninput={(event) => patchChoice(index, { label: event.currentTarget.value })}
-              />
+                use:growToFit={choice.label}
+                onkeydown={(event) => {
+                  if (event.key === "Enter") event.preventDefault();
+                }}
+                oninput={(event) => {
+                  const field = event.currentTarget;
+                  if (/[\r\n]/.test(field.value)) field.value = field.value.replace(/\s*[\r\n]+\s*/g, " ");
+                  patchChoice(index, { label: field.value });
+                }}
+              ></textarea>
               <div class="dest-field">
                 <span aria-hidden="true">→ §</span>
                 <input
