@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
-  import { demoBook, demoSystem, gladeBook, marshBook, p37Book, p38Book, p39Book, p40Book, ravineBook } from "../format/demo";
+  import { demoBook, demoSystem, gladeBook, marshBook, p37Book, p38Book, p39Book, p40Book, p41Book, ravineBook } from "../format/demo";
   import { exploredSections } from "../format/import-book";
   import type { Book, Character, Condition, GameState, Illustration, RollRecord, Session, TestDef } from "../format/types";
-  import { fixtureCharacter, gladeCharacter, marshCharacter, p38Character } from "../engine/creation";
+  import { fixtureCharacter, gladeCharacter, marshCharacter, p38Character, p41Character } from "../engine/creation";
   import { choiceTests, failedChoiceTests } from "../engine/launched";
   import { keywordTerms, targetParts, usedSkill } from "../engine/target";
   import { autoRerolledDie, edgeNow, fightFor, fightLocked, fightTestResult } from "../engine/fight-edge";
@@ -127,11 +127,13 @@
    * Wound ends the adventure (§160). ?fixture=p39 opens The Salt Marsh (P39 edition) on its landing (§200):
    * Manual sections, fights whose win opens the choices, a keyword bonus on a fight, and a You won ending.
    * ?fixture=p40 opens The Salt Marsh (P40 edition) on its landing (§300): ordered enter checks (§280, §320, §340).
+   * ?fixture=p41 opens The Salt Marsh (P41 edition) on its landing (§355): gold paid and charged, a price the
+   * player cannot pay yet, and lost Talent.
    * Players never see these books: they are not Library cards, and a plain first launch has no book in play.
    */
   const fixtureName = typeof location !== "undefined" ? new URLSearchParams(location.search).get("fixture") : null;
   const testFixture =
-    fixtureName === "demo" || fixtureName === "p32" || fixtureName === "p33" || fixtureName === "p35" || fixtureName === "p37" || fixtureName === "p38" || fixtureName === "p39" || fixtureName === "p40";
+    fixtureName === "demo" || fixtureName === "p32" || fixtureName === "p33" || fixtureName === "p35" || fixtureName === "p37" || fixtureName === "p38" || fixtureName === "p39" || fixtureName === "p40" || fixtureName === "p41";
   const fixtureBook =
     fixtureName === "p32"
       ? gladeBook
@@ -147,7 +149,9 @@
                 ? p39Book
                 : fixtureName === "p40"
                   ? p40Book
-                  : demoBook;
+                  : fixtureName === "p41"
+                    ? p41Book
+                    : demoBook;
   const fixtureHero =
     fixtureName === "p32"
       ? gladeCharacter
@@ -159,7 +163,9 @@
             ? p38Character
             : fixtureName === "p39" || fixtureName === "p40"
               ? marshCharacter
-              : fixtureCharacter;
+              : fixtureName === "p41"
+                ? p41Character
+                : fixtureCharacter;
 
   /** Keeps the derived views valid while no game is running. It is never shown or saved. */
   function placeholder(target: Book): Session {

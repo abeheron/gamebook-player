@@ -17,7 +17,9 @@ if (wanted("copper-lantern.pdf")) await writePdf("copper-lantern.pdf", "The Copp
 if (wanted("salt-marsh-p39.pdf")) await writePdf("salt-marsh-p39.pdf", "The Salt Marsh Draft", readFileSync(resolve(root, "salt-marsh-p39.txt"), "utf8").split("\f"));
 // P40: an original draft whose §280 starts with a keyword check and a box check. The unsure copy spells the keyword
 // "Lanternbearer" in the check, which the book's keyword list does not hold.
-for (const name of ["salt-marsh-p40", "salt-marsh-p40-unsure"]) {
+// P41: an original draft with gold paid and charged, a gold check on an option, a Talent drain, and §372, whose
+// arrival steps include armour damage the app cannot apply yet.
+for (const name of ["salt-marsh-p40", "salt-marsh-p40-unsure", "salt-marsh-p41"]) {
   if (wanted(`${name}.pdf`)) await writePdf(`${name}.pdf`, "The Salt Marsh Draft", withStubs(readFileSync(resolve(root, `${name}.txt`), "utf8").split("\f")));
 }
 

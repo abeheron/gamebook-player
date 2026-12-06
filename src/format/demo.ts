@@ -6,6 +6,7 @@ import rawP37 from "../../tests/fixtures/p37-marsh.json";
 import rawP38 from "../../tests/fixtures/p38-marsh.json";
 import rawP39 from "../../tests/fixtures/p39-marsh.json";
 import rawP40 from "../../tests/fixtures/p40-marsh.json";
+import rawP41 from "../../tests/fixtures/p41-marsh.json";
 import { gnatDemoSystem } from "../systems/gnat";
 import { validateBook } from "./validate";
 
@@ -49,6 +50,13 @@ export const p39Book = validateBook(rawP39, demoSystem);
  * that give each keyword or tick the Sentinel box on the way, and a multi-use Eel-trap box.
  */
 export const p40Book = validateBook(rawP40, demoSystem);
+/**
+ * Hidden P41 test fixture: original sample text (The Salt Marsh, P41 edition). Gold paid on arrival with an
+ * offered haggle (§360, §370 with the Storm-cutlass), a price the player cannot pay yet (§362), a Talent drain
+ * on a failed test (§366), a charge bigger than the pouch (§358), a ferry fare skipped by a keyword check
+ * (§365) and a small wage (§356). The landing (§355) links to each.
+ */
+export const p41Book = validateBook(rawP41, demoSystem);
 
 /**
  * Opens The Salt Marsh, P37 edition (original sample text), with the P32 hero (Climbing and Naturalist +2,

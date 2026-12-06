@@ -143,6 +143,21 @@ export function marshCharacter(system: SystemDef): Character {
 }
 
 /**
+ * The ready-made hero for the hidden P41 fixture: the starting kit (Talent 9, Fortune 3, a ration and
+ * 10gp), with Diplomacy and Occult as the free skills, for the haggles and the smokehouse test.
+ */
+export function p41Character(system: SystemDef): Character {
+  const base = fixtureCharacter(system);
+  return {
+    ...base,
+    skills: [
+      { id: "diplomacy", bonus: system.basicSkillBonus },
+      { id: "occult", bonus: system.basicSkillBonus },
+    ],
+  };
+}
+
+/**
  * The ready-made hero for the hidden P38 fixture: the starting kit (Talent 9, Fortune 3, a ration and
  * 10gp), with Search and Linguistics as the free skills. Every other skill is −2, so §120 pre-selects
  * Search (+2) over Larceny (−2).

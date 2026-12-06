@@ -63,3 +63,13 @@ export const P39_FIXTURE_URL = "/?fixture=p39";
  * Not linked anywhere.
  */
 export const P40_FIXTURE_URL = "/?fixture=p40";
+
+/**
+ * Opens The Salt Marsh, P41 edition (original sample text), on the landing (§355), with a hero who has
+ * Diplomacy and Occult +2, Talent 9, Fortune 3 and 10 gp (P41). §360 pays 12 on arrival with an offered
+ * haggle for 3; §356 pays 2; §362 asks 20 for the punt; §366 is a Test Occult whose fail drains one Talent
+ * (the fever-smoke option arrives with Talent 2); §370 pays 5 and 30 and gives the Storm-cutlass, with a
+ * haggle for 5; §358 charges 20, all the pouch holds if less; §365 charges 3 unless you have Well-paid.
+ * Not linked anywhere.
+ */
+export const P41_FIXTURE_URL = "/?fixture=p41";

@@ -1,0 +1,188 @@
+{
+  "id": "p41-marsh",
+  "title": "The Salt Marsh",
+  "author": "Gamebook Player sample",
+  "rights": "Original sample text written for this repository. It is not a published gamebook, and this repository has no chosen license for it.",
+  "system": "gnat-demo",
+  "start": "355",
+  "sections": [
+    {
+      "id": "355",
+      "title": "The reed-cutters' landing",
+      "body": [
+        "Bundles of cut reed lean against the posts of the landing, drying in the wind off the flats. Work and wages are both to be had here, for anyone with a strong back: the reed-cutter is short of hands, the smokers want fish gutted, and the storm-captain's boat has just tied up. Across the water stand the punt-maker's yard, the old smokehouse, a toll-bridge and the ferry-stage."
+      ],
+      "choices": [
+        { "id": "reed-cutter", "label": "Cut reeds for the reed-cutter", "to": "360" },
+        { "id": "gut-fish", "label": "Gut fish at the smokers' bench", "to": "356" },
+        { "id": "punt-yard", "label": "Walk to the punt-maker's yard", "to": "362" },
+        { "id": "smokehouse", "label": "Step into the old smokehouse", "to": "366" },
+        {
+          "id": "smokehouse-fever",
+          "label": "Breathe the fever-smoke from the dye-pits, then step into the old smokehouse",
+          "to": "366",
+          "effects": [{ "op": "adjustStat", "stat": "talent", "by": -7 }]
+        },
+        { "id": "storm-boat", "label": "Board the storm-captain's boat", "to": "370" },
+        { "id": "toll-bridge", "label": "Cross the toll-bridge", "to": "358" },
+        { "id": "ferry-stage", "label": "Go down to the ferry-stage", "to": "365" }
+      ]
+    },
+    {
+      "id": "356",
+      "title": "The smokers' bench",
+      "body": [
+        "You slit and clean a basket of eels until your knife hand aches. The head smoker drops two gold pieces into your palm (add these to your Coin Pouch) and nods you back towards the landing."
+      ],
+      "enter": { "effects": [{ "op": "adjustGold", "by": 2 }] },
+      "choices": [{ "id": "back", "label": "Go back to the landing", "to": "355" }]
+    },
+    {
+      "id": "358",
+      "title": "The toll-bridge",
+      "body": [
+        "A bent old keeper sits on a stool at the middle of the bridge with a tin cup. The toll is twenty gold pieces (remove this from your Coin Pouch), and if you carry less than that he empties your pouch into the cup without a word."
+      ],
+      "enter": { "effects": [{ "op": "adjustGold", "by": -20 }] },
+      "choices": [{ "id": "back", "label": "Go back to the landing", "to": "355" }]
+    },
+    {
+      "id": "360",
+      "title": "The reed-cutter's pay",
+      "body": [
+        "The reed-cutter finishes counting the bundles you stacked and lays coins on the plank between you: twelve gold pieces for the day, just as he promised (add these to your Coin Pouch). If you want to try for a better rate, Test Diplomacy. If you succeed, he grumbles and adds three more gold pieces; if you fail, he only shrugs. Either way, gain the keyword Well-paid and turn to 361."
+      ],
+      "enter": { "effects": [{ "op": "adjustGold", "by": 12 }] },
+      "test": {
+        "id": "haggle",
+        "label": "Test Diplomacy",
+        "dice": "2d6",
+        "stat": "talent",
+        "skill": "diplomacy",
+        "success": { "effects": [{ "op": "adjustGold", "by": 3 }] }
+      },
+      "choices": [
+        {
+          "id": "take-pay",
+          "label": "Take the pay and go",
+          "to": "361",
+          "effects": [{ "op": "gainKeyword", "id": "well-paid", "label": "Well-paid" }]
+        }
+      ]
+    },
+    {
+      "id": "361",
+      "title": "The cutting-grounds path",
+      "body": ["The path runs back along the dyke to the landing."],
+      "choices": [{ "id": "back", "label": "Go back to the landing", "to": "355" }]
+    },
+    {
+      "id": "362",
+      "title": "The punt-maker's yard",
+      "body": [
+        "A lean woman straightens up from a half-planked hull and names her price without being asked: twenty gold pieces for a day's hire of her punt. If you want to hire the punt and you have twenty gold pieces, deduct twenty gold pieces from your Coin Pouch and turn to 363. Otherwise, leave the yard and turn to 364."
+      ],
+      "choices": [
+        {
+          "id": "hire",
+          "label": "Hire the punt",
+          "to": "363",
+          "when": { "op": "goldAtLeast", "value": 20 },
+          "effects": [{ "op": "adjustGold", "by": -20 }]
+        },
+        { "id": "leave", "label": "Leave the yard", "to": "364" }
+      ]
+    },
+    {
+      "id": "363",
+      "title": "The punt",
+      "body": ["The punt rocks under you as you push off."],
+      "choices": [{ "id": "back", "label": "Go back to the landing", "to": "355" }]
+    },
+    {
+      "id": "364",
+      "title": "The yard gate",
+      "body": ["The gate swings shut behind you."],
+      "choices": [{ "id": "back", "label": "Go back to the landing", "to": "355" }]
+    },
+    {
+      "id": "365",
+      "title": "The ferry-stage",
+      "body": [
+        "If you have the keyword Well-paid, turn to 361. If not, read on. The ferryman takes a fare of three gold pieces (remove this from your Coin Pouch), poles you out to the channel marker and back, and points you to the landing."
+      ],
+      "enter": {
+        "jumps": [{ "when": { "op": "keyword", "id": "well-paid", "label": "Well-paid" }, "to": "361" }],
+        "effects": [{ "op": "adjustGold", "by": -3 }]
+      },
+      "choices": [{ "id": "back", "label": "Go back to the landing", "to": "355" }]
+    },
+    {
+      "id": "366",
+      "title": "The old smokehouse",
+      "body": [
+        "Inside the old smokehouse the air turns sharp and cold, and a grey shape drifts between the hanging racks. Test Occult; if you succeed, the cold slides off you, but if you fail, the smoke-ghost drains you of one Talent. If you want to search the racks, turn to 367. If you would rather step back into the lane, turn to 368."
+      ],
+      "test": {
+        "id": "ghost",
+        "label": "Test Occult",
+        "dice": "2d6",
+        "stat": "talent",
+        "skill": "occult",
+        "failure": { "effects": [{ "op": "adjustStat", "stat": "talent", "by": -1 }] }
+      },
+      "choices": [
+        { "id": "racks", "label": "Search the racks", "to": "367" },
+        { "id": "lane", "label": "Step back into the lane", "to": "368" }
+      ]
+    },
+    {
+      "id": "367",
+      "title": "The racks",
+      "body": ["Nothing hangs on the racks but soot."],
+      "choices": [{ "id": "back", "label": "Go back to the landing", "to": "355" }]
+    },
+    {
+      "id": "368",
+      "title": "The lane",
+      "body": ["The lane is quiet again."],
+      "choices": [{ "id": "back", "label": "Go back to the landing", "to": "355" }]
+    },
+    {
+      "id": "370",
+      "title": "The storm-captain's share",
+      "body": [
+        "With the creek quiet again, the crew share out the coins from the hold, and you receive an extra five gold pieces (add these to your Coin Pouch). Under a fold of torn sail you find a narrow blade with a pale edge. You have found the storm-cutlass, which is a one-handed weapon; it adds nothing to your rolls, but it grants Advantage in a fight. The crew are glad to see it go to you. Back at the jetty the storm-captain counts out your wages (add thirty gold pieces to your Coin Pouch). If you want to try for a better share, Test Diplomacy. If you succeed, she adds five more gold pieces; if you fail, she just laughs. Either way, gain the keyword Well-paid and turn to 371."
+      ],
+      "enter": {
+        "effects": [
+          { "op": "adjustGold", "by": 5 },
+          { "op": "addItem", "id": "storm-cutlass", "label": "Storm-cutlass", "advantage": true },
+          { "op": "adjustGold", "by": 30 }
+        ]
+      },
+      "test": {
+        "id": "haggle",
+        "label": "Test Diplomacy",
+        "dice": "2d6",
+        "stat": "talent",
+        "skill": "diplomacy",
+        "success": { "effects": [{ "op": "adjustGold", "by": 5 }] }
+      },
+      "choices": [
+        {
+          "id": "take-share",
+          "label": "Take the pay and go",
+          "to": "371",
+          "effects": [{ "op": "gainKeyword", "id": "well-paid", "label": "Well-paid" }]
+        }
+      ]
+    },
+    {
+      "id": "371",
+      "title": "The jetty",
+      "body": ["Gulls wheel over the jetty."],
+      "choices": [{ "id": "back", "label": "Go back to the landing", "to": "355" }]
+    }
+  ]
+}

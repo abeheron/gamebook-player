@@ -63,6 +63,11 @@ describe("rules summary", () => {
     expect(combat?.lines.find((line) => line.text.includes("A shield lowers"))?.status).toBe("not-yet");
   });
 
+  it("marks the Talent floor of 2 as in the app (P41)", () => {
+    const tests = rulesSummary.find((section) => section.id === "tests");
+    expect(tests?.lines.find((line) => line.text.includes("Talent does not go below 2"))).toMatchObject({ status: "in-app", page: "p. 7" });
+  });
+
   it("marks Advantage, Disadvantage, and the two-handed weapon's re-roll as in the app (P35), and leaves the rest not yet", () => {
     const combat = rulesSummary.find((section) => section.id === "combat");
     const line = (start: string) => combat?.lines.find((entry) => entry.text.startsWith(start));

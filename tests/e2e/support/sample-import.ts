@@ -65,3 +65,13 @@ export const saltMarshP40UnsurePdf = {
   mimeType: "application/pdf",
   buffer: readFileSync(new URL("../../fixtures/convert/salt-marsh-p40-unsure.pdf", import.meta.url)),
 };
+
+/**
+ * P41: an original draft with gold paid and charged, a gold check, a Talent drain, and §372, whose arrival
+ * steps include armour damage the app cannot apply yet. Not published book text.
+ */
+export const saltMarshP41Pdf = {
+  name: "salt-marsh-p41.pdf",
+  mimeType: "application/pdf",
+  buffer: readFileSync(new URL("../../fixtures/convert/salt-marsh-p41.pdf", import.meta.url)),
+};

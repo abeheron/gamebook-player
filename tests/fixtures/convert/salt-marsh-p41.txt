@@ -1,0 +1,24 @@
+360.
+The reed-cutter finishes counting the bundles you stacked and lays coins on the plank between you: twelve gold pieces for the day, just as he promised (add these to your Coin Pouch).
+If you want to try for a better rate, Test Diplomacy.
+If you succeed, he grumbles and adds three more gold pieces; if you fail, he only shrugs.
+Either way, gain the keyword Well-paid and turn to 361.
+362.
+A lean woman straightens up from a half-planked hull and names her price without being asked: twenty gold pieces for a day's hire of her punt.
+If you want to hire the punt and you have twenty gold pieces, deduct twenty gold pieces from your Coin Pouch and turn to 363.
+Otherwise, leave the yard and turn to 364.
+366.
+Inside the old smokehouse the air turns sharp and cold, and a grey shape drifts between the hanging racks. Test Occult; if you succeed, the cold slides off you, but if you fail, the smoke-ghost drains you of one Talent.
+If you want to search the racks, turn to 367.
+If you would rather step back into the lane, turn to 368.
+370.
+With the creek quiet again, the crew share out the coins from the hold, and you receive an extra five gold pieces (add these to your Coin Pouch). You have found the storm-cutlass, which is a one-handed weapon; it adds nothing to your rolls, but it grants Advantage in a fight. Back at the jetty the storm-captain counts out your wages (add thirty gold pieces to your Coin Pouch).
+If you want to try for a better share, Test Diplomacy.
+If you succeed, she adds five more gold pieces; if you fail, she just laughs.
+Either way, gain the keyword Well-paid and turn to 371.
+372.
+The reed-warden sends you inland after two men who took a week's pay from the cutting-grounds. You find them and bring them back, but the days on the path wear you down. Reduce your Talent and your Vitality by two. Cross the rations off your Equipment List. Note that your armour is damaged and will not protect you until it is mended. If you survive, the warden hands you fifty gold pieces (add these to your Coin Pouch) and you walk back to the stall.
+Turn to 373.
+373.
+Mist lies on the reeds.
+Turn to 360.

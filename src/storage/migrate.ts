@@ -18,7 +18,8 @@ import { SAVE_VERSION, type SaveRecord } from "./types";
  * to the deciding one, as a list: a keyword or box becomes a one-item list of a check that held, and a
  * check with no name becomes an empty list, which reads "You must go to §N." as before.
  * Saves before version 11 had no Changed here record (P41): every state gains `changed: null`, so an older
- * save shows no Changed here line until the next arrival.
+ * save shows no Changed here line until the next arrival, and a stat below the system's floor (Talent 1 from a
+ * P39 hand change) is raised to it.
  */
 export function migrateSave(value: unknown, system: SystemDef, book: Book): SaveRecord | null {
   if (!isRecord(value) || typeof value.savedAt !== "string") return null;
@@ -68,6 +69,11 @@ export function migrateSave(value: unknown, system: SystemDef, book: Book): Save
   if (!listed) return null;
   const session = eachState(listed, (state) => {
     state.changed = null;
+    // P41: Talent never goes below the system's floor (2); a hand change in P39 could leave it at 1.
+    for (const stat of system.stats) {
+      const value = state.stats?.[stat.id];
+      if (typeof value === "number" && value < stat.min) state.stats[stat.id] = stat.min;
+    }
   });
   if (!session) return null;
   return { version: SAVE_VERSION, savedAt: value.savedAt, session, bookmarks };
