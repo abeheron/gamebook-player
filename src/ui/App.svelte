@@ -20,6 +20,7 @@
   import { migrateSave } from "../storage/migrate";
   import { SAVE_VERSION, type SaveRecord } from "../storage/types";
   import Choices from "./Choices.svelte";
+  import Reason from "./Reason.svelte";
   import Combat from "./Combat.svelte";
   import Creation from "./Creation.svelte";
   import GameOver from "./GameOver.svelte";
@@ -33,7 +34,7 @@
   import Sheet from "./Sheet.svelte";
   import SkillTest from "./SkillTest.svelte";
   import { formatSaveClock, noteKind, readSaveHook, SAVING_DELAY_MS, type SettledSave } from "./save-status";
-  import { allFailedReason, blockedBecause, FAILED_TEST_WHY, FIGHT_OVER_WHY, formulaTerms, gameOverLine, keywordBonusLine, missingKeywordReason, mustGoReason, PICK_TEST_HINT, plainReason, resultTerms, rolledWithLine, sectionTitle, skippedNote, statLabel, testName, testOptionLabel, ticksOnSection, woundHeldHint, woundOverLine, WOUND_HELD_STAKE, WOUND_OVER_WHY, askLine, changedTerms, DIE_TABLE_LINE, lowerWhy, MANUAL_OVER_WHY, raiseWhy, wonLine, type ReasonText } from "./wording";
+  import { allFailedReason, blockedBecause, FAILED_TEST_WHY, FIGHT_OVER_WHY, formulaTerms, gameOverLine, keywordBonusLine, missingKeywordReason, mustGoReason, PICK_TEST_HINT, plainReason, resultTerms, rolledWithLine, sectionTitle, skippedNote, statLabel, testName, testOptionLabel, ticksOnSection, woundHeldHint, woundOverLine, WOUND_HELD_STAKE, WOUND_OVER_WHY, askLine, ADVANTAGE_NOT_APPLIED, changedLine, changedTerms, DIE_TABLE_LINE, goldReason, stakesLine, lowerWhy, MANUAL_OVER_WHY, raiseWhy, wonLine, type ReasonText } from "./wording";
 
   type ViewName = "read" | "sheet" | "test" | "log" | "rules" | "library";
   type ViewMark = { view: ViewName; scroll: number };
@@ -372,6 +373,19 @@
     return condition.op === "all" && condition.conditions.some((entry) => needsAllFailed(entry));
   }
 
+  /** P41: the gold a choice's condition asks for, alone or beside other checks. Null when it asks for none. */
+  function goldNeed(condition: Condition | undefined): number | null {
+    if (!condition) return null;
+    if (condition.op === "goldAtLeast") return condition.value;
+    if (condition.op === "all") {
+      for (const entry of condition.conditions) {
+        const need = goldNeed(entry);
+        if (need !== null) return need;
+      }
+    }
+    return null;
+  }
+
   const choiceRows = $derived(
     (section.choices ?? [])
       // P37: an option removed because a keyword is set stays hidden, with no muted control.
@@ -394,6 +408,8 @@
         // A held result that names a section must be taken first (P37: a muted control gives a reason).
         else if (!open && !picked) because = plainReason("Take the turn from this roll first.");
         else if (!meets && choice.when?.op === "keyword") because = missingKeywordReason(choice.when.label ?? keywordLabel(book, choice.when.id));
+        // P41: a price the player cannot pay yet: "You have 12 gold and need 20."
+        else if (!meets && goldNeed(choice.when) !== null && session.state.gold < (goldNeed(choice.when) ?? 0)) because = goldReason(session.state.gold, goldNeed(choice.when) ?? 0);
         else if (!meets && needsAllFailed(choice.when)) because = plainReason(allFailedReason(launchedTests.length));
         else if (!meets && choice.when) because = plainReason(blockedBecause(choice.when, section.test ? testName(demoSystem, section.test) : undefined));
         return {
@@ -531,12 +547,31 @@
   const failTo = $derived(activeTest?.failure?.to ?? "");
   const passTitle = $derived(passTo ? sectionTitle(book.sections, passTo) : "");
   const failTitle = $derived(failTo ? sectionTitle(book.sections, failTo) : "");
+  /** P41: the Talent floor, from the system: "Talent stays at 2, the lowest it can go." */
+  const talentFloor = $derived(demoSystem.stats.find((stat) => stat.id === "talent")?.min ?? 0);
+  /**
+   * P41: the stakes line for a section's test whose results both stay here and change gold or Talent.
+   * Empty for any other test, which keeps the P32 lines.
+   */
+  const testStakes = $derived.by(() => {
+    const test = activeTest;
+    if (!test || activeChoice || section.combat || test.success?.to !== undefined || test.failure?.to !== undefined) return "";
+    const changed = session.state.changed;
+    const floored = Boolean(changed && changed.sectionId === section.id && changed.talentFloor);
+    return stakesLine(test.success?.effects ?? [], test.failure?.effects ?? [], heldRoll, { held: floored, value: talentFloor });
+  });
+  /** P41: what the app changed on this visit, as a plain line under the passage. */
+  const changedNow = $derived.by(() => {
+    const changed = session.state.changed;
+    if (!changed || changed.sectionId !== section.id) return null;
+    return { line: changedLine(changed, talentFloor), advantage: changed.notes.includes("advantageNotApplied") };
+  });
   /** P35: the settled card keeps its result and buttons; only a skip adds a muted line. */
   const testHint = $derived(
     preFight
       ? fightResult === "skipped" ? skippedLine(failStakeWords) : ""
       : heldWound ? woundHeldHint(fortuneNow >= demoSystem.fortuneRerollCost)
-      : activeTest ? stayHint(activeTest, heldRoll, Boolean(activeChoice)) : "",
+      : activeTest ? testStakes || stayHint(activeTest, heldRoll, Boolean(activeChoice)) : "",
   );
   /** P32: after a pass that turns to a section, Pass is the only way on, so the choices go. */
   const passWaiting = $derived(Boolean(heldRoll?.success && passTo));
@@ -1192,6 +1227,15 @@
               testOpen={!forced}
               {manual}
             />
+            {#if changedNow?.line}
+              <!-- P41: what the app did here. Plain text, not a control. -->
+              <div class="changed-here" data-testid="changed-here">
+                <p data-testid="changed-here-line">Changed here: <Reason reason={changedNow.line} /></p>
+                {#if changedNow.advantage}
+                  <p data-testid="changed-here-note">{ADVANTAGE_NOT_APPLIED}</p>
+                {/if}
+              </div>
+            {/if}
             {#if forced}
               <!-- P37, Never skip: Continue is the only way on; the test, fight and choices are listed, disabled. -->
               <Choices rows={forcedRows} {ready} {onChoose} forcedTo={forced.to} onContinue={onTakeJump} />

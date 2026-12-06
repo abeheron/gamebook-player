@@ -37,7 +37,7 @@ const FORBIDDEN_KEYS = new Set(["__proto__", "prototype", "constructor"]);
 
 const EFFECT_OPS = new Set(["addItem", "removeItem", "gainKeyword", "tick", "adjustStat", "adjustGold"]);
 const EDGES = new Set<string>(["advantage", "disadvantage"]);
-const CONDITION_OPS = new Set(["hasItem", "keyword", "ticked", "statAtLeast", "not", "all", "testFailed", "allTestsFailed"]);
+const CONDITION_OPS = new Set(["hasItem", "keyword", "ticked", "statAtLeast", "goldAtLeast", "not", "all", "testFailed", "allTestsFailed"]);
 
 export function validateSystem(input: unknown): SystemDef {
   const root = record(input, "system");
@@ -568,8 +568,15 @@ function validateEffect(input: unknown, path: string, system: SystemDef): Effect
   const op = root.op;
   if (typeof op !== "string" || !EFFECT_OPS.has(op)) fail(path, "effect is not allowed");
   if (op === "addItem") {
-    requireKeys(root, ["op", "id", "label"], path);
-    return { op, id: identifier(root.id, `${path}.id`), label: text(root.label, `${path}.label`, 1, 80) };
+    // P41: `advantage` marks an item that grants Advantage in a fight, which the app does not apply yet.
+    requireKeys(root, ["op", "id", "label", "advantage"], path, ["advantage"]);
+    if ("advantage" in root && root.advantage !== true) fail(`${path}.advantage`, "expected true");
+    return {
+      op,
+      id: identifier(root.id, `${path}.id`),
+      label: text(root.label, `${path}.label`, 1, 80),
+      ...("advantage" in root ? { advantage: true as const } : {}),
+    };
   }
   if (op === "removeItem") {
     requireKeys(root, ["op", "id"], path);
@@ -640,6 +647,11 @@ function validateCondition(
       stat: knownStat(root.stat, `${path}.stat`, system),
       value: integer(root.value, `${path}.value`, -100, 100),
     };
+  }
+  if (op === "goldAtLeast") {
+    // P41: a price the book gates with "if you have N gold".
+    requireKeys(root, ["op", "value"], path);
+    return { op, value: integer(root.value, `${path}.value`, 1, 9999) };
   }
   if (op === "not") {
     requireKeys(root, ["op", "condition"], path);

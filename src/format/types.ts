@@ -40,7 +40,11 @@ export interface SystemDef {
 }
 
 export type Effect =
-  | { op: "addItem"; id: string; label: string }
+  /**
+   * P41: `advantage` marks an item the book says grants Advantage in a fight. The app does not apply
+   * that yet, so taking it adds a second sentence to Changed here.
+   */
+  | { op: "addItem"; id: string; label: string; advantage?: true }
   | { op: "removeItem"; id: string }
   | { op: "gainKeyword"; id: string; label: string }
   /**
@@ -58,6 +62,11 @@ export type Condition =
   | { op: "keyword"; id: string; label?: string }
   | { op: "ticked"; id: string }
   | { op: "statAtLeast"; stat: string; value: number }
+  /**
+   * P41: the pouch holds at least `value` gold (1 to 9999), as in "if you have 20 gold pieces". The choice
+   * stays visible and muted with "You have 12 gold and need 20." until it holds.
+   */
+  | { op: "goldAtLeast"; value: number }
   | { op: "not"; condition: Condition }
   | { op: "all"; conditions: Condition[] }
   /** Only on a choice beside a test: true while this section's held test roll has failed. */
@@ -200,7 +209,8 @@ export interface EnterJump {
 }
 
 /**
- * Runs when the player arrives at a section. `jumps` are read in order against the state as the visit
+ * Runs when the player arrives at a section. P41: `effects` may pay or charge gold, give or take items and
+ * change a stat, in the order the book prints them, as well as tick a box. `jumps` are read in order against the state as the visit
  * starts, and the first that holds sends the player on (P40), so a tick made on this visit cannot open
  * a jump. If none holds, `effects` apply and the player stays. A box the book asks you to tick ("If the
  * box above is ticked, turn to N. If not, tick it now") uses this, and so does a keyword skip ("If you
@@ -345,6 +355,26 @@ export interface SheetEdits {
   from: { talent: number; vitality: number; gold: number };
 }
 
+/**
+ * P41: what the app did on this visit, for the "Changed here" line: gold and Talent as they actually moved,
+ * items given or taken, and notes. Rebuilt on each arrival and cleared on leaving, as `edits` is.
+ */
+export interface ChangedHere {
+  sectionId: string;
+  /** Net gold actually moved. */
+  gold: number;
+  /** A charge bigger than the pouch: what the text asked for in all, and what the pouch held then. */
+  short?: { asked: number; had: number };
+  /** Net Talent actually moved. */
+  talent: number;
+  /** A Talent drain met the floor and changed nothing. */
+  talentFloor?: true;
+  /** Items in the order they changed. */
+  items: { label: string; added: boolean }[];
+  /** "advantageNotApplied": an item that grants Advantage in a fight was added, and that is not applied yet. */
+  notes: "advantageNotApplied"[];
+}
+
 /** The starting weapon is stored by type only. It has no name or bonus. */
 export type WeaponType = "one-handed" | "long" | "two-handed";
 
@@ -409,6 +439,8 @@ export interface GameState {
   launched: LaunchedTests | null;
   /** P39: hand changes made on this Manual section. Null when there are none. */
   edits: SheetEdits | null;
+  /** P41: what the app changed on this visit. Null when nothing changed. */
+  changed: ChangedHere | null;
 }
 
 export interface Session {

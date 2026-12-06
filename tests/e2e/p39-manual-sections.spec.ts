@@ -119,15 +119,15 @@ test.describe("P39 desktop", () => {
   test("§210: the muted − limits say why: Talent cannot go lower, You have no gold", async ({ page }) => {
     await openMarsh(page);
     await go(page, "pump-tower", "The fallen stair");
-    for (let step = 0; step < 8; step += 1) await page.getByTestId("adjust-talent-lower").click();
-    await expect(page.getByTestId("adjust-talent-value")).toHaveText("1");
+    for (let step = 0; step < 7; step += 1) await page.getByTestId("adjust-talent-lower").click();
+    await expect(page.getByTestId("adjust-talent-value")).toHaveText("2");
     await expect(page.getByTestId("adjust-talent-lower")).toBeDisabled();
     await expect(page.getByTestId("adjust-talent-why")).toHaveText("Talent cannot go lower.");
     for (let step = 0; step < 10; step += 1) await page.getByTestId("adjust-gold-lower").click();
     await expect(page.getByTestId("adjust-gold-value")).toHaveText("0");
     await expect(page.getByTestId("adjust-gold-lower")).toBeDisabled();
     await expect(page.getByTestId("adjust-gold-why")).toHaveText("You have no gold.");
-    await expect(page.getByTestId("adjust-changed")).toHaveText("Changed here: Talent −8, Gold −10.");
+    await expect(page.getByTestId("adjust-changed")).toHaveText("Changed here: Talent −7, Gold −10.");
   });
 
   test("§220: the keyword line names Reed-mark and says whether the player has it; the option stays open", async ({ page }) => {

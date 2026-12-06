@@ -3,7 +3,7 @@ import { TALENT } from "../engine/creation";
 import { SAVE_VERSION, type SaveRecord } from "./types";
 
 /**
- * Turns a version 1 to 9 save into version 10. A version 10 save is returned unchanged.
+ * Turns a version 1 to 10 save into version 11. A version 11 save is returned unchanged.
  * Saves before version 5 were the ready-made demo character: no trades and no chosen weapon.
  * They gain a Talent maximum at the starting Talent, a one-handed weapon, and no shield.
  * Saves before version 6 had no fight set-up (P35): every state gains `fight: null`. Their fight
@@ -17,6 +17,8 @@ import { SAVE_VERSION, type SaveRecord } from "./types";
  * Saves before version 10 named one check in a held or noted enter jump (P37). P40 names every check up
  * to the deciding one, as a list: a keyword or box becomes a one-item list of a check that held, and a
  * check with no name becomes an empty list, which reads "You must go to §N." as before.
+ * Saves before version 11 had no Changed here record (P41): every state gains `changed: null`, so an older
+ * save shows no Changed here line until the next arrival.
  */
 export function migrateSave(value: unknown, system: SystemDef, book: Book): SaveRecord | null {
   if (!isRecord(value) || typeof value.savedAt !== "string") return null;
@@ -27,7 +29,7 @@ export function migrateSave(value: unknown, system: SystemDef, book: Book): Save
     if (!bookmarks) return null;
     return { version: SAVE_VERSION, savedAt: value.savedAt, session: value.session, bookmarks };
   }
-  if (typeof version !== "number" || !Number.isInteger(version) || version < 1 || version > 9) return null;
+  if (typeof version !== "number" || !Number.isInteger(version) || version < 1 || version > 10) return null;
   if (!isSession(value.session)) return null;
   const bookmarks = version >= 3 ? parseBookmarks(value.bookmarks, book) : [];
   if (!bookmarks) return null;
@@ -56,10 +58,16 @@ export function migrateSave(value: unknown, system: SystemDef, book: Book): Save
         state.edits = null;
       });
   if (!edited) return null;
-  const session = eachState(edited, (state) => {
-    const raw = state as unknown as Record<string, unknown>;
-    raw.forced = isRecord(raw.forced) ? listReason(raw.forced) : raw.forced;
-    raw.skipped = Array.isArray(raw.skipped) ? raw.skipped.map((note: unknown) => (isRecord(note) ? listReason(note) : note)) : raw.skipped;
+  const listed = version >= 10
+    ? edited
+    : eachState(edited, (state) => {
+        const raw = state as unknown as Record<string, unknown>;
+        raw.forced = isRecord(raw.forced) ? listReason(raw.forced) : raw.forced;
+        raw.skipped = Array.isArray(raw.skipped) ? raw.skipped.map((note: unknown) => (isRecord(note) ? listReason(note) : note)) : raw.skipped;
+      });
+  if (!listed) return null;
+  const session = eachState(listed, (state) => {
+    state.changed = null;
   });
   if (!session) return null;
   return { version: SAVE_VERSION, savedAt: value.savedAt, session, bookmarks };
