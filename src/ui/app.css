@@ -2748,12 +2748,6 @@ button.die {
   line-height: 44px;
 }
 
-.adjust .unit {
-  margin-left: 8px;
-  font: 14px var(--sans);
-  color: var(--muted);
-}
-
 .adjust .why {
   margin: 0;
   font-size: 13px;
@@ -2858,9 +2852,9 @@ button.die {
     letter-spacing: 0.06em;
   }
 
-  /* The muted reason goes under its control; gp stays on the Gold row, after the stepper. */
+  /* The muted reason goes under its control; names sit in a fixed column. */
   .adjust .step {
-    grid-template-columns: 64px auto 1fr;
+    grid-template-columns: 72px auto 1fr;
     gap: 6px 10px;
   }
 
@@ -2875,11 +2869,6 @@ button.die {
   .adjust .ctl {
     flex-wrap: nowrap;
     min-width: 0;
-  }
-
-  .adjust .unit {
-    flex: none;
-    white-space: nowrap;
   }
 
   .win-card {

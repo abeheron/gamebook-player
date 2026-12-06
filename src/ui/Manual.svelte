@@ -9,7 +9,6 @@
     canLower: boolean;
     canRaise: boolean;
     why: string;
-    unit?: string;
   };
 
   let {
@@ -50,7 +49,7 @@
             disabled={!ready || !row.canLower}
             onclick={() => onAdjust(row.id, -1)}>−</button
           >
-          <output data-testid="adjust-{row.id}-value" aria-live="polite" aria-label="{row.label}{row.unit ? ` in ${row.unit}` : ''}">{row.value}</output>
+          <output data-testid="adjust-{row.id}-value" aria-live="polite" aria-label={row.label}>{row.value}</output>
           <button
             type="button"
             data-testid="adjust-{row.id}-raise"
@@ -60,9 +59,6 @@
             onclick={() => onAdjust(row.id, 1)}>+</button
           >
         </span>
-        {#if row.unit}
-          <span class="unit" aria-hidden="true">{row.unit}</span>
-        {/if}
       </span>
       <span class="why" id="adjust-{row.id}-why" data-testid="adjust-{row.id}-why">{row.why}</span>
     </div>

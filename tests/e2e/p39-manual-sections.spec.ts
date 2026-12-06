@@ -68,8 +68,8 @@ test.describe("P39 desktop", () => {
     await expect(page.getByTestId("adjust-talent-why")).toHaveText("Talent is at its maximum, 9.");
     await expect(page.getByTestId("adjust-vitality-why")).toHaveText("Vitality is at its maximum, 3.");
     await expect(page.getByTestId("adjust-gold-value")).toHaveText("10");
-    await expect(page.getByTestId("adjust-gold-value")).toHaveAttribute("aria-label", "Gold in gp");
-    await expect(page.getByTestId("adjust-gold").locator(".unit")).toHaveText("gp");
+    await expect(page.getByTestId("adjust-gold-value")).toHaveAttribute("aria-label", "Gold");
+    await expect(page.getByTestId("adjust-gold")).not.toContainText("gp");
     await expect(page.getByTestId("or-choose")).toHaveText("Choose:");
     for (const id of ["m1", "m2", "m3"]) await expect(page.getByTestId(`choice-${id}`)).toBeEnabled();
     await expect(page.getByTestId("choice-to-m2")).toHaveText("§212");
@@ -320,16 +320,17 @@ test.describe("P39 desktop", () => {
 test.describe("P39 at 390px", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("Manual: the kicker and Bookmark do not collide, gp stays on the Gold row, 44px controls, no sideways scroll", async ({ page }) => {
+  test("Manual: the kicker and Bookmark do not collide, names in a fixed 72px column, 44px controls, no sideways scroll", async ({ page }) => {
     await openMarsh(page);
     await go(page, "rope-bridge", "The rotten bridge");
     const kicker = await page.getByTestId("section-kicker").boundingBox();
     const bookmark = await page.getByTestId("bookmark").boundingBox();
     expect(kicker && bookmark && kicker.x + kicker.width <= bookmark.x).toBe(true);
     expect(bookmark && bookmark.height >= 44).toBe(true);
-    const stepper = await page.getByTestId("adjust-gold-raise").boundingBox();
-    const unit = await page.getByTestId("adjust-gold").locator(".unit").boundingBox();
-    expect(stepper && unit && Math.abs(stepper.y + stepper.height / 2 - (unit.y + unit.height / 2)) < 6 && unit.x > stepper.x).toBe(true);
+    const lowers = await Promise.all(["talent", "vitality", "gold"].map((id) => page.getByTestId(`adjust-${id}-lower`).boundingBox()));
+    expect(new Set(lowers.map((box) => Math.round(box?.x ?? -1))).size).toBe(1);
+    const names = await Promise.all(["talent", "vitality", "gold"].map((id) => page.locator(`#adjust-${id}-name`).boundingBox()));
+    expect(names.every((box) => box && box.width <= 72)).toBe(true);
     for (const id of ["adjust-vitality-lower", "adjust-vitality-raise", "choice-m1", "choice-m2"]) {
       const box = await page.getByTestId(id).boundingBox();
       expect(box && box.height >= 44).toBe(true);

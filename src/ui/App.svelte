@@ -498,7 +498,7 @@
       const canLower = value > bounds.min;
       const canRaise = value < bounds.max;
       const why = !canLower ? lowerWhy(id, label) : !canRaise ? raiseWhy(label, bounds.max) : "";
-      return { id, label, value, canLower, canRaise, why, ...(id === "gold" ? { unit: "gp" } : {}) };
+      return { id, label, value, canLower, canRaise, why };
     });
   });
   /** P39: "Talent −1, Vitality −2", rebuilt from the saved state, so it survives a reload. */
