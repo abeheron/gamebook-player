@@ -225,7 +225,7 @@ test.describe("P41 desktop", () => {
     await expect(page.getByTestId("review-step-reason-3")).toHaveText("The app can't apply armour damage yet. Check this step or mark it checked.");
     for (const index of [0, 1, 2, 4]) await expect(page.getByTestId(`review-step-reason-${index}`)).toHaveCount(0);
     // The passage keeps every sentence.
-    await expect(page.getByTestId("review-passage")).toHaveValue(/Reduce your Talent and your Vitality by two\./);
+    await expect(page.getByTestId("review-passage")).toHaveValue(/Reduce your Talent and Vitality by two\./);
     await page.getByTestId("review-mark").click();
     await expect(page.getByTestId("review-still")).toHaveText("0 to check");
     await expect(page.getByTestId("review-step-reason-3")).toHaveCount(0);

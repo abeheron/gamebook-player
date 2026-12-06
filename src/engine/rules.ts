@@ -245,7 +245,7 @@ export function adventureWon(book: Book, state: GameState): boolean {
 
 /**
  * P39: Vitality at 0 on a Manual section, from a change the player made by hand. P41: or from a step on
- * arrival that lowers Vitality, as in "reduce your Talent and your Vitality by two".
+ * arrival that lowers Vitality, such as "reduce your Talent and Vitality by N".
  */
 function fellByHand(section: Section, state: GameState): boolean {
   const vitality = state.stats[VITALITY];

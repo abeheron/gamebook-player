@@ -58,45 +58,45 @@ export interface ReadStep {
 }
 
 const GOLD_IN = [
-  // "add thirty gold pieces to your Coin Pouch", "Add the X to your Equipment List and thirty gold pieces to your Coin Pouch"
+  // "add N gold pieces to your Coin Pouch", also after an item: "Add the X to your Equipment List and N gold pieces …"
   new RegExp(String.raw`\badd\b[^.;]*?\b${GOLD}\s+to ${POUCH}`, "gi"),
-  // "twelve gold pieces (add this to your Coin Pouch)", "ten gold pieces (return these to your Coin Pouch)"
+  // "N gold pieces (add these to your Coin Pouch)", or "(return these …)"
   new RegExp(String.raw`\b${AMOUNT} gold pieces\b[^()]{0,60}?\((?:add|return) (?:this|these|it|them)(?: back)? to ${POUCH}\)`, "gi"),
-  // "you receive an extra five gold pieces", "hands you the reward of fifty gold pieces", "you are paid ten gold pieces"
+  // "you receive N gold pieces", "hands you N gold pieces", "you are paid N gold pieces"
   new RegExp(String.raw`\b(?:you receive|you are paid|is paid|hands you)(?: (?:an? |the )?(?:extra|further|reward of|pouch containing))? ${GOLD}`, "gi"),
 ];
 const GOLD_OUT = [
-  // "deduct twelve gold pieces from your Coin Pouch", "(deduct 10gp from your Coin Purse)"
+  // "deduct N gold pieces from your Coin Pouch", "Ngp from your Coin Purse"
   new RegExp(String.raw`\b(?:deduct|remove|pay) ${GOLD}\s+from ${POUCH}`, "gi"),
-  // "the room costs only five gold pieces (remove this from your Coin Pouch)"
+  // "N gold pieces (remove this …)" or "(deduct these …)"
   new RegExp(String.raw`\b${AMOUNT} gold pieces\b[^()]{0,40}?\((?:remove|deduct) (?:this|these|it|them) from ${POUCH}\)`, "gi"),
 ];
-/** "Deduct the money from your Coin Pouch." The amount is the one gold amount in the sentence before. */
+/** "Deduct the money from …" with no number: the amount is the one gold amount in the sentence before. */
 const DEDUCT_THE_MONEY = new RegExp(String.raw`^(?:deduct|remove|pay) the (?:money|gold|coins|sum|amount) from ${POUCH}`, "i");
-/** "you find five gold pieces and a scroll …" followed by "Note these" or "add these". */
+/** "you find N gold pieces and an X", followed by "note these" or "add these". */
 const FIND_GOLD = new RegExp(String.raw`\byou (?:find|discover) ${GOLD}(?: and (?:a |an )?([^.;,]+))?`, "i");
 const NOTE_THESE = /\b(?:note|add) (?:these|them|this|it)\b/i;
 /** A stake, a bet or an amount the player picks is later work, not a fixed change. */
 const NOT_FIXED = /\b(?:up to|as many|as much|maximum|bet|bets|wager|stake|stakes|however many|whatever)\b/i;
 
 const TALENT_IN = [
-  // "the spirit drains you of one Talent"
+  // "drains you of N Talent"
   new RegExp(String.raw`\bdrains you of ${AMOUNT} talent\b`, "gi"),
-  // "(deduct one Talent)"
+  // "(deduct N Talent)"
   new RegExp(String.raw`\(deduct ${AMOUNT} talent\)`, "gi"),
 ];
-/** "Reduce your Talent and your Vitality by two." Not "until you leave", which is later work. */
-const REDUCE = new RegExp(String.raw`\breduce your talent( and your vitality)? by ${AMOUNT}\b`, "gi");
+/** "Reduce your Talent [and Vitality] by N". A drain that lasts only "until" or "while" something is later work. */
+const REDUCE = new RegExp(String.raw`\breduce your talent( and (?:your )?vitality)? by ${AMOUNT}\b`, "gi");
 const ITEM_ADD = /\b(?:add|note) the ([a-z][a-z' -]{1,40}?) (?:to|on) your equipment list\b/gi;
 const ITEM_FOUND = /\byou have found the ([a-z][a-z' -]{1,40}?), which is\b/gi;
 const ITEM_CROSS = /\bcross (?:off )?the ([^.;()]{2,160}?) (?:off|from) your equipment list\b/gi;
 const ITEM_REMOVE_ANY = /\bremove (?:any|all|your) ([a-z][a-z -]{1,30}?) from your equipment list\b/gi;
 const ARMOUR = /\bnote that your armour\b[^.;]*?\bdamaged\b/gi;
 const GRANTS_ADVANTAGE = /\bgrants? advantage\b/i;
-/** "If you survive this ordeal, …": the steps after it apply only while Vitality is above 0. */
+/** "If you survive, …": the steps after it apply only while Vitality is above 0. */
 const SURVIVE_LEAD = /^if you (?:survive|are still alive)\b[^,]*,/i;
 
-/** "Corsair cutlass" style label: first letter capital, the rest as printed. */
+/** "Storm-cutlass" style label: first letter capital, the rest as printed. */
 export function itemLabel(raw: string): string {
   const text = raw.trim().replace(/^(?:the|a|an)\s+/i, "").replace(/\s+/g, " ");
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -113,14 +113,14 @@ export function itemId(label: string): string {
   return /[^s]s$/.test(slug) ? slug.slice(0, -1) : slug || "item";
 }
 
-/** "frog idol, skull and crossbones earring and the gold framed mirror" → three names. */
+/** "eel trap, net and float and the reed whistle" → four names; a name may hold "and" before the last one. */
 function itemList(text: string): string[] {
   const pieces = text.split(/\s*,\s*/);
   const last = pieces.pop() ?? "";
   const cut = last.lastIndexOf(" and ");
   if (pieces.length > 0 && cut > 0) pieces.push(last.slice(0, cut), last.slice(cut + 5));
   else pieces.push(last);
-  // "whichever weapon you want …" names no one item.
+  // "whichever …" or "any …" names no one item.
   return pieces.map((piece) => piece.trim()).filter((piece) => piece && !/^(?:whichever|any|all|your|every|some)\b/i.test(piece));
 }
 
@@ -140,14 +140,14 @@ export function arrivalSteps(units: readonly string[], skip: ReadonlySet<number>
   units.forEach((raw, index) => {
     if (skip.has(index) || !raw.trim()) return;
     const survive = SURVIVE_LEAD.exec(raw);
-    // Any other condition ("if you don't have any rations, …") is later work.
+    // Any other condition ("if you have no lamp, …") is later work.
     if (!survive && /^if\b/i.test(raw)) return;
     const text = raw;
     const ifSurvive = survive ? { ifSurvive: true as const } : {};
     const add = (at: number, step: ReadStep, list = found) => list.push({ unit: index, at, step });
     const gold: { at: number; end: number; place?: number; by: number }[] = [];
     if (!NOT_FIXED.test(text)) {
-      // A step sits where its amount is printed, so "Add the X … and thirty gold pieces" adds the X first.
+      // A step sits where its amount is printed, so "Add the X … and N gold pieces" adds the X first.
       const read = (match: RegExpMatchArray, sign: 1 | -1) => {
         const start = match.index ?? 0;
         const amount = match[1] ?? "";
@@ -177,7 +177,7 @@ export function arrivalSteps(units: readonly string[], skip: ReadonlySet<number>
     const amounts = goldAmounts(text);
     for (const entry of kept) {
       if (!Number.isFinite(entry.by) || entry.by === 0) continue;
-      // Two amounts in one sentence that disagree ("deduct 20 …, if you don't have 20 …" agrees).
+      // Two amounts in one sentence that disagree; the same amount said twice agrees.
       const others = amounts.filter((value) => value !== Math.abs(entry.by));
       const unsure = kept.length === 1 && others.length > 0 ? { unsure: "Two gold amounts in this sentence disagree." } : {};
       add(entry.place ?? entry.at, { kind: "gold", by: entry.by, label: "", ...ifSurvive, ...unsure });
@@ -211,8 +211,8 @@ export function arrivalSteps(units: readonly string[], skip: ReadonlySet<number>
 /**
  * P41: a choice that asks for gold. `amount` is null when the label names no amount ("and have enough
  * gold"); the caller then ties it to the destination's charge on arrival. `charge` is true when the
- * choice itself pays ("deduct N gold pieces from your Coin Pouch and turn to M"). Null for a choice that
- * asks for no gold, or says the player lacks it ("If you do not have enough gold, turn to N").
+ * choice itself pays ("pay N gold pieces and turn to M", or "deduct" them). Null for a choice that asks for
+ * no gold, or says the player lacks it ("not enough gold").
  */
 export function goldGate(label: string): { amount: number | null; charge: boolean } | null {
   if (/\b(?:do not|don['’]t|not|cannot|can['’]t) (?:have |afford )?(?:enough|the|any|\w+ gold)\b/i.test(label) || /\bnot enough\b/i.test(label)) return null;
@@ -234,8 +234,8 @@ export function goldGate(label: string): { amount: number | null; charge: boolea
   return null;
 }
 
-/** P41, a test result: "drains you of one Talent", "pays you another five gold pieces", "N more gold pieces". */
+/** P41, a test result: "drains you of N Talent", "pays you another N gold pieces", "N more gold pieces". */
 export const RESULT_GOLD = new RegExp(String.raw`\b(?:(?:pays|gives|hands) you (?:another|a further|an extra) ${GOLD}|${AMOUNT} more gold pieces\b)`, "gi");
 export const RESULT_DRAIN = new RegExp(String.raw`\bdrains you of ${AMOUNT} talent\b`, "gi");
-/** P41, a pass before a price: "he accepts fifteen gold pieces instead of twenty". */
+/** P41, a pass before a price: "accepts N gold pieces instead of M". */
 export const INSTEAD_PRICE = new RegExp(String.raw`\b(?:accepts|takes|charges(?: you)?) ${GOLD}\s+instead of ${AMOUNT}\b`, "i");

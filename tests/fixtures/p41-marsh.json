@@ -41,7 +41,7 @@
       "id": "358",
       "title": "The toll-bridge",
       "body": [
-        "A bent old keeper sits on a stool at the middle of the bridge with a tin cup. The toll is twenty gold pieces (remove this from your Coin Pouch), and if you carry less than that he empties your pouch into the cup without a word."
+        "A bent old keeper sits on a stool at the middle of the bridge with a tin cup. The toll is twenty gold pieces, taken from your pouch, and if you carry less than that he tips every coin you have into the cup without a word."
       ],
       "enter": { "effects": [{ "op": "adjustGold", "by": -20 }] },
       "choices": [{ "id": "back", "label": "Go back to the landing", "to": "355" }]
@@ -50,7 +50,7 @@
       "id": "360",
       "title": "The reed-cutter's pay",
       "body": [
-        "The reed-cutter finishes counting the bundles you stacked and lays coins on the plank between you: twelve gold pieces for the day, just as he promised (add these to your Coin Pouch). If you want to try for a better rate, Test Diplomacy. If you succeed, he grumbles and adds three more gold pieces; if you fail, he only shrugs. Either way, gain the keyword Well-paid and turn to 361."
+        "The reed-cutter finishes counting the bundles you stacked and lays coins on the plank between you: twelve gold pieces for the day, just as he promised (add these to your Coin Pouch). You could argue for a better rate: Test Diplomacy. If you succeed, he grumbles and adds three more gold pieces; if you fail, he only shrugs. Either way, gain the keyword Well-paid and turn to 361."
       ],
       "enter": { "effects": [{ "op": "adjustGold", "by": 12 }] },
       "test": {
@@ -80,7 +80,7 @@
       "id": "362",
       "title": "The punt-maker's yard",
       "body": [
-        "A lean woman straightens up from a half-planked hull and names her price without being asked: twenty gold pieces for a day's hire of her punt. If you want to hire the punt and you have twenty gold pieces, deduct twenty gold pieces from your Coin Pouch and turn to 363. Otherwise, leave the yard and turn to 364."
+        "A lean woman straightens up from a half-planked hull and names her price without being asked: twenty gold pieces for a day's hire of her punt. If you want the punt, pay twenty gold pieces and turn to 363. Otherwise, leave the yard and turn to 364."
       ],
       "choices": [
         {
@@ -109,7 +109,7 @@
       "id": "365",
       "title": "The ferry-stage",
       "body": [
-        "If you have the keyword Well-paid, turn to 361. If not, read on. The ferryman takes a fare of three gold pieces (remove this from your Coin Pouch), poles you out to the channel marker and back, and points you to the landing."
+        "If you have the keyword Well-paid, turn to 361. If not, read on. The ferryman takes a fare of three gold pieces from your pouch, poles you out to the channel marker and back, and points you to the landing."
       ],
       "enter": {
         "jumps": [{ "when": { "op": "keyword", "id": "well-paid", "label": "Well-paid" }, "to": "361" }],
@@ -152,7 +152,7 @@
       "id": "370",
       "title": "The storm-captain's share",
       "body": [
-        "With the creek quiet again, the crew share out the coins from the hold, and you receive an extra five gold pieces (add these to your Coin Pouch). Under a fold of torn sail you find a narrow blade with a pale edge. You have found the storm-cutlass, which is a one-handed weapon; it adds nothing to your rolls, but it grants Advantage in a fight. The crew are glad to see it go to you. Back at the jetty the storm-captain counts out your wages (add thirty gold pieces to your Coin Pouch). If you want to try for a better share, Test Diplomacy. If you succeed, she adds five more gold pieces; if you fail, she just laughs. Either way, gain the keyword Well-paid and turn to 371."
+        "With the creek quiet again, the crew share out the coins from the hold, and you receive an extra five gold pieces (add these to your Coin Pouch). Under a fold of torn sail you find a narrow blade with a pale edge. You have found the storm-cutlass, which is a one-handed weapon; it adds nothing to your rolls, but it grants Advantage in a fight. The crew are glad to see it go to you. Back at the jetty the storm-captain counts out your wages: thirty gold pieces (add these to your Coin Pouch). You could push for a better share: Test Diplomacy. If you succeed, she adds five more gold pieces; if you fail, she just laughs. Either way, gain the keyword Well-paid and turn to 371."
       ],
       "enter": {
         "effects": [

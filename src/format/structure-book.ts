@@ -1075,7 +1075,7 @@ function parseSection(
     !launchedSection && !sawFight && tests === 1 && !passTo && !failTo && extra.size === 0 && choices.length === 1
       ? sharedOutcome(units, segmented, testIndex, testRest, choiceAt[0]?.unit ?? -1, raw.number)
       : null;
-  // P41: an offered test ("If you want to try to haggle for more pay, Test Diplomacy") with one way on after
+  // P41: an offered test ("If you want to try for a better price, Test X") with one way on after
   // it stays a test with that choice beside it, so the player may take the way on without rolling. Steps
   // both results share ("Either way, gain the keyword X") go on the choice.
   const offered = Boolean(shared) && /\b(?:if you (?:want|wish|would like) to try\b|you (?:can|may|could) try\b)/i.test(testLead);
@@ -1546,7 +1546,7 @@ function preFightResults(units: readonly string[], testIndex: number, testRest: 
         clause = clause.replace(edge[0], " ");
       }
       clause = clause.replace(/\bfight as normal\b/i, " ");
-      // P41: "if you succeed he accepts fifteen gold pieces instead of twenty": a pass pays 15, a fail 20.
+      // P41: "if you succeed he accepts N gold pieces instead of M": a pass pays N, a fail M.
       const price = mark.fail ? null : INSTEAD_PRICE.exec(clause);
       if (price) {
         const paid = amountValue(price[1] ?? "");
@@ -1754,7 +1754,7 @@ function readEffects(text: string, number: string): { effects: Effect[]; rest: s
     const word = match[1] ?? "";
     found.push({ at: match.index ?? 0, end: (match.index ?? 0) + match[0].length, effect: { op: "gainKeyword", id: word.toLowerCase(), label: word } });
   }
-  // P41: "drains you of one Talent", "pays you another five gold pieces".
+  // P41: "drains you of N Talent", "pays you another N gold pieces".
   for (const match of text.matchAll(RESULT_DRAIN)) {
     const by = amountValue(match[1] ?? "");
     if (Number.isFinite(by)) found.push({ at: match.index ?? 0, end: (match.index ?? 0) + match[0].length, effect: { op: "adjustStat", stat: "talent", by: -by } });

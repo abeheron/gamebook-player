@@ -318,24 +318,24 @@ describe("P41 converter reads", () => {
 
   it("reads arrival steps in printed order and leaves bets, stakes and conditions alone", () => {
     const steps = (text: string) => arrivalSteps([text], new Set());
-    expect(steps("The eel-man hands you a purse of coins worth ten gold pieces (add this to your Coin Purse).").map((step) => step.by)).toEqual([10]);
-    expect(steps("You may bet up to 10gp (deduct this from your Coin Pouch).")).toEqual([]);
+    expect(steps("The eel-man hands you a purse of coins worth seven gold pieces (add this to your Coin Purse).").map((step) => step.by)).toEqual([7]);
+    expect(steps("Stake up to 6gp on the eel race (deduct 6gp from your Coin Pouch).")).toEqual([]);
     expect(steps("If you have no lamp, you lose one Talent.")).toEqual([]);
     expect(steps("You squint in the glare (deduct one Talent).")).toEqual([{ kind: "talent", by: -1, label: "" }]);
-    expect(steps("You must reduce your Talent by one until you leave the cellar.")).toEqual([]);
+    expect(steps("The smoke stings: reduce your Talent by 1 while you stay in the hut.")).toEqual([]);
     expect(steps("Cross the reed whistle off your Equipment List.")).toEqual([]);
     expect(steps("Add the reed whistle to your Equipment List and six gold pieces to your Coin Pouch.").map((step) => step.kind)).toEqual(["addItem", "gold"]);
-    expect(steps("Deduct 20 gold pieces from your Coin Pouch (if you do not hold 20 gold pieces, you lose all your money).")).toEqual([{ kind: "gold", by: -20, label: "" }]);
-    expect(steps("Deduct 20 gold pieces from your Coin Pouch, or 25 gold pieces after dark.")[0]?.unsure).toBe("Two gold amounts in this sentence disagree.");
-    expect(arrivalSteps(["The bridge-keeper will not take less than twelve gold pieces.", "Deduct the money from your Coin Pouch."], new Set()).map((step) => step.by)).toEqual([-12]);
+    expect(steps("Deduct 8 gold pieces from your Coin Pouch; the eel-man takes them all when you hold fewer than 8 gold pieces.")).toEqual([{ kind: "gold", by: -8, label: "" }]);
+    expect(steps("Deduct 8 gold pieces from your Coin Pouch, or 9 gold pieces after dark.")[0]?.unsure).toBe("Two gold amounts in this sentence disagree.");
+    expect(arrivalSteps(["The bridge-keeper will not take less than eleven gold pieces.", "Remove the coins from your Coin Pouch."], new Set()).map((step) => step.by)).toEqual([-11]);
   });
 
   it("reads gold checks on options and leaves 'not enough gold' alone", () => {
-    expect(goldGate("If you want to give the gulls some coins (you must have at least 12 gold pieces to do this), turn to 4.")).toEqual({ amount: 12, charge: false });
-    expect(goldGate("If you want to hire the punt and you have twenty gold pieces, turn to 4.")).toEqual({ amount: 20, charge: false });
-    expect(goldGate("If you want a blessing, deduct two hundred gold pieces from your Coin Pouch and turn to 4.")).toEqual({ amount: 200, charge: true });
+    expect(goldGate("If you want to feed the gulls (you must have at least fifteen gold pieces), turn to 4.")).toEqual({ amount: 15, charge: false });
+    expect(goldGate("If you want the eel-boat and you have nine gold pieces, turn to 4.")).toEqual({ amount: 9, charge: false });
+    expect(goldGate("If you want the heron charm, pay one hundred and twenty gold pieces and turn to 4.")).toEqual({ amount: 120, charge: true });
     expect(goldGate("If you have the reeds and enough gold pieces, turn to 4.")).toEqual({ amount: null, charge: false });
-    expect(goldGate("If you have the reeds but do not have enough gold, turn to 5.")).toBeNull();
+    expect(goldGate("If you have the reeds but not enough gold, turn to 5.")).toBeNull();
     expect(goldGate("If you want to go north, turn to 6.")).toBeNull();
   });
 
@@ -346,7 +346,7 @@ describe("P41 converter reads", () => {
       "If you have enough gold pieces, turn to 2.",
       "Otherwise, turn to 3.",
       "2.",
-      "The ferryman takes nine gold pieces (remove this from your Coin Pouch).",
+      "The ferryman takes nine gold pieces (deduct these from your Coin Pouch).",
       "Turn to 3.",
       "3.",
       "The far bank.",
@@ -382,7 +382,7 @@ describe("P41 converter reads", () => {
     expect(errand.enterSteps[4]?.ifSurvive).toBe(true);
     expect(stepDoubts(errand).steps).toEqual([[], [], [], ["The app can't apply armour damage yet. Check this step or mark it checked."], []]);
     expect(stepDoubtNotice(1)).toBe("1 section needs a check because the app can't apply armour damage yet. Correct it, or mark it as checked to keep the wiring.");
-    expect(errand.passage).toContain("Reduce your Talent and your Vitality by two.");
+    expect(errand.passage).toContain("Reduce your Talent and Vitality by two.");
     // The other sections are wired with no flag.
     expect(sectionsToCheck(draft, demoSystem)).toEqual(["372"]);
     expect(draftSection(draft, "362").choices[0]).toMatchObject({ gold: "20", effects: [{ op: "adjustGold", by: -20 }] });
