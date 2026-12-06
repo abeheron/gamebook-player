@@ -14,9 +14,13 @@
     because: ReasonText | null;
     test?: string;
     picked?: boolean;
+    /** P39, Manual: "The text asks for the keyword **Reed-mark**. You have it." The option stays open. */
+    hint?: ReasonText & { held: boolean };
+    /** P39, Manual: where a destination held only in a draft field came from, such as "the way on after the fight". */
+    source?: string;
   };
 
-  let { rows, ready, onChoose, lead = "", forcedTo = "", onContinue, onPick, card }: {
+  let { rows, ready, onChoose, lead = "", forcedTo = "", onContinue, onPick, card, footnote = "" }: {
     rows: Row[];
     ready: boolean;
     onChoose: (choiceId: string) => void;
@@ -29,6 +33,8 @@
     onPick?: (choiceId: string) => void;
     /** P38: the compact test card, shown under the picked option. */
     card?: Snippet;
+    /** P39: a muted line under the list, such as the die-table line. */
+    footnote?: string;
   } = $props();
 </script>
 
@@ -64,6 +70,14 @@
                 >{row.because.lead}{#if row.because.name}<strong>{row.because.name}</strong>{/if}{row.because.tail}</span
               >
             {/if}
+            {#if row.source}
+              <span class="why source" data-testid="choice-source-{row.id}">{row.source}</span>
+            {/if}
+            {#if row.hint}
+              <span class="why hint" class:held={row.hint.held} data-testid="choice-hint-{row.id}" data-held={row.hint.held ? "true" : "false"}
+                >{row.hint.lead}<strong>{row.hint.name}</strong>{row.hint.tail}</span
+              >
+            {/if}
           </span>
           {#if row.test}
             <span class="to test-to" data-testid="choice-to-{row.id}">{row.test}</span>
@@ -77,4 +91,7 @@
       </li>
     {/each}
   </ul>
+  {#if footnote}
+    <p class="rule-note" data-testid="choices-footnote">{footnote}</p>
+  {/if}
 {/if}

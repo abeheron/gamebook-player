@@ -7,7 +7,9 @@ import {
   FLAG,
   countDraft,
   draftToBook,
-  flaggedNotice,
+  enemyCase,
+  checkNotice,
+  manualNotice,
   formatCounts,
   listLabel,
   logicalLines,
@@ -15,6 +17,9 @@ import {
   sentences,
   sourcePageHeading,
   structurePages,
+  isManual,
+  routeDraft,
+  sectionsToCheck,
 } from "../../src/format/structure-book";
 
 const copper = readFileSync(new URL("../fixtures/convert/copper-lantern.txt", import.meta.url), "utf8");
@@ -30,7 +35,7 @@ describe("section structuring", () => {
     expect(counts).toEqual({ sections: 5, flagged: 1, choices: 4, tests: 1, fights: 1, missingDestinations: 1 });
     expect(formatCounts(counts)).not.toContain("lantern");
     const fight = draft.sections.find((section) => section.number === "5");
-    expect(fight?.fightName).toBe("PAPER MOTH");
+    expect(fight?.fightName).toBe("Paper moth");
     expect(fight?.fightRounds).toBe("2");
     expect(fight?.winTo).toBe("4");
     expect(fight?.loseTo).toBe("3");
@@ -41,8 +46,10 @@ describe("section structuring", () => {
     if (broken) expect(placeFlags(broken).choices[0]).toContain("Destination §9 does not exist.");
     expect(listLabel("4", broken?.passage ?? "")).toBe("§4 The landing is empty.");
     expect(sourcePageHeading("Page 4", "pdf")).toBe("Page 4 of this PDF");
-    expect(flaggedNotice(1)).toBe("Add to library stays unavailable while 1 section is still flagged.");
-    expect(flaggedNotice(2)).toBe("Add to library stays unavailable while 2 sections are still flagged.");
+    expect(checkNotice(1)).toBe("Add to library stays unavailable while 1 section needs checking.");
+    expect(checkNotice(2)).toBe("Add to library stays unavailable while 2 sections need checking.");
+    expect(manualNotice(1)).toBe("1 section will play manually. Correct it and mark it as checked to keep your wiring instead.");
+    expect(manualNotice(3)).toBe("3 sections will play manually. Correct one and mark it as checked to keep your wiring instead.");
     expect(broken?.choices[0]?.to).toBe("9");
     const test = draft.sections.find((section) => section.number === "2");
     expect(test?.sawTest).toBe(true);
@@ -63,7 +70,7 @@ describe("section structuring", () => {
       expect(built.book.id).toBe("the-copper-lantern");
       expect(built.book.sections[0]?.title).toBe("");
       expect(built.book.sections).toHaveLength(5);
-      expect(built.book.sections.find((entry) => entry.id === "5")?.combat?.label).toBe("PAPER MOTH");
+      expect(built.book.sections.find((entry) => entry.id === "5")?.combat?.label).toBe("Paper moth");
       expect(built.book.sections.find((entry) => entry.id === "2")?.test?.stat).toBe("talent");
     }
   });
@@ -107,7 +114,9 @@ describe("section structuring", () => {
     expect(byNumber("6")[0]?.flags).not.toContain(FLAG.noWin);
     expect(byNumber("8")[0]?.tickTo).toBe("2");
     expect(byNumber("8")[0]?.flags).toContain(FLAG.tickNever);
-    expect(byNumber("10")[0]?.flags).toContain("This section has no exits.");
+    // P39: the last section has no way on and nothing turns to it, so it is back matter, not flagged.
+    expect(byNumber("10")[0]?.flags).not.toContain("This section has no exits.");
+    expect(byNumber("10")[0]?.ending).toBe("back");
     expect(countDraft(draft).missingDestinations).toBe(0);
   });
 
@@ -141,7 +150,7 @@ describe("section structuring", () => {
       demoSystem,
     );
     const fight = draft.sections[0];
-    expect(fight?.fightName).toBe("MOTH");
+    expect(fight?.fightName).toBe("Moth");
     expect(fight?.fightRounds).toBe("3");
     expect(fight?.fightPenalty).toBe("−2");
     expect(fight?.flags).toEqual([]);
@@ -971,7 +980,8 @@ describe("near-miss destination wording", () => {
     // P37: a ticked box on a win is a step the draft stores now. (The stat line is its only text.)
     expect(section(draft, "1").flags).toEqual(["This section has no passage."]);
     expect(section(draft, "1").winEffects).toEqual([{ op: "tick", id: "box-1", label: "§1 box" }]);
-    for (const number of ["2", "3"]) expect(section(draft, number).flags).toContain(FLAG.winExtra);
+    // P39: a win that offers choices ("you can either … or …", "if you are heading north") opens them.
+    for (const number of ["2", "3"]) expect(section(draft, number).flags).toEqual(["This section has no passage."]);
     // P32: a fail option on a test is a fail-only choice, not an extra step.
     expect(section(draft, "4").flags).toEqual([]);
     expect(section(draft, "4").choices).toEqual([{ label: "If you fail and want to taste the berries anyway, turn to 2.", to: "2", failOnly: true }]);
@@ -1606,5 +1616,131 @@ describe("P38: tests started from choices, either-skill tests, keyword bonuses",
     const one = section(draft, "1");
     expect(one).toMatchObject({ flags: [], skill: "linguistics", passTo: "2" });
     expect(one.choices.every((choice) => !choice.test)).toBe(true);
+  });
+});
+
+describe("P39 Manual, fight win to choices, endings", () => {
+  const p39Text = readFileSync(new URL("../fixtures/convert/salt-marsh-p39.txt", import.meta.url), "utf8");
+  const p39Draft = () => structurePages(pagesFrom(p39Text), { title: "The Salt Marsh Draft", author: "Original sample", source: "pdf" }, demoSystem);
+
+  it("routes the original draft: a Manual section, a die-table fight, an unnamed enemy, an ending and back matter", () => {
+    const draft = p39Draft();
+    expect(routeDraft(draft, demoSystem)).toEqual({
+      fightWinChoices: ["3"],
+      enemyFromText: ["5"],
+      manual: ["2", "4"],
+      won: ["8"],
+      backMatter: ["9"],
+      blocksImport: [],
+    });
+    expect(section(draft, "5")).toMatchObject({ fightName: "Marsh wolf", enemyFromText: true, flags: [] });
+    expect(sectionsToCheck(draft, demoSystem)).toEqual([]);
+    const built = draftToBook(draft, demoSystem);
+    if (!built.ok) throw new Error(built.error);
+    const get = (id: string) => built.book.sections.find((entry) => entry.id === id);
+    // A flagged section plays manually; a destination held only in the win field is kept, with its source.
+    expect(get("2")).toMatchObject({ manual: true, choices: [{ id: "c1", label: "Turn to §6.", to: "6", source: "the way on after the fight" }] });
+    expect(get("2")?.combat).toBeUndefined();
+    expect(get("2")?.test).toBeUndefined();
+    // A keyword in a Manual option's line becomes `asks`; the option stays a plain, open turn.
+    expect(get("4")?.choices?.map((choice) => [choice.to, choice.asks?.label])).toEqual([
+      ["7", "Reed-mark"],
+      ["6", "Reed-mark"],
+      ["3", undefined],
+    ]);
+    expect(get("4")?.enter).toBeUndefined();
+    expect(get("3")).toMatchObject({ dieTable: true, combat: { label: "Marsh cat", rounds: 1, modifier: -1 } });
+    expect(get("3")?.combat?.then).toBeUndefined();
+    expect(get("3")?.choices?.map((choice) => choice.label)).toEqual(["If you roll 1-3, turn to 6.", "If you roll 4-6, turn to 7."]);
+    expect(get("5")).toMatchObject({ test: { success: { to: "6" } }, combat: { label: "Marsh wolf", then: "6", afterTest: true } });
+    expect(get("8")).toEqual({ id: "8", title: "", body: expect.any(Array), ending: "won" });
+    expect(get("9")).toMatchObject({ backMatter: true });
+  });
+
+  it("Mark as checked keeps the drafted wiring; Not an ending plays manually", () => {
+    const draft = p39Draft();
+    const checked = structuredClone(draft);
+    const two = section(checked, "2");
+    two.checked = true;
+    expect(isManual(two)).toBe(false);
+    expect(sectionsToCheck(checked, demoSystem)).toEqual([]);
+    const wired = draftToBook(checked, demoSystem);
+    expect(wired.ok && wired.book.sections.find((entry) => entry.id === "2")).toMatchObject({ combat: { label: "Bog spirit", then: "6" } });
+    expect(wired.ok && wired.book.sections.find((entry) => entry.id === "2")?.manual).toBeUndefined();
+    const notEnding = structuredClone(draft);
+    section(notEnding, "8").ending = "";
+    expect(isManual(section(notEnding, "8"))).toBe(true);
+    const built = draftToBook(notEnding, demoSystem);
+    expect(built.ok && built.book.sections.find((entry) => entry.id === "8")).toMatchObject({ manual: true });
+  });
+
+  it("lowers a fight's penalty with a keyword, and keeps a win link with a real step flagged", () => {
+    const draft = draftOf(
+      "1.",
+      "Two reed-wardens bar the gate.",
+      "Reed-wardens Fight two rounds at -3",
+      "If you have the keyword Salt-friend, the old dog at your heel growls them back and the penalty is -2.",
+      "If you win, turn to 2.",
+      "2.",
+      "A heron watches.",
+      "Heron Fight one round",
+      "If you win, add one to your tally and turn to 1.",
+      "3.",
+      "A crab scuttles out.",
+      "Shore crab Fight one round",
+      "If you win, you can either take the bridge (turn to 1) or wade the ford (turn to 2).",
+    );
+    expect(section(draft, "1").fightBonuses).toEqual([{ label: "Salt-friend", amount: 1 }]);
+    expect(section(draft, "2").flags).toContain(FLAG.winExtra);
+    expect(section(draft, "3").flags).toEqual([]);
+    const built = draftToBook(draft, demoSystem);
+    if (!built.ok) throw new Error(built.error);
+    expect(built.book.sections[0]?.combat).toMatchObject({ modifier: -3, keywordBonuses: [{ keyword: "salt-friend", label: "Salt-friend", amount: 1 }] });
+  });
+
+  it("takes an unnamed enemy from the section leading in when its own passage names none", () => {
+    const draft = draftOf(
+      "1.",
+      "The salt bear charges out of the reeds, and then turns away towards the dyke.",
+      "If you follow it, turn to 2.",
+      "2.",
+      "It is waiting for you on the far side of the sluice gate. Fight one round at -1.",
+      "If you win, turn to 1.",
+    );
+    expect(section(draft, "2")).toMatchObject({ fightName: "Salt bear", enemyFromText: true });
+    expect(section(draft, "2").flags).not.toContain(FLAG.fightName);
+  });
+
+  it("sentence-cases an enemy name set in capitals, and keeps a mixed-case or typed name as it is", () => {
+    const draft = draftOf(
+      "1.",
+      "A heron as tall as a gatepost steps out of the shallows.",
+      "GREY HERON",
+      "2 rounds at -1.",
+      "If you win, turn to 2.",
+      "2.",
+      "Something stirs under the sluice boards.",
+      "Sluice eel",
+      "1 round at -2.",
+      "If you win, turn to 1.",
+    );
+    expect(section(draft, "1").fightName).toBe("Grey heron");
+    expect(section(draft, "2").fightName).toBe("Sluice eel");
+    expect(enemyCase("REED-WARDEN")).toBe("Reed-warden");
+    expect(enemyCase("Old Gull of the Dyke")).toBe("Old Gull of the Dyke");
+    // A name the player types in the review is stored as typed.
+    const typed = { ...draft, sections: draft.sections.map((entry) => (entry.number === "1" ? { ...entry, fightName: "GREY HERON" } : entry)) };
+    const built = draftToBook(typed, demoSystem);
+    if (!built.ok) throw new Error(built.error);
+    expect(built.book.sections.find((entry) => entry.id === "1")?.combat?.label).toBe("GREY HERON");
+  });
+
+  it("splits a paragraph longer than the format holds between sentences", () => {
+    const long = Array.from({ length: 60 }, (_, index) => `The tide turns over the flats for the ${index + 1}th time.`).join(" ");
+    const draft = draftOf("1.", long, "Turn to 2.", "2.", "Quiet.", "Turn to 1.");
+    const built = draftToBook(draft, demoSystem);
+    if (!built.ok) throw new Error(built.error);
+    expect(built.book.sections[0]?.body.length).toBeGreaterThan(1);
+    expect(built.book.sections[0]?.body.every((part) => part.length <= 2000)).toBe(true);
   });
 });

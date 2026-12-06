@@ -4,6 +4,7 @@ import rawRavine from "../../tests/fixtures/p33-ravine.json";
 import rawMarsh from "../../tests/fixtures/p35-marsh.json";
 import rawP37 from "../../tests/fixtures/p37-marsh.json";
 import rawP38 from "../../tests/fixtures/p38-marsh.json";
+import rawP39 from "../../tests/fixtures/p39-marsh.json";
 import { gnatDemoSystem } from "../systems/gnat";
 import { validateBook } from "./validate";
 
@@ -32,6 +33,13 @@ export const p37Book = validateBook(rawP37, demoSystem);
  * to the cottages that give Reed-mark (§101) and Ferry-pass (§102). Salt-friend cannot be gained here.
  */
 export const p38Book = validateBook(rawP38, demoSystem);
+/**
+ * Hidden P39 test fixture: original sample text (The Salt Marsh, P39 edition). Manual sections (§210,
+ * §220 with a keyword line, §230), fights whose win opens the choices (§240, and §250 with a keyword
+ * bonus), an ending (§260) and back matter (§270). The landing (§200) links to each; two of its options
+ * give Reed-mark and Salt-friend on the way.
+ */
+export const p39Book = validateBook(rawP39, demoSystem);
 
 /**
  * Opens The Salt Marsh, P37 edition (original sample text), with the P32 hero (Climbing and Naturalist +2,

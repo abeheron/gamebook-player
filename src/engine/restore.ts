@@ -49,6 +49,9 @@ function isState(value: unknown, book: Book, system: SystemDef): value is GameSt
   if (!isForced(value.forced, value.sectionId as string, book)) return false;
   if (!isSkipped(value.skipped, value.sectionId as string, book)) return false;
   if (!isLaunched(value.launched, value.sectionId as string, book)) return false;
+  if (!isEdits(value.edits, value.sectionId as string, book)) return false;
+  // P39: a won fight has no round left to play.
+  if (isRecord(value.fight) && value.fight.won === true && value.pending !== null) return false;
   // A settled test before a fight cannot also be held as a roll.
   if (isRecord(value.fight) && value.fight.test !== undefined && isRecord(value.pending) && value.pending.kind === "test") return false;
   if (value.pending === null) return true;
@@ -144,7 +147,9 @@ function isFight(value: unknown, sectionId: string, book: Book): boolean {
   const section = sectionMap(book).get(sectionId);
   const combat = section?.combat;
   if (!section || !combat) return false;
-  for (const key of Object.keys(value)) if (!["sectionId", "test", "roll", "ticked"].includes(key)) return false;
+  for (const key of Object.keys(value)) if (!["sectionId", "test", "roll", "ticked", "won"].includes(key)) return false;
+  // P39: only a fight with no single win destination stays here, marked won.
+  if (value.won !== undefined && (value.won !== true || combat.then !== undefined)) return false;
   const ticked = value.ticked;
   if (!Array.isArray(ticked) || new Set(ticked).size !== ticked.length) return false;
   if (!ticked.every((id) => typeof id === "string" && (combat.unless ?? []).some((box) => box.id === id))) return false;
@@ -154,6 +159,16 @@ function isFight(value: unknown, sectionId: string, book: Book): boolean {
   if (value.test === "skipped") return test.optional === true && value.roll === undefined;
   if (value.test !== "pass" && value.test !== "fail") return false;
   return isRoll(value.roll) && value.roll.id === test.id && value.roll.success === (value.test === "pass");
+}
+
+/** P39: hand changes on this Manual section. Older saves have none. */
+function isEdits(value: unknown, sectionId: string, book: Book): boolean {
+  if (value === null) return true;
+  if (!isRecord(value) || Object.keys(value).length !== 2 || value.sectionId !== sectionId) return false;
+  if (sectionMap(book).get(sectionId)?.manual !== true) return false;
+  const from = value.from;
+  if (!isRecord(from) || Object.keys(from).length !== 3) return false;
+  return ["talent", "vitality", "gold"].every((key) => typeof from[key] === "number" && Number.isSafeInteger(from[key]) && (from[key] as number) >= 0);
 }
 
 /** P37: a held enter jump is this section's own jump. */

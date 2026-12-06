@@ -25,6 +25,7 @@
     onOpenArt,
     notes = [],
     testOpen = true,
+    manual = false,
   }: {
     section: Section;
     ticks: { id: string; label: string; count: number }[];
@@ -39,6 +40,8 @@
     notes?: ReasonText[];
     /** P37: false while Continue is the only way on, so a test-only section offers no test. */
     testOpen?: boolean;
+    /** P39: a Manual section. The kicker reads "§210 · Manual section", the label muted plain text. */
+    manual?: boolean;
   } = $props();
 
   let iconOnly = $state(false);
@@ -56,7 +59,9 @@
 
 <article class="reader" data-testid="reader">
   <div class="kicker">
-    {#if section.title.trim()}
+    {#if manual}
+      <p class="secno" data-testid="section-kicker">§{section.id}<span class="tag" data-testid="manual-tag">{" · Manual section"}</span></p>
+    {:else if section.title.trim()}
       <p class="secno">Section {section.id}</p>
     {/if}
     <button

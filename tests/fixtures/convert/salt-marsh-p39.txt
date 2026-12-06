@@ -1,0 +1,60 @@
+The Salt Marsh Draft
+
+1.
+
+The salt-road runs along the dyke above the marsh. Paths drop away into the reeds on either side.
+
+To climb the old pump-tower, turn to 2.
+
+To take the fen path, turn to 3.
+
+To walk to the heron statue, turn to 4.
+
+To go down to the ferry steps, turn to 5.
+2.
+
+A pale bog spirit rises out of the pump-tower's flooded cellar and drifts towards you.
+
+Bog spirit Fight two rounds at -1.
+
+Its whispering gets louder as the fight drags on. Partway through, Test Occult to shut it out; a failure costs you one Talent on top of any harm the spirit does.
+
+If you win, turn to 6.3.
+
+A marsh cat drops from a willow and sets itself across the path.
+
+MARSH CAT
+Fight one round at -1.
+
+If you win, you can go on. Roll one die to see where the path leads.
+
+If you roll 1-3, turn to 6.
+
+If you roll 4-6, turn to 7.
+4.
+
+Glass eyes, green as pondweed, glint in the face of a stone heron. Someone has chiselled a small square into its plinth.
+
+If you hold the keyword Reed-mark and the box above is ticked as well, turn to 7.
+
+If you have the keyword Reed-mark, turn to 6.
+
+Otherwise the only way is back to the fen path (turn to 3).5.
+
+Grey water slaps at the ferry steps. Halfway down, the marsh wolf growls and drops its head, and you weigh a dash back up through the reeds. Test your Talent. If you succeed, the reeds swallow you and the wolf loses track of you. If you fail, its teeth catch your cloak before you are clear: Fight one round at -2.
+If you are still alive, turn to 6.
+6.
+
+The causeway is firm underfoot, and the beacon on the headland is close now.
+
+Turn to 8.7.
+
+The far door lets you out onto the dyke, a little behind the others.
+
+Turn to 8.
+8.
+
+You set the beacon alight. The whole marsh goes gold, and the ferry-folk raise their poles. The salt-road is open again. Your adventure ends here.
+9.
+
+Keywords and ticks. This spare page is for jotting down every keyword you earn and every square you mark. With thanks to the marsh-folk who read this draft.

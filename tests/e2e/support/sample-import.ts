@@ -44,3 +44,10 @@ export async function savedSlot(page: Page, slot: string): Promise<unknown> {
     slot,
   );
 }
+
+/** P39: an original draft with a Manual section, a die-table fight, an unnamed enemy, an ending and back matter. Not published book text. */
+export const saltMarshPdf = {
+  name: "salt-marsh-p39.pdf",
+  mimeType: "application/pdf",
+  buffer: readFileSync(new URL("../../fixtures/convert/salt-marsh-p39.pdf", import.meta.url)),
+};

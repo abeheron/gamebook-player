@@ -1164,6 +1164,11 @@ h2 {
   cursor: not-allowed;
 }
 
+/* P39: a muted choice does not answer the pointer: no hover or pressed tint. */
+.choice:not(.forced):is(:disabled, [aria-disabled="true"]):is(:hover, :active, :focus) {
+  background: var(--panel);
+}
+
 /* P32: a locked choice keeps its section number, muted. */
 .choice:disabled .to {
   color: var(--muted);
@@ -2648,4 +2653,285 @@ button.die {
   .test-panel.wide .test-tools {
     flex-direction: column;
   }
+}
+
+/* P39 Manual: the kicker label is muted plain text after the section number, never a tag or a button. */
+.secno .tag {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.manual-note {
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: 10px;
+  background: var(--panel);
+  padding: 12px 14px;
+  margin: 0 0 14px;
+  max-width: 64ch;
+}
+
+.manual-note h2 {
+  font: 700 16px var(--serif);
+  margin: 0 0 4px;
+}
+
+.manual-note p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.adjust {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  padding: 14px 16px;
+  margin: 0 0 14px;
+  max-width: 64ch;
+}
+
+.adjust h2 {
+  font: 700 16px var(--serif);
+  margin: 0 0 2px;
+}
+
+.adjust .sub {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 0 0 10px;
+}
+
+.adjust .step {
+  display: grid;
+  grid-template-columns: 96px auto 1fr;
+  gap: 10px;
+  align-items: center;
+  margin: 0 0 6px;
+}
+
+.adjust .nm {
+  font: 600 14px var(--sans);
+}
+
+.adjust .ctl {
+  display: inline-flex;
+  align-items: center;
+}
+
+.adjust .stepper {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  overflow: hidden;
+  background: var(--panel);
+}
+
+.adjust .stepper button {
+  width: 44px;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  font: 600 20px var(--sans);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.adjust .stepper button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.adjust .stepper output {
+  min-width: 56px;
+  text-align: center;
+  font: 600 18px var(--serif);
+  font-variant-numeric: tabular-nums;
+  border-left: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  line-height: 44px;
+}
+
+.adjust .why {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.3;
+}
+
+.adjust .changed {
+  font-size: 14px;
+  margin: 8px 0 0;
+}
+
+.adjust .changed strong {
+  font-weight: 700;
+}
+
+/* P39: the keyword a Manual option's line asks for, held (ok colour) or not (muted). */
+.choice .why.hint.held {
+  color: var(--ok);
+}
+
+.choice .why.hint strong {
+  font-weight: 700;
+}
+
+/* P39: a muted line under a list of choices, such as the die-table line. */
+.rule-note {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 8px 0 0;
+  max-width: 64ch;
+}
+
+/* P39: a won fight keeps its card as a record. */
+.badge.won {
+  color: var(--ok);
+  border-color: var(--ok);
+  background: var(--ok-bg);
+}
+
+.won-line {
+  font: 600 16px var(--serif);
+  color: var(--ok);
+  margin: 4px 0 8px;
+}
+
+/* P39 You won: the P33 card under the closing text, with a laurel in the accent colour. */
+.win-card {
+  margin: 18px auto 6px;
+  max-width: 26rem;
+  text-align: center;
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+}
+
+.win-card .laurel {
+  display: block;
+  width: 120px;
+  height: 120px;
+  margin: 0 auto 14px;
+  color: var(--accent);
+}
+
+.win-card h2 {
+  font: 600 36px/1.15 var(--serif);
+  margin: 0 0 10px;
+  color: var(--ink);
+}
+
+.win-card .happened {
+  font: 18px/1.45 var(--serif);
+  margin: 0 0 8px;
+  color: var(--ink);
+}
+
+.win-card .why-end {
+  font-size: 14px;
+  color: var(--muted);
+  margin: 0 0 20px;
+}
+
+.win-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.win-actions .btn {
+  min-height: 44px;
+  width: 100%;
+}
+
+@media (max-width: 430px) {
+  /* P39 phone: the kicker label wraps under the number before it ever reaches Bookmark. */
+  .kicker .secno {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .secno .tag {
+    letter-spacing: 0.06em;
+  }
+
+  /* The muted reason goes under its control; names sit in a fixed column. */
+  .adjust .step {
+    grid-template-columns: 72px auto 1fr;
+    gap: 6px 10px;
+  }
+
+  .adjust .step .why {
+    grid-column: 1 / -1;
+  }
+
+  .adjust .step .why:empty {
+    display: none;
+  }
+
+  .adjust .ctl {
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+
+  .win-card {
+    margin-left: 0;
+    margin-right: 0;
+  }
+}
+
+/* P39 import review: what each section will be. */
+.pill {
+  font: 700 11px var(--sans);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1.5px solid var(--muted);
+  color: var(--muted);
+  white-space: nowrap;
+  flex: none;
+}
+
+.pill.manual {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.pill.won {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+.endsel {
+  margin: 0 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 16px;
+}
+
+.endsel legend {
+  font: 700 16px var(--serif);
+  padding: 0 4px;
+}
+
+.endsel label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 15px;
+}
+
+.endsel input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+  margin: 0;
+}
+
+.endsel .note {
+  margin: 6px 0 0;
 }

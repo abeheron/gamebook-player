@@ -97,9 +97,42 @@ export function skippedLine(words: string): string {
   return `Skipped. ${capital(words)}.`;
 }
 
-/** "Win → §39. This fight has no losing section." Empty when the fight has a losing section. */
-export function noLosingNote(combat: { then: string; defeatSection?: string }): string {
-  return combat.defeatSection ? "" : `Win → §${combat.then}. This fight has no losing section.`;
+/**
+ * "Win → §39. This fight has no losing section." Empty when the fight has a losing section. P39: a win
+ * that opens the section's choices reads "Win → choose a way on. …".
+ */
+export function noLosingNote(combat: { then?: string; defeatSection?: string }): string {
+  if (combat.defeatSection) return "";
+  return combat.then === undefined
+    ? "Win → choose a way on. This fight has no losing section."
+    : `Win → §${combat.then}. This fight has no losing section.`;
+}
+
+/** P39: the line on a won fight's card, and the lead over its choices. */
+export const WON_LINE = "You won. The ways on are below.";
+export const WON_LEAD = "Once you have won, choose:";
+export const BEFORE_WIN_WHY = "Only after you win the fight.";
+export const FIGHT_OVER_CHOOSE = "Fight over → choose a way on";
+
+/**
+ * P39: the line under a fight's formula for one keyword bonus. When the bonus lowers the fight's
+ * penalty it reads "The penalty is −2 with the keyword **Salt-friend**, which you have." (or ". You do
+ * not have it."); otherwise it reads as on a test (P38).
+ */
+export function fightKeywordLine(
+  modifier: number,
+  amount: number,
+  label: string,
+  held: boolean,
+): { lead: string; name: string; tail: string } {
+  const lowered = modifier + amount;
+  if (modifier < 0 && lowered <= 0) {
+    const penalty = lowered === 0 ? "The penalty is 0" : `The penalty is −${Math.abs(lowered)}`;
+    return { lead: `${penalty} with the keyword `, name: label, tail: held ? ", which you have." : ". You do not have it." };
+  }
+  return held
+    ? { lead: `+${amount} for the keyword `, name: label, tail: ", which you have." }
+    : { lead: `A +${amount} bonus applies with the keyword `, name: label, tail: ". You do not have it." };
 }
 
 /** The standing test card before a fight: "6 + 6 = 12. Swimming +2. Fail." even on a double. */
@@ -111,8 +144,17 @@ function capital(words: string): string {
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 
+/** The note under a fight's formula: "1 round at this passage's penalty. …", "3 rounds at …". */
+export function roundsNote(rounds: number): string {
+  return `${roundCount(rounds)} at this passage's penalty. A miss is one Wound. Vitality at 0 ends the fight at the passage's defeat. Otherwise you win by finishing the rounds.`;
+}
+
+function roundCount(rounds: number): string {
+  return rounds === 1 ? "1 round" : `${rounds} rounds`;
+}
+
 function roundsText(rounds: number, modifier = 0): string {
-  const count = rounds === 1 ? "1 round" : `${rounds} rounds`;
+  const count = roundCount(rounds);
   if (modifier === 0) return count;
   return `${count} at ${modifier > 0 ? `+${modifier}` : `−${Math.abs(modifier)}`}`;
 }

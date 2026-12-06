@@ -1,0 +1,420 @@
+{
+  "id": "p39-marsh",
+  "title": "The Salt Marsh",
+  "author": "Gamebook Player sample",
+  "rights": "Original sample text written for this repository. It is not a published gamebook, and this repository has no chosen license for it.",
+  "system": "gnat-demo",
+  "start": "200",
+  "sections": [
+    {
+      "id": "200",
+      "title": "The salt-road",
+      "body": [
+        "The salt-road runs along the dyke above the marsh, with the reeve’s beacon dark on the headland at its end. Side paths drop away into the reeds: to the old pump-tower, the heron statue, the rope bridge, the fen path and the wardens’ gate. A reed-cutter mends her baskets by a hut, and an old dog-keeper sits by a fire."
+      ],
+      "choices": [
+        {
+          "id": "pump-tower",
+          "label": "Climb the old pump-tower",
+          "to": "210"
+        },
+        {
+          "id": "heron",
+          "label": "Walk to the heron statue",
+          "to": "220"
+        },
+        {
+          "id": "heron-marked",
+          "label": "Let the reed-cutter mark your hand, then walk to the heron statue",
+          "to": "220",
+          "effects": [
+            {
+              "op": "gainKeyword",
+              "id": "reed-mark",
+              "label": "Reed-mark"
+            }
+          ]
+        },
+        {
+          "id": "rope-bridge",
+          "label": "Cross the rope bridge",
+          "to": "230"
+        },
+        {
+          "id": "fen-path",
+          "label": "Take the path through the fen",
+          "to": "240"
+        },
+        {
+          "id": "wardens",
+          "label": "Go up to the wardens’ gate",
+          "to": "250"
+        },
+        {
+          "id": "wardens-dog",
+          "label": "Share the dog-keeper’s fire, then go up to the wardens’ gate with his dog",
+          "to": "250",
+          "effects": [
+            {
+              "op": "gainKeyword",
+              "id": "salt-friend",
+              "label": "Salt-friend"
+            }
+          ]
+        },
+        {
+          "id": "beacon",
+          "label": "Climb the headland to the beacon",
+          "to": "260"
+        }
+      ]
+    },
+    {
+      "id": "210",
+      "title": "The fallen stair",
+      "manual": true,
+      "body": [
+        "The stair up the old pump-tower has fallen in places. Whole flights have slid into the water, and what is left is slick with weed. To reach the lantern deck you will need to Test Climbing, or use a lift spell if you have one. A failed climb drops you back to the quay and costs you one Talent. You may try as often as you like."
+      ],
+      "choices": [
+        {
+          "id": "m1",
+          "label": "If you reach the lantern deck, turn to 211.",
+          "to": "211"
+        },
+        {
+          "id": "m2",
+          "label": "If not, you can go back to the quay (turn to 212)",
+          "to": "212"
+        },
+        {
+          "id": "m3",
+          "label": "or follow the side channel on foot (turn to 213).",
+          "to": "213"
+        }
+      ]
+    },
+    {
+      "id": "211",
+      "title": "",
+      "body": [
+        "From the lantern deck you can see the whole salt-road, and the beacon still dark at its end."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Return to the salt-road",
+          "to": "200"
+        }
+      ]
+    },
+    {
+      "id": "212",
+      "title": "",
+      "body": [
+        "The quay is empty but for a coil of wet rope and a gull that will not move."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Return to the salt-road",
+          "to": "200"
+        }
+      ]
+    },
+    {
+      "id": "213",
+      "title": "",
+      "body": [
+        "The side channel is knee-deep and cold, but it brings you out by the dyke."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Return to the salt-road",
+          "to": "200"
+        }
+      ]
+    },
+    {
+      "id": "220",
+      "title": "The watching heron",
+      "manual": true,
+      "body": [
+        "In the corner of the reeve’s old counting-room a stone heron, taller than you are, stares out of green glass eyes, and wherever you stand the stare finds you. A dull weight settles behind your brow. Shrug it off with a passed Occult test or a ward spell; failing both, count your Talent as one lower for as long as you stay in here."
+      ],
+      "choices": [
+        {
+          "id": "m1",
+          "label": "To study the heron up close, turn to 221.",
+          "to": "221"
+        },
+        {
+          "id": "m2",
+          "label": "If you have the keyword Reed-mark, turn to 222.",
+          "to": "222",
+          "asks": {
+            "keyword": "reed-mark",
+            "label": "Reed-mark"
+          }
+        },
+        {
+          "id": "m3",
+          "label": "To step back out through the doorway, turn to 223.",
+          "to": "223"
+        }
+      ]
+    },
+    {
+      "id": "221",
+      "title": "",
+      "body": [
+        "Close up, the glass eyes are only glass. Someone has scratched a tally of tides into the plinth."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Return to the salt-road",
+          "to": "200"
+        }
+      ]
+    },
+    {
+      "id": "222",
+      "title": "",
+      "body": [
+        "The heron’s eyes dim when they see the green stripe on your hand, and the stone beak points to a loose flag in the floor."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Return to the salt-road",
+          "to": "200"
+        }
+      ]
+    },
+    {
+      "id": "223",
+      "title": "",
+      "body": [
+        "Back in the open air, the weight behind your eyes eases with every step."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Return to the salt-road",
+          "to": "200"
+        }
+      ]
+    },
+    {
+      "id": "230",
+      "title": "The rotten bridge",
+      "manual": true,
+      "body": [
+        "Half the planks of the rope bridge have gone, and what is left creaks over a ditch of black water. Test Talent, and knock 1 off your Talent for every two heavy items in your pack (round down). A pass sees you over dry-shod. A fail drops you into the ditch: scrape your way out on the far side, lose 1 Vitality, and lose 1 more if your roll beat your Talent by 3 or more."
+      ],
+      "choices": [
+        {
+          "id": "m1",
+          "label": "Once you are up on the far bank, turn to 231.",
+          "to": "231"
+        },
+        {
+          "id": "m2",
+          "label": "To give up and take the ditch path instead, turn to 232.",
+          "to": "232"
+        }
+      ]
+    },
+    {
+      "id": "231",
+      "title": "",
+      "body": [
+        "On the far bank a heron lifts away from the reeds, and the path runs dry towards the dyke."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Return to the salt-road",
+          "to": "200"
+        }
+      ]
+    },
+    {
+      "id": "232",
+      "title": "",
+      "body": [
+        "The ditch path is longer, but the mud holds, and you come back up beside the salt-road."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Return to the salt-road",
+          "to": "200"
+        }
+      ]
+    },
+    {
+      "id": "240",
+      "title": "The fen cat",
+      "body": [
+        "A fen cat drops from the branch above the path, lean and scarred, and sets itself between you and the way on. You will have to fight it. Once it is dead, you can go on."
+      ],
+      "combat": {
+        "id": "fen-cat",
+        "label": "Fen cat",
+        "rounds": 1,
+        "dice": "2d6",
+        "stat": "talent",
+        "wound": {
+          "stat": "vitality",
+          "amount": 1,
+          "defeatAtOrBelow": 0
+        }
+      },
+      "choices": [
+        {
+          "id": "east",
+          "label": "To go on east along the causeway, turn to 241.",
+          "to": "241"
+        },
+        {
+          "id": "south",
+          "label": "To take the boardwalk south to the market, turn to 242.",
+          "to": "242"
+        },
+        {
+          "id": "west",
+          "label": "To climb the bank to the west, turn to 243.",
+          "to": "243"
+        }
+      ]
+    },
+    {
+      "id": "241",
+      "title": "",
+      "body": [
+        "The causeway is firm underfoot, and the reeds part on either side as you walk east."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Return to the salt-road",
+          "to": "200"
+        }
+      ]
+    },
+    {
+      "id": "242",
+      "title": "",
+      "body": [
+        "The market boardwalk creaks with carts. Somebody is selling eels, and somebody else is arguing about the price."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Return to the salt-road",
+          "to": "200"
+        }
+      ]
+    },
+    {
+      "id": "243",
+      "title": "",
+      "body": [
+        "From the top of the bank the fen lies flat and silver to the sea."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Return to the salt-road",
+          "to": "200"
+        }
+      ]
+    },
+    {
+      "id": "250",
+      "title": "The reed-wardens",
+      "body": [
+        "Two reed-wardens step out of the mist, ringing staves of split cane. You fight them at a −3 penalty. If you have the keyword Salt-friend, the old dog at your heel growls them back and the penalty is −2."
+      ],
+      "combat": {
+        "id": "reed-wardens",
+        "label": "Reed-wardens",
+        "rounds": 2,
+        "dice": "2d6",
+        "stat": "talent",
+        "modifier": -3,
+        "wound": {
+          "stat": "vitality",
+          "amount": 1,
+          "defeatAtOrBelow": 0
+        },
+        "keywordBonuses": [
+          {
+            "keyword": "salt-friend",
+            "label": "Salt-friend",
+            "amount": 1
+          }
+        ]
+      },
+      "choices": [
+        {
+          "id": "arch",
+          "label": "If you want to leave through the archway, turn to 251.",
+          "to": "251"
+        },
+        {
+          "id": "door",
+          "label": "or go in by the keeper’s door, turn to 252.",
+          "to": "252"
+        }
+      ]
+    },
+    {
+      "id": "251",
+      "title": "",
+      "body": [
+        "Beyond the archway the wardens’ garden is all salt-grass and gull feathers."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Return to the salt-road",
+          "to": "200"
+        }
+      ]
+    },
+    {
+      "id": "252",
+      "title": "",
+      "body": [
+        "The keeper’s room smells of tar and smoke. A map of the dykes is pinned above the hearth."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Return to the salt-road",
+          "to": "200"
+        }
+      ]
+    },
+    {
+      "id": "260",
+      "title": "The beacon",
+      "ending": "won",
+      "body": [
+        "The beacon on the headland takes the light, and the whole marsh goes gold. The ferry-folk raise their poles. The salt-road is open again, and the fishers who left will come home by the first tide. You have kept your word to the reeve."
+      ]
+    },
+    {
+      "id": "270",
+      "title": "Keywords and ticks",
+      "backMatter": true,
+      "body": [
+        "A blank leaf for your own notes: each keyword as it is earned, each square as it is marked. The marsh-folk who helped with this book are thanked on the last page of the tally-book."
+      ]
+    }
+  ]
+}

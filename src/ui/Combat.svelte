@@ -14,8 +14,8 @@
   import { advantageUsed, replacedFaces, type EdgeNow } from "../engine/fight-edge";
   import { roundMarks, roundName, roundSummary, type RoundMark } from "./combat-rounds";
   import Die from "./Die.svelte";
-  import { ADVANTAGE_USED_NOTE, EDGE_BADGE, EDGE_RULE, noLosingNote, rerollLine } from "./fight-wording";
-  import { sectionDestination, type ReasonText } from "./wording";
+  import { ADVANTAGE_USED_NOTE, EDGE_BADGE, EDGE_RULE, FIGHT_OVER_CHOOSE, noLosingNote, rerollLine, roundsNote, WON_LINE } from "./fight-wording";
+  import { sectionDestination, totalTerm, type ReasonText, type TextPart } from "./wording";
 
   let {
     combat,
@@ -44,6 +44,8 @@
     order = "",
     boxes = [],
     boxesOpen = false,
+    keywordLines = [],
+    won = false,
     onBox,
     onSelect,
     onReroll,
@@ -52,7 +54,8 @@
     onContinue,
   }: {
     combat: CombatDef;
-    formula: string;
+    /** The formula as terms (P39: keyword names are the bold parts, as on a test). */
+    formula: TextPart[][];
     round: number;
     rounds: number;
     rolls: RollRecord[];
@@ -84,6 +87,10 @@
     boxes?: { id: string; label: string; checked: boolean }[];
     /** Boxes can change only before round 1. */
     boxesOpen?: boolean;
+    /** P39: one line per keyword bonus under the formula, held (ok colour) or not (muted). */
+    keywordLines?: (ReasonText & { held: boolean })[];
+    /** P39: a fight with no single win destination was won and the win taken. The card stays as a record. */
+    won?: boolean;
     onBox?: (id: string, checked: boolean) => void;
     onSelect: (index: number) => void;
     onReroll: () => void;
@@ -92,16 +99,22 @@
     onContinue: () => void;
   } = $props();
 
-  const marks = $derived(roundMarks(rolls.map((entry) => entry.success), rounds, held));
-  const outcome = $derived(sectionDestination(defeated ? "Vitality is 0" : "Fight over", continueTo, continueTitle));
+  const marks = $derived(roundMarks(rolls.map((entry) => entry.success), rounds, held || won));
+  /** P39: a win with no single destination opens the section's choices. */
+  const chooseAfter = $derived(combat.then === undefined && !defeated);
+  const outcome = $derived(
+    chooseAfter
+      ? { prefix: FIGHT_OVER_CHOOSE, title: "", name: "Fight over, choose a way on" }
+      : sectionDestination(defeated ? "Vitality is 0" : "Fight over", continueTo, continueTitle),
+  );
   const wounds = $derived(rolls.filter((entry) => !entry.success).length);
-  const summary = $derived(roundSummary(rolls.length, rounds, wounds, held, vitality));
+  const summary = $derived(roundSummary(rolls.length, rounds, wounds, held || won, vitality));
   const last = $derived(rolls[rolls.length - 1]);
   const usedAdvantage = $derived(advantageUsed(last));
   const replaced = $derived(replacedFaces(last));
   const winNote = $derived(noLosingNote(combat));
   /** Fortune and Advantage appear only once the round is rolled and there are dice to re-roll. */
-  const showRerolls = $derived(!locked && rolls.length > 0);
+  const showRerolls = $derived(!locked && !won && rolls.length > 0);
   const canReroll = $derived(ready && !rolling && rolls.length > 0 && selected !== null && !usedAdvantage);
 
   function glyph(mark: RoundMark, roundNumber: number): string {
@@ -135,6 +148,9 @@
     <div class="rt-head">
       <div class="fight-name">
         <h2>{combat.label}</h2>
+        {#if won}
+          <span class="badge won" data-testid="combat-won">Won</span>
+        {/if}
         {#if !locked && edge !== "none"}
           <span class="badge {edge === "advantage" ? "adv" : edge === "disadvantage" ? "dis" : "cancel"}" data-testid="combat-edge">{EDGE_BADGE[edge]}</span>
         {/if}
@@ -149,6 +165,9 @@
         <span>{vitality}/{vitalityMax}</span>
       </div>
     </div>
+    {#if won}
+      <p class="won-line" data-testid="combat-won-line">{WON_LINE}</p>
+    {/if}
     {#if !locked && edge !== "none"}
       <p class="rule" data-testid="combat-rule">{EDGE_RULE[edge]}</p>
     {/if}
@@ -169,10 +188,17 @@
         <p class="note">Either box removes {combat.edge === "advantage" ? "Advantage" : "Disadvantage"} for this fight. Set them before round 1.</p>
       </div>
     {/if}
-    <p class="formula" data-testid="combat-formula">{formula}</p>
-    <p class="note">
-      {combat.rounds} rounds at this passage's penalty. A miss is one Wound. Vitality at 0 ends the fight at the passage's defeat. Otherwise you win by finishing the rounds.
-    </p>
+    <p class="formula" data-testid="combat-formula"
+      >{#each formula as term, index (index)}{#if index > 0}{totalTerm(term) ? "\u00a0" : " "}{/if}<span class="term"
+          >{#each term as part, at (at)}{#if part.strong}<strong>{part.text}</strong>{:else}{part.text}{/if}{/each}</span
+        >{/each}</p
+    >
+    {#each keywordLines as line, index (index)}
+      <p class="keyword-line" class:held={line.held} data-testid="combat-keyword-line" data-held={line.held ? "true" : "false"}
+        >{line.lead}<strong>{line.name}</strong>{line.tail}</p
+      >
+    {/each}
+    <p class="note" data-testid="combat-rounds-note">{roundsNote(combat.rounds)}</p>
     <ul class="rounds" data-testid="combat-round">
       {#each marks as mark, index (index)}
         <li
@@ -191,11 +217,13 @@
     </p>
     {#if held}
       <p class="outcome {defeated ? "lose" : "win"}" role="status" data-testid="combat-outcome">
-        {defeated ? `Defeat · turn to §${continueTo}` : `You win the fight · turn to §${continueTo}`}{continueTitle.trim() ? ` · ${continueTitle}` : ""}
+        {#if chooseAfter}You win the fight · choose a way on{:else}{defeated ? `Defeat · turn to §${continueTo}` : `You win the fight · turn to §${continueTo}`}{continueTitle.trim() ? ` · ${continueTitle}` : ""}{/if}
       </p>
     {/if}
   </div>
-  {#if rolling}
+  {#if won}
+    <!-- P39: the won fight stays as a record; its dice and buttons go. -->
+  {:else if rolling}
     <div class="dice" aria-hidden="true">
       {#each previewFaces as face, index (`roll-${index}`)}
         <Die {face} rolling={rollingIndexes.includes(index)} />
@@ -228,7 +256,7 @@
       <p class="note reroll-line" data-testid="reroll-line">{rerollLine(entry)}</p>
     {/each}
   {/if}
-  {#if !locked && order}
+  {#if !locked && !won && order}
     <p class="note" data-testid="reroll-order">{order}</p>
   {/if}
   {#if showRerolls}
@@ -257,10 +285,12 @@
     </div>
   {/if}
   {/if}
-  {#if winNote}
+  {#if winNote && !won}
     <p class="note" data-testid="combat-win-note">{winNote}</p>
   {/if}
-  {#if held}
+  {#if won}
+    <!-- P39: the choices under the card are open now. -->
+  {:else if held}
     <div class="dest">
       <button type="button" class="btn" data-testid="fight-continue" aria-label={outcome.name} disabled={!ready || rolling} onclick={onContinue}>
         <span class="dest-keep">{outcome.prefix}</span><span class="dest-title">{outcome.title}</span>

@@ -2,17 +2,24 @@
   import { untrack } from "svelte";
   import { sectionCount } from "../format/import-book";
   import {
-    flaggedNotice,
+    checkNotice,
+    isManual,
     listLabel,
+    manualNotice,
+    noWayOn,
     placeFlags,
+    sectionsToCheck,
     sourcePageHeading,
     type DraftBook,
     type DraftChoice,
+    type DraftEnding,
     type DraftSection,
   } from "../format/structure-book";
+  import type { SystemDef } from "../format/types";
 
   let {
     draft,
+    system,
     focus,
     busy,
     onChange,
@@ -20,6 +27,7 @@
     onAdd,
   }: {
     draft: DraftBook;
+    system: SystemDef;
     focus: number;
     busy: boolean;
     onChange: (next: DraftBook) => void;
@@ -44,11 +52,25 @@
   const section = $derived(draft.sections[focus] ?? draft.sections[0]);
   const page = $derived(draft.pages[pageIndex] ?? draft.pages[0]);
   const flags = $derived(section ? placeFlags(section) : undefined);
-  const stillFlagged = $derived(draft.sections.filter((entry) => entry.flags.length > 0 && !entry.checked).length);
-  const blocked = $derived(stillFlagged > 0);
-  const flagged = $derived(
-    draft.sections.flatMap((entry, index) => (entry.flags.length > 0 && !entry.checked ? [index] : [])),
+  /** P39: what each section will be: CHECK (blocks the import), Manual, an ending, back matter, or wired. */
+  type Pill = "check" | "manual" | "won" | "back" | "";
+  const toCheck = $derived(new Set(sectionsToCheck(draft, system)));
+  const pills = $derived(
+    draft.sections.map((entry): Pill => {
+      if (toCheck.has(entry.number)) return "check";
+      if (entry.ending === "won" && noWayOn(entry)) return "won";
+      if (entry.ending === "back" && noWayOn(entry)) return "back";
+      return isManual(entry) ? "manual" : "";
+    }),
   );
+  const manualCount = $derived(pills.filter((pill) => pill === "manual").length);
+  const checkCount = $derived(pills.filter((pill) => pill === "check").length);
+  const blocked = $derived(checkCount > 0);
+  /** Every section that needs a decision: to check, Manual, an ending, back matter. */
+  const flagged = $derived(pills.flatMap((pill, index) => (pill ? [index] : [])));
+  /** P39: the last section that is not back matter. A no-way-on section there is pre-set as You won. */
+  const lastPlayable = $derived(draft.sections.findLastIndex((entry) => !(entry.ending === "back" && noWayOn(entry))));
+  const PILL_TEXT: Record<Exclude<Pill, "">, string> = { check: "CHECK", manual: "Manual", won: "Ending: You won", back: "Back matter" };
   const showTest = $derived(
     Boolean(
       section &&
@@ -79,12 +101,24 @@
     });
   }
 
+  function setEnding(ending: DraftEnding): void {
+    patch({ ending });
+  }
+
   function moveFlagged(direction: -1 | 1): void {
     const earlier = flagged.filter((index) => (direction < 0 ? index < focus : index > focus));
     const next = direction < 0 ? earlier[earlier.length - 1] : earlier[0];
     if (next !== undefined) choose(next);
   }
 </script>
+
+{#snippet pill(kind: Pill, testid: string)}
+  {#if kind === "check"}
+    <span class="check-mark" data-testid={testid}>CHECK</span>
+  {:else if kind}
+    <span class="pill {kind}" data-testid={testid}>{PILL_TEXT[kind]}</span>
+  {/if}
+{/snippet}
 
 {#snippet fieldFlags(messages: string[])}
   {#each messages as flag (flag)}
@@ -98,16 +132,17 @@
   <div class="card checklist" data-testid="review-checklist">
     <div class="review-tally" data-testid="review-tally">
       <span>{sectionCount(draft.sections.length)}</span>
-      <span data-testid="review-still">{stillFlagged} still flagged</span>
+      <span data-testid="review-manual">{manualCount} play manually</span>
+      <span data-testid="review-still">{checkCount} to check</span>
     </div>
     {#if flagged.length > 0}
-      <div class="flag-list" role="group" aria-label="Flagged sections" data-testid="review-flagged">
+      <div class="flag-list" role="group" aria-label="Sections that need a decision" data-testid="review-flagged">
         {#each flagged as index (index)}
           {@const entry = draft.sections[index]}
           {#if entry}
             <button type="button" class="section-row" data-testid="review-flagged-{index}" onclick={() => choose(index)}>
               <span class="section-lead">{listLabel(entry.number, entry.passage)}</span>
-              <span class="check-mark">CHECK</span>
+              {@render pill(pills[index] ?? "", `review-flagged-pill-${index}`)}
             </button>
           {/if}
         {/each}
@@ -124,7 +159,10 @@
       <button type="button" class="btn add-lib" data-testid="review-add" disabled={blocked || busy} onclick={onAdd}>Add to library</button>
     </div>
     {#if blocked}
-      <p class="note" data-testid="review-unavailable">{flaggedNotice(stillFlagged)}</p>
+      <p class="note" data-testid="review-unavailable">{checkNotice(checkCount)}</p>
+    {/if}
+    {#if manualCount > 0}
+      <p class="note" data-testid="review-manual-note">{manualNotice(manualCount)}</p>
     {/if}
   </div>
   <div class="review" data-testid="review-columns">
@@ -140,9 +178,7 @@
             onclick={() => choose(index)}
           >
             <span class="section-lead">{listLabel(entry.number, entry.passage)}</span>
-            {#if entry.flags.length > 0 && !entry.checked}
-              <span class="check-mark" data-testid="review-flag-{index}">CHECK</span>
-            {/if}
+            {@render pill(pills[index] ?? "", `review-flag-${index}`)}
           </button>
         {/each}
       </div>
@@ -172,6 +208,25 @@
         <label>Title <input data-testid="review-title" value={section.title} oninput={(event) => patch({ title: event.currentTarget.value })} /></label>
         <label>Passage <textarea data-testid="review-passage" rows="5" value={section.passage} oninput={(event) => patch({ passage: event.currentTarget.value })}></textarea></label>
         {@render fieldFlags(flags.passage)}
+        {#if noWayOn(section) && section.ending !== "back"}
+          <!-- P39: a section with no way on is an ending, or plays manually. -->
+          <fieldset class="endsel" data-testid="review-ending">
+            <legend>§{section.number} · How this section ends</legend>
+            <label>
+              <input type="radio" name="ending-{focus}" data-testid="review-ending-won" checked={section.ending === "won"} onchange={() => setEnding("won")} />
+              You won (no way on; the adventure ends here)
+            </label>
+            <label>
+              <input type="radio" name="ending-{focus}" data-testid="review-ending-none" checked={section.ending !== "won"} onchange={() => setEnding("")} />
+              Not an ending (play it manually)
+            </label>
+            {#if focus === lastPlayable && section.ending === "won"}
+              <p class="note" data-testid="review-ending-note">Pre-set because §{section.number} is the last playable section and has no way on. Back matter is never played.</p>
+            {/if}
+          </fieldset>
+        {:else if section.ending === "back" && noWayOn(section)}
+          <p class="note" data-testid="review-back-matter">Back matter: kept, never offered as a choice and never played.</p>
+        {/if}
         <p class="field-label">Choices</p>
         {@render fieldFlags(flags.other)}
         {#each section.choices as choice, index (index)}

@@ -138,6 +138,7 @@ export function validateBook(input: unknown, system: SystemDef): Book {
   }
   const start = sectionId(root.start, "book.start");
   if (!ids.has(start)) fail("book.start", "unknown section");
+  if (sections.some((section) => section.id === start && section.backMatter)) fail("book.start", "the start cannot be back matter");
   for (const section of sections) {
     for (const choice of section.choices ?? []) {
       if (choice.to !== undefined && !ids.has(choice.to)) fail(`book.sections.${section.id}`, `choice ${choice.id} leaves the book`);
@@ -152,12 +153,22 @@ export function validateBook(input: unknown, system: SystemDef): Book {
     }
     if (section.combat) {
       const defeat = section.combat.defeatSection;
-      if ((defeat !== undefined && !ids.has(defeat)) || !ids.has(section.combat.then)) {
+      const then = section.combat.then;
+      if ((defeat !== undefined && !ids.has(defeat)) || (then !== undefined && !ids.has(then))) {
         fail(`book.sections.${section.id}.combat`, "unknown destination");
       }
     }
     const jump = section.enter?.jump;
     if (jump && (!ids.has(jump.to) || jump.to === section.id)) fail(`book.sections.${section.id}.enter.jump`, "unknown destination");
+  }
+  // P39: back matter is never offered as a choice and never played.
+  const back = new Set(sections.filter((section) => section.backMatter).map((section) => section.id));
+  if (back.size > 0) {
+    for (const section of sections) {
+      for (const to of sectionDestinations(section)) {
+        if (back.has(to)) fail(`book.sections.${section.id}`, `§${to} is back matter and cannot be a destination`);
+      }
+    }
   }
   return {
     id: identifier(root.id, "book.id"),
@@ -168,6 +179,14 @@ export function validateBook(input: unknown, system: SystemDef): Book {
     start,
     sections,
   };
+}
+
+/** Every section a section can send the player to: choices, test results, fight results and its enter jump. */
+export function sectionDestinations(section: Section): string[] {
+  const list: (string | undefined)[] = [];
+  for (const choice of section.choices ?? []) list.push(choice.to, choice.test?.success?.to, choice.test?.failure?.to);
+  list.push(section.test?.success?.to, section.test?.failure?.to, section.combat?.then, section.combat?.defeatSection, section.enter?.jump?.to);
+  return list.filter((to): to is string => to !== undefined);
 }
 
 export function sectionMap(book: Book): Map<string, Section> {
@@ -192,12 +211,16 @@ function validateStat(input: unknown, path: string): StatDef {
 
 function validateSection(input: unknown, path: string, system: SystemDef): Section {
   const root = record(input, path);
-  requireKeys(root, ["id", "title", "body", "enter", "choices", "test", "combat", "illustration"], path, [
+  requireKeys(root, ["id", "title", "body", "enter", "choices", "test", "combat", "illustration", "manual", "dieTable", "ending", "backMatter"], path, [
     "enter",
     "choices",
     "test",
     "combat",
     "illustration",
+    "manual",
+    "dieTable",
+    "ending",
+    "backMatter",
   ]);
   const section: Section = {
     id: sectionId(root.id, `${path}.id`),
@@ -206,6 +229,22 @@ function validateSection(input: unknown, path: string, system: SystemDef): Secti
       text(paragraph, `${path}.body[${index}]`, 1, 2000),
     ),
   };
+  if ("manual" in root) {
+    if (root.manual !== true) fail(`${path}.manual`, "expected true");
+    section.manual = true;
+  }
+  if ("dieTable" in root) {
+    if (root.dieTable !== true) fail(`${path}.dieTable`, "expected true");
+    section.dieTable = true;
+  }
+  if ("ending" in root) {
+    if (root.ending !== "won") fail(`${path}.ending`, "expected won");
+    section.ending = "won";
+  }
+  if ("backMatter" in root) {
+    if (root.backMatter !== true) fail(`${path}.backMatter`, "expected true");
+    section.backMatter = true;
+  }
   if ("enter" in root) section.enter = validateEnter(root.enter, `${path}.enter`, system);
   // P35: a test beside a combat comes before the fight, and may change it or skip it.
   if ("test" in root) section.test = validateTest(root.test, `${path}.test`, system, "combat" in root);
@@ -215,7 +254,7 @@ function validateSection(input: unknown, path: string, system: SystemDef): Secti
     // P38: `allTestsFailed` needs choice tests beside it on the same section.
     const besideChoiceTests = entries.some((entry) => entry !== null && typeof entry === "object" && "test" in entry);
     section.choices = entries.map((entry, index) =>
-      validateChoice(entry, `${path}.choices[${index}]`, system, besideTest, besideChoiceTests),
+      validateChoice(entry, `${path}.choices[${index}]`, system, besideTest, besideChoiceTests, section.manual === true),
     );
   }
   if ("combat" in root) section.combat = validateCombat(root.combat, `${path}.combat`, system);
@@ -233,10 +272,33 @@ function validateSection(input: unknown, path: string, system: SystemDef): Secti
  */
 function validateExits(section: Section, path: string): void {
   const { choices, test, combat } = section;
+  if (section.ending || section.backMatter) {
+    // P39: an ending and back matter have no way on, and are not played by hand.
+    if (section.ending && section.backMatter) fail(path, "a section is an ending or back matter, not both");
+    if (choices || test || combat || section.enter) fail(path, "an ending or back matter has no exit");
+    if (section.manual || section.dieTable) fail(path, "an ending or back matter is not played by hand");
+    return;
+  }
+  if (section.dieTable && !choices) fail(`${path}.dieTable`, "a die table needs choices");
+  if (section.manual) {
+    // P39: the whole section is played by hand. Every option is an open turn; it may have none.
+    if (test || combat || section.enter) fail(path, "a Manual section has no test, fight or enter hook");
+    (choices ?? []).forEach((choice, index) => {
+      if (choice.to === undefined || choice.when || choice.effects) fail(`${path}.choices[${index}]`, "a Manual option is a plain turn, always open");
+    });
+    return;
+  }
   if (combat) {
-    if (choices) fail(path, "a combat cannot share its section with choices");
+    if (combat.then !== undefined && choices) fail(path, "a combat cannot share its section with choices");
     if (test && !combat.afterTest) fail(`${path}.combat`, "a combat beside a test must wait for it (afterTest)");
     if (!test && combat.afterTest) fail(`${path}.combat.afterTest`, "there is no test to wait for");
+    if (combat.then !== undefined) return;
+    // P39: a win stays here and opens the choices, as a test result that stays here does (P32).
+    if (test) fail(`${path}.combat.then`, "a fight after a test needs a section to turn to if you win");
+    if (!choices) fail(`${path}.combat.then`, "a win that stays here needs choices");
+    (choices ?? []).forEach((choice, index) => {
+      if (choice.test) fail(`${path}.choices[${index}].test`, "a fight's ways on cannot start tests");
+    });
     return;
   }
   if (!choices && !test) fail(path, "a section needs choices, a test, or a combat");
@@ -304,13 +366,28 @@ function validateIllustration(input: unknown, path: string): Illustration {
   };
 }
 
-function validateChoice(input: unknown, path: string, system: SystemDef, besideTest: boolean, besideChoiceTests = false): Choice {
+function validateChoice(
+  input: unknown,
+  path: string,
+  system: SystemDef,
+  besideTest: boolean,
+  besideChoiceTests = false,
+  manual = false,
+): Choice {
   const root = record(input, path);
-  requireKeys(root, ["id", "label", "to", "test", "when", "effects"], path, ["to", "test", "when", "effects"]);
+  requireKeys(root, ["id", "label", "to", "test", "when", "effects", "asks", "source"], path, ["to", "test", "when", "effects", "asks", "source"]);
   const choice: Choice = {
     id: identifier(root.id, `${path}.id`),
     label: text(root.label, `${path}.label`, 1, 160),
   };
+  if (("asks" in root || "source" in root) && !manual) fail(path, "asks and source are only on a Manual section");
+  if ("asks" in root) {
+    // P39: the keyword the option's line asks for. The option stays open either way.
+    const asks = record(root.asks, `${path}.asks`);
+    requireKeys(asks, ["keyword", "label"], `${path}.asks`);
+    choice.asks = { keyword: identifier(asks.keyword, `${path}.asks.keyword`), label: text(asks.label, `${path}.asks.label`, 1, 80) };
+  }
+  if ("source" in root) choice.source = text(root.source, `${path}.source`, 1, 80);
   // P38: a choice turns to a section or starts its own test, never both.
   if (("to" in root) === ("test" in root)) fail(path, "a choice needs a destination or a test, not both");
   if ("to" in root) choice.to = sectionId(root.to, `${path}.to`);
@@ -368,14 +445,15 @@ function validateTest(input: unknown, path: string, system: SystemDef, beforeFig
     if (first === undefined || second === undefined || first === second) fail(`${path}.skills`, "expected two different skills");
     test.skills = [first, second];
   }
-  if ("keywordBonuses" in root) {
-    const bonuses = arrayOf(root.keywordBonuses, `${path}.keywordBonuses`, 1, 6).map((entry, index) =>
-      validateKeywordBonus(entry, `${path}.keywordBonuses[${index}]`),
-    );
-    if (new Set(bonuses.map((bonus) => bonus.keyword)).size !== bonuses.length) fail(`${path}.keywordBonuses`, "duplicate keyword");
-    test.keywordBonuses = bonuses;
-  }
+  if ("keywordBonuses" in root) test.keywordBonuses = keywordBonuses(root.keywordBonuses, `${path}.keywordBonuses`);
   return test;
+}
+
+/** P38 on a test, P39 on a fight: one to six bonuses, each keyword once. */
+function keywordBonuses(input: unknown, path: string): KeywordBonus[] {
+  const bonuses = arrayOf(input, path, 1, 6).map((entry, index) => validateKeywordBonus(entry, `${path}[${index}]`));
+  if (new Set(bonuses.map((bonus) => bonus.keyword)).size !== bonuses.length) fail(path, "duplicate keyword");
+  return bonuses;
 }
 
 /** P38: "+1 if you have the keyword Reed-mark". A keyword that makes a test harder is not supported. */
@@ -420,9 +498,9 @@ function validateCombat(input: unknown, path: string, system: SystemDef): Combat
   const root = record(input, path);
   requireKeys(
     root,
-    ["id", "label", "rounds", "dice", "stat", "modifier", "wound", "defeatSection", "then", "afterTest", "edge", "unless", "win"],
+    ["id", "label", "rounds", "dice", "stat", "modifier", "wound", "defeatSection", "then", "afterTest", "edge", "unless", "win", "keywordBonuses"],
     path,
-    ["modifier", "defeatSection", "afterTest", "edge", "unless", "win"],
+    ["modifier", "defeatSection", "then", "afterTest", "edge", "unless", "win", "keywordBonuses"],
   );
   const wound = record(root.wound, `${path}.wound`);
   requireKeys(wound, ["stat", "amount", "defeatAtOrBelow"], `${path}.wound`);
@@ -437,8 +515,9 @@ function validateCombat(input: unknown, path: string, system: SystemDef): Combat
       amount: integer(wound.amount, `${path}.wound.amount`, 1, 20),
       defeatAtOrBelow: integer(wound.defeatAtOrBelow, `${path}.wound.defeatAtOrBelow`, -100, 100),
     },
-    then: sectionId(root.then, `${path}.then`),
   };
+  if ("then" in root) combat.then = sectionId(root.then, `${path}.then`);
+  if ("keywordBonuses" in root) combat.keywordBonuses = keywordBonuses(root.keywordBonuses, `${path}.keywordBonuses`);
   if ("defeatSection" in root) combat.defeatSection = sectionId(root.defeatSection, `${path}.defeatSection`);
   if ("modifier" in root) combat.modifier = integer(root.modifier, `${path}.modifier`, -20, 20);
   if ("afterTest" in root) {

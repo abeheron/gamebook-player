@@ -276,3 +276,37 @@ export function woundHeldHint(canReroll: boolean): string {
     ? "The Wound takes your Vitality to 0. Spend Fortune to re-roll, or take the result."
     : "The Wound takes your Vitality to 0. Take the result.";
 }
+
+/** P39: the muted line under a Manual section's Game over card, after Vitality went to 0 by hand. */
+export const MANUAL_OVER_WHY = "Your Vitality is 0, so the adventure ends.";
+
+/** P39: the line under a die table's choices. */
+export const DIE_TABLE_LINE = "Roll one die yourself and take the matching way on.";
+
+/** P39: the happened line on the You won card. */
+export function wonLine(sectionId: string): string {
+  return `You completed the adventure at §${sectionId}.`;
+}
+
+/** P39, Manual: "The text asks for the keyword **Reed-mark**. You have it." */
+export function askLine(label: string, held: boolean): ReasonText {
+  return { lead: "The text asks for the keyword ", name: label, tail: held ? ". You have it." : ". You do not have it." };
+}
+
+/** P39, Adjust your sheet: "Talent −1, Vitality −2" from the values before the first change on this visit. */
+export function changedTerms(changes: readonly { label: string; by: number }[]): string {
+  return changes
+    .filter((change) => change.by !== 0)
+    .map((change) => `${change.label} ${change.by > 0 ? `+${change.by}` : `−${Math.abs(change.by)}`}`)
+    .join(", ");
+}
+
+/** P39, Adjust your sheet: why − is muted. */
+export function lowerWhy(id: "talent" | "vitality" | "gold", label: string): string {
+  return id === "gold" ? "You have no gold." : `${label} cannot go lower.`;
+}
+
+/** P39, Adjust your sheet: why + is muted. */
+export function raiseWhy(label: string, max: number): string {
+  return `${label} is at its maximum, ${max}.`;
+}
