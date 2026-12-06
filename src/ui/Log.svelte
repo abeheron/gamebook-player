@@ -1,8 +1,10 @@
 <script lang="ts">
   import type { GameState } from "../format/types";
   import TickBox from "./TickBox.svelte";
+  import { tickDetail } from "./wording";
 
-  let { game }: { game: GameState } = $props();
+  /** P40: `multi` holds the boxes that can be ticked more than once; only these show a count. */
+  let { game, multi = new Set<string>() }: { game: GameState; multi?: ReadonlySet<string> } = $props();
 
   let query = $state("");
   let kind = $state<"all" | "keyword" | "tick">("all");
@@ -18,7 +20,7 @@
       kind: "tick" as const,
       id,
       label: tick.label,
-      detail: `Tick count ${tick.count}`,
+      detail: tickDetail(tick.count, multi.has(id)),
     }));
     const needle = query.trim().toLowerCase();
     return [...keywords, ...ticks].filter((row) => {
@@ -55,7 +57,7 @@
       {#each rows as row (row.kind + row.id)}
         <li data-testid="log-row-{row.id}">
           {#if row.kind === "tick"}
-            <TickBox small ticked={true} label={row.label} />
+            <TickBox small ticked={row.detail !== "not ticked"} label={row.label} />
           {/if}
           <span>{row.label}</span>
           <span class="note">{row.detail}</span>

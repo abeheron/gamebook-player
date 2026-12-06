@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Reason from "./Reason.svelte";
   import type { FightTestResult, RollRecord } from "../format/types";
   import Die from "./Die.svelte";
   import { fightTestResultLine } from "./fight-wording";
@@ -149,7 +150,7 @@
 >
   {#if heldBecause}
     <p class="held-why" data-testid="test-held-why"
-      >{heldBecause.lead}{#if heldBecause.name}<strong>{heldBecause.name}</strong>{/if}{heldBecause.tail}</p
+      ><Reason reason={heldBecause} /></p
     >
   {/if}
   <h2>{label}</h2>

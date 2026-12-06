@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
-  import { demoBook, demoSystem, gladeBook, marshBook, p37Book, p38Book, p39Book, ravineBook } from "../format/demo";
+  import { demoBook, demoSystem, gladeBook, marshBook, p37Book, p38Book, p39Book, p40Book, ravineBook } from "../format/demo";
   import { exploredSections } from "../format/import-book";
   import type { Book, Character, Condition, GameState, Illustration, RollRecord, Session, TestDef } from "../format/types";
   import { fixtureCharacter, gladeCharacter, marshCharacter, p38Character } from "../engine/creation";
@@ -9,7 +9,7 @@
   import { autoRerolledDie, edgeNow, fightFor, fightLocked, fightTestResult } from "../engine/fight-edge";
   import { canRestore } from "../engine/restore";
   import { applyEffects, conditionHolds, initialSession } from "../engine/state";
-  import { acceptTest, adjustSheet, adventureOver, adventureWon, choicesOpen, fightWon, sheetBounds, sheetValue, type SheetValue, choose, combatRoundStart, currentSection, endedBy, holdTestRoll, keywordLabel, rerollCombatDie, rerollFinalRound, rerollTestDie, rollChoiceTest, rollCombatRound, selectTestDie, skipTest, startChoiceTest, startSession, takeJump, tickFightBox, undo, withSkips, woundHeld, type SkipMode } from "../engine/rules";
+  import { acceptTest, adjustSheet, adventureOver, adventureWon, choicesOpen, fightWon, sheetBounds, sheetValue, type SheetValue, choose, combatRoundStart, currentSection, endedBy, holdTestRoll, keywordLabel, multiTicks, rerollCombatDie, rerollFinalRound, rerollTestDie, rollChoiceTest, rollCombatRound, selectTestDie, skipTest, startChoiceTest, startSession, takeJump, tickFightBox, undo, withSkips, woundHeld, type SkipMode } from "../engine/rules";
   import { BEFORE_WIN_WHY, fightKeywordLine, outcomeLabel, rerollOrder, skippedLine, stake, waitingLine, WON_LEAD } from "./fight-wording";
   import { skillAdjustment } from "../engine/skills";
   import { playDiceSound, stopDiceSound } from "./dice-audio";
@@ -125,11 +125,12 @@
    * after every test fails, a test with two skills to pick from, keyword bonuses, and a choice test whose
    * Wound ends the adventure (§160). ?fixture=p39 opens The Salt Marsh (P39 edition) on its landing (§200):
    * Manual sections, fights whose win opens the choices, a keyword bonus on a fight, and a You won ending.
+   * ?fixture=p40 opens The Salt Marsh (P40 edition) on its landing (§300): ordered enter checks (§280, §320, §340).
    * Players never see these books: they are not Library cards, and a plain first launch has no book in play.
    */
   const fixtureName = typeof location !== "undefined" ? new URLSearchParams(location.search).get("fixture") : null;
   const testFixture =
-    fixtureName === "demo" || fixtureName === "p32" || fixtureName === "p33" || fixtureName === "p35" || fixtureName === "p37" || fixtureName === "p38" || fixtureName === "p39";
+    fixtureName === "demo" || fixtureName === "p32" || fixtureName === "p33" || fixtureName === "p35" || fixtureName === "p37" || fixtureName === "p38" || fixtureName === "p39" || fixtureName === "p40";
   const fixtureBook =
     fixtureName === "p32"
       ? gladeBook
@@ -143,7 +144,9 @@
               ? p38Book
               : fixtureName === "p39"
                 ? p39Book
-                : demoBook;
+                : fixtureName === "p40"
+                  ? p40Book
+                  : demoBook;
   const fixtureHero =
     fixtureName === "p32"
       ? gladeCharacter
@@ -153,7 +156,7 @@
           ? gladeCharacter
           : fixtureName === "p38"
             ? p38Character
-            : fixtureName === "p39"
+            : fixtureName === "p39" || fixtureName === "p40"
               ? marshCharacter
               : fixtureCharacter;
 
@@ -291,6 +294,8 @@
     if (!winning) return session.state;
     return applyEffects($state.snapshot(session.state) as GameState, demoSystem, effects);
   });
+  /** P40: boxes this book lets you tick more than once. Only these show a count. */
+  const tickMulti = $derived(multiTicks(book));
   const mentionedTicks = $derived(
     ticksOnSection(section).map((tick) => ({
       ...tick,
@@ -408,8 +413,7 @@
     const because = forcedBecause;
     const extra: typeof choiceRows = [];
     if (section.test) extra.push({ id: "held-test", label: section.test.label, to: "", available: false, because });
-    // P38: an option's test is listed like any option, with the same reason.
-    if (section.combat) extra.push({ id: "held-fight", label: section.combat.label, to: "", available: false, because });
+    // P40: the fight is not a row; its card is shown under the choices, muted, with the same reason.
     return [...extra, ...choiceRows];
   });
   function skillLabel(id: string): string {
@@ -1191,6 +1195,10 @@
             {#if forced}
               <!-- P37, Never skip: Continue is the only way on; the test, fight and choices are listed, disabled. -->
               <Choices rows={forcedRows} {ready} {onChoose} forcedTo={forced.to} onContinue={onTakeJump} />
+              {#if section.combat}
+                <!-- P40: the fight stays visible, muted, with the reason and no Roll control. -->
+                <div class="held-fight" data-testid="held-fight">{@render fightCard()}</div>
+              {/if}
             {:else if manual}
               <!-- P39: played by hand: a note, Adjust your sheet, and every section the text mentions, open. -->
               <Manual rows={adjustRows} changed={changedHere} {ready} {onAdjust} />
@@ -1218,7 +1226,7 @@
           </div>
         {/if}
         <aside aria-label="Quick adventure sheet">
-          <Sheet system={demoSystem} state={shownState} brief />
+          <Sheet system={demoSystem} state={shownState} brief multi={tickMulti} />
           <button type="button" class="btn ghost" data-testid="open-sheet" onclick={() => show("sheet")}>Full sheet</button>
           {#if saveKind === "saving"}
             <p class="save busy" role="status" aria-live="polite" data-testid="autosave" data-phase="writing" data-saved-count={saveCount}>
@@ -1241,7 +1249,7 @@
         </aside>
       </div>
     {:else if view === "log"}
-      <Log game={shownState} />
+      <Log game={shownState} multi={tickMulti} />
     {:else if view === "rules"}
       <Rules />
     {:else if view === "test"}
@@ -1313,7 +1321,7 @@
     {:else}
       <h1>Character</h1>
       <div data-testid="sheet-view">
-        <Sheet system={demoSystem} state={session.state} />
+        <Sheet system={demoSystem} state={session.state} multi={tickMulti} />
       </div>
     {/if}
     {#if phase === "play"}

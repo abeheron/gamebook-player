@@ -3,6 +3,9 @@
   import { sectionCount } from "../format/import-book";
   import {
     checkNotice,
+    enterDoubtCount,
+    enterDoubtNotice,
+    enterDoubts,
     isManual,
     listLabel,
     manualNotice,
@@ -13,6 +16,7 @@
     type DraftBook,
     type DraftChoice,
     type DraftEnding,
+    type DraftEnterCheck,
     type DraftSection,
   } from "../format/structure-book";
   import type { SystemDef } from "../format/types";
@@ -101,6 +105,36 @@
     });
   }
 
+  /** P40: why the app is not sure of each enter check on this section, read from the fields as they stand. */
+  const doubts = $derived(section ? enterDoubts(section, draft) : { checks: [], order: [] });
+  /** P40: the sections to check that wait only because the app is not sure how they start. */
+  const doubted = $derived(
+    draft.sections.filter((entry) => toCheck.has(entry.number) && !isManual(entry) && enterDoubtCount(entry, draft) > 0),
+  );
+  const doubtNote = $derived(
+    doubted.length > 0 && doubted.length === checkCount
+      ? enterDoubtNotice(
+          doubted.length,
+          doubted.every((entry) => {
+            const found = enterDoubts(entry, draft);
+            return found.order.length === 0 && found.checks.flat().every((reason) => reason.startsWith("Keyword "));
+          }),
+        )
+      : "",
+  );
+  /** P40: the words before each check's fields, as the book prints the check. */
+  function checkLead(check: DraftEnterCheck, index: number): string {
+    if (check.when === "keyword") return index === 0 ? "If you have the keyword" : "If not, and you have the keyword";
+    if (check.when === "box") return index === 0 ? "If the box is ticked" : "If not, and the box is ticked";
+    if (check.when === "boxKeyword") return "If the box is ticked and you have the keyword";
+    return "If the box is ticked and you don't have the keyword";
+  }
+
+  function patchCheck(index: number, partial: Partial<DraftEnterCheck>): void {
+    if (!section) return;
+    patch({ enterChecks: section.enterChecks.map((check, checkIndex) => (checkIndex === index ? { ...check, ...partial } : check)) });
+  }
+
   function setEnding(ending: DraftEnding): void {
     patch({ ending });
   }
@@ -159,7 +193,7 @@
       <button type="button" class="btn add-lib" data-testid="review-add" disabled={blocked || busy} onclick={onAdd}>Add to library</button>
     </div>
     {#if blocked}
-      <p class="note" data-testid="review-unavailable">{checkNotice(checkCount)}</p>
+      <p class="note" data-testid="review-unavailable">{doubtNote || checkNotice(checkCount)}</p>
     {/if}
     {#if manualCount > 0}
       <p class="note" data-testid="review-manual-note">{manualNotice(manualCount)}</p>
@@ -226,6 +260,71 @@
           </fieldset>
         {:else if section.ending === "back" && noWayOn(section)}
           <p class="note" data-testid="review-back-matter">Back matter: kept, never offered as a choice and never played.</p>
+        {/if}
+        {#if section.enterChecks.length > 0}
+          <!-- P40: the checks made on arrival, in the order the book prints them. The order is fixed. -->
+          <fieldset class="endsel starts" data-testid="review-starts">
+            <legend>§{section.number} · How this section starts</legend>
+            <ol class="start-checks">
+              {#each section.enterChecks as check, index (index)}
+                <li data-testid="review-start-{index}">
+                  <span class="n" aria-hidden="true">{index + 1}</span>
+                  <span class="if" data-testid="review-start-lead-{index}">{checkLead(check, index)}</span>
+                  <span class="start-fields">
+                    {#if check.when === "box" || check.when === "boxKeyword"}
+                      <input
+                        data-testid="review-start-box-{index}"
+                        aria-label="Box"
+                        value={section.boxName}
+                        oninput={(event) => patch({ boxName: event.currentTarget.value })}
+                      />
+                    {/if}
+                    {#if check.when !== "box"}
+                      <input
+                        data-testid="review-start-keyword-{index}"
+                        aria-label="Keyword"
+                        value={check.keyword}
+                        oninput={(event) => patchCheck(index, { keyword: event.currentTarget.value })}
+                      />
+                    {/if}
+                  </span>
+                  <span class="dest-field">
+                    <span aria-hidden="true">→ §</span>
+                    <input
+                      data-testid="review-start-to-{index}"
+                      aria-label={`→ §${check.to}`}
+                      value={check.to}
+                      oninput={(event) => patchCheck(index, { to: event.currentTarget.value })}
+                    />
+                  </span>
+                  {#if !section.checked}
+                    {#each [...(doubts.checks[index] ?? []), ...(flags.enter[index] ?? [])] as reason (reason)}
+                      <p class="flag-msg" data-testid="review-start-reason-{index}">{reason}</p>
+                    {/each}
+                  {/if}
+                </li>
+              {/each}
+              <li class="other">
+                <span class="n" aria-hidden="true">{section.enterChecks.length + 1}</span>
+                <span class="if">Otherwise</span>
+                <select
+                  class="otherwise"
+                  data-testid="review-start-otherwise"
+                  aria-label="If no check holds"
+                  value={section.enterTick ? "tick" : "read"}
+                  onchange={(event) => patch({ enterTick: event.currentTarget.value === "tick" })}
+                >
+                  <option value="read">read on</option>
+                  <option value="tick">tick the box and read on</option>
+                </select>
+              </li>
+            </ol>
+            {#if !section.checked}
+              {#each doubts.order as reason (reason)}
+                <p class="flag-msg" data-testid="review-start-order">{reason}</p>
+              {/each}
+            {/if}
+          </fieldset>
         {/if}
         <p class="field-label">Choices</p>
         {@render fieldFlags(flags.other)}

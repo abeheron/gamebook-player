@@ -36,7 +36,7 @@ test("saves, reloads, undoes, and still opens offline", async ({ page, context }
 
   await page.getByTestId("choice-take-lantern").click();
   await page.getByTestId("choice-tick-and-study").click();
-  await expect(page.getByTestId("sheet-tick-landing-box")).toContainText("Landing box: 1");
+  await expect(page.getByTestId("sheet-tick-landing-box")).toHaveText("Landing box");
   await expect(page.getByTestId("section-title")).toHaveText("The mark");
   await expect(page.getByTestId("sheet-tick-landing-box")).toHaveCount(1);
   await page.getByTestId("open-test").click();

@@ -50,6 +50,18 @@ export interface DraftChoiceTest {
   failTo: string;
 }
 
+/** P40: one check made as the player arrives. */
+export interface DraftEnterCheck {
+  /**
+   * "keyword": you have the keyword; "box": the box above is ticked; "boxKeyword": the box is ticked and
+   * you have the keyword; "boxNoKeyword": the box is ticked and you do not have the keyword.
+   */
+  when: "keyword" | "box" | "boxKeyword" | "boxNoKeyword";
+  /** The keyword as printed. Empty for a box check. */
+  keyword: string;
+  to: string;
+}
+
 /** P39: how a section with no way on ends. "back" is back matter: kept, never offered, never played. */
 export type DraftEnding = "" | "won" | "back";
 
@@ -92,17 +104,22 @@ export interface DraftSection {
   fightEdge: FightEdge | "";
   /** P35: boxes the player ticks, as in "unless you can cast a flight spell". Any one removes fightEdge. */
   fightUnless: string[];
-  /** "If the box above is ticked, turn to N": N, or empty. The box is named after the section. */
-  tickTo: string;
-  /** "If not, put a tick there now and read on": the box is ticked on arrival, after the jump check. */
-  tickOnEnter: boolean;
   /**
-   * P37: "If you have the keyword X, turn to N. If not, read on." as the section's first line: N, or
-   * empty. A keyword skip, wired as an enter jump like the ticked box.
+   * P37, P40: the checks made as the player arrives, in the order the book prints them; the first that
+   * holds sends the player on. "If the box above is ticked, turn to N" is one box check; "If you have the
+   * keyword X, turn to N. If not, read on." is one keyword check; P40 reads a keyword check followed by
+   * a box check, and §46's shape (box and keyword, box and no keyword), as two. The words stay in the passage.
    */
-  keywordTo: string;
-  /** The keyword a keyword skip names, as printed. Empty without one. */
-  keywordSkip: string;
+  enterChecks: DraftEnterCheck[];
+  /** The "Otherwise" line ticks the box: the box is ticked on arrival when no check holds. */
+  enterTick: boolean;
+  /** P40: the box's name. "§N box", unless the source prints a name beside the box ("[ ] Net-mender"). */
+  boxName: string;
+  /**
+   * P40: the book does not say which check comes first (a box check with no "If not" after a keyword
+   * check), so the app reads them in the printed order and asks for a look.
+   */
+  enterOrderUnsure: boolean;
   sawTest: boolean;
   sawFight: boolean;
   /** P39: "If you have the keyword X, … the penalty is −2" on a fight. */
@@ -124,6 +141,8 @@ export interface DraftBook {
   source: BookFileKind;
   pages: SourcePage[];
   sections: DraftSection[];
+  /** P40: every keyword the book gives ("Gain the keyword X"), as printed. An enter check naming another is unsure. */
+  keywords: string[];
 }
 
 export interface PlacedFlags {
@@ -136,6 +155,8 @@ export interface PlacedFlags {
   win: string[];
   lose: string[];
   fight: string[];
+  /** P40: under each enter check, in order. */
+  enter: string[][];
   other: string[];
 }
 
@@ -225,6 +246,18 @@ const TICK_ON_CHOICE = /\b(?:put a tick in the box above|tick the box above)\b/i
 const KEYWORD_LINK = /^[Ii]f you have the keyword ([A-Z][A-Za-z-]{0,40}),?\s*turn to (\d+)(?:\s+now)?[\s.!]*$/;
 /** P37: "If you do not have this keyword, turn to N", or "… the keyword X …", with nothing else. */
 const NO_KEYWORD_LINK = /^[Ii]f you do not have (?:the keyword ([A-Z][A-Za-z-]{0,40})|this keyword),?\s*turn to (\d+)(?:\s+now)?[\s.!]*$/;
+/** P40: a box check that starts "If not", after a keyword check. */
+const BOX_IF_NOT = /^if not,?\s*(?:but\s+)?(?:if\s+)?the box above is ticked,\s*turn to (\d+)[\s.]*$/i;
+/** P40: a box check combined with having a keyword. */
+const BOX_AND_KEYWORD = /^[Ii]f the box above is ticked and you have the keyword ([A-Z][A-Za-z-]{0,40}),?\s*turn to (\d+)[\s.]*$/;
+/** P40: the same box check without that keyword. */
+const BOX_NO_KEYWORD = /^[Ii]f the box above is ticked,? (?:but|and) you do not have (?:the keyword ([A-Z][A-Za-z-]{0,40})|this keyword|it),?\s*turn to (\d+)[\s.]*$/;
+/** P40: the "Otherwise" line after the checks, when it ticks the box before reading on. */
+const OTHERWISE_TICK = /^(?:if not|otherwise),?\s*put a tick (?:there|in the box above) ?now and read on[\s.!]*$/i;
+/** P40: a name printed beside a section's box, as the first line: "[ ] Net-mender". */
+const BOX_CAPTION = /^(?:\[\s?\]|☐|□)\s*([A-Z][A-Za-z'’-]*(?: [A-Za-z'’-]+){0,3})\s*$/;
+/** P40: a keyword the book gives. */
+const GAIN_KEYWORD = /\b[Gg]ain the keyword ([A-Z][A-Za-z]{0,40}(?:-[A-Za-z]{1,40})?)/g;
 /** P37: the line after a keyword skip: "If not, read on.", "Otherwise, read on.", "If you do not have this keyword, read on." */
 const READ_ON = /^(?:if not|otherwise|if you do not have (?:this|the) keyword(?: [A-Za-z-]+)?),?\s*read on[\s.!]*$/i;
 /**
@@ -314,6 +347,13 @@ export function structurePages(
     }
   });
   const sections = raws.map((raw) => parseSection(raw, system));
+  const keywords: string[] = [];
+  for (const raw of raws) {
+    for (const match of raw.lines.join(" ").replace(/\s+/g, " ").matchAll(GAIN_KEYWORD)) {
+      const word = match[1] ?? "";
+      if (word && !keywords.includes(word)) keywords.push(word);
+    }
+  }
   nameFromLeadIn(sections, raws);
   noteEndings(sections);
   noteNumbering(sections);
@@ -324,6 +364,7 @@ export function structurePages(
     source: meta.source,
     pages: pages.map((page) => ({ ref: page.ref, text: page.text })),
     sections,
+    keywords,
   };
 }
 
@@ -337,7 +378,7 @@ export function countDraft(draft: DraftBook): ConvertCounts {
   }
   return {
     sections: draft.sections.length,
-    flagged: draft.sections.filter((section) => section.flags.length > 0).length,
+    flagged: draft.sections.filter((section) => section.flags.length > 0 || enterDoubtCount(section, draft) > 0).length,
     choices: draft.sections.reduce((sum, section) => sum + section.choices.length, 0),
     tests: draft.sections.filter((section) => section.sawTest).length,
     fights: draft.sections.filter((section) => section.sawFight).length,
@@ -405,8 +446,7 @@ export function manualMentions(section: DraftSection): { label: string; to: stri
     [section.loseTo, FIELD_SOURCE.lose],
     [section.passTo, FIELD_SOURCE.pass],
     [section.failTo, FIELD_SOURCE.fail],
-    [section.tickTo, FIELD_SOURCE.tick],
-    [section.keywordTo, FIELD_SOURCE.keyword],
+    ...section.enterChecks.map((check): [string, string] => [check.to, check.when === "keyword" ? FIELD_SOURCE.keyword : FIELD_SOURCE.tick]),
   ];
   for (const [to, source] of fields) if (to.trim()) add(`Turn to §${to.trim()}.`, to, source);
   return list;
@@ -415,6 +455,8 @@ export function manualMentions(section: DraftSection): { label: string; to: stri
 /** P39: the routing counts and lists convert:check prints. Section numbers only, never text. */
 export interface DraftRouting {
   fightWinChoices: string[];
+  /** P40: sections wired with two or more enter checks, read in order. */
+  enterJumps: string[];
   enemyFromText: string[];
   manual: string[];
   won: string[];
@@ -423,7 +465,7 @@ export interface DraftRouting {
 }
 
 export function routeDraft(draft: DraftBook, system: SystemDef): DraftRouting {
-  const routing: DraftRouting = { fightWinChoices: [], enemyFromText: [], manual: [], won: [], backMatter: [], blocksImport: [] };
+  const routing: DraftRouting = { fightWinChoices: [], enterJumps: [], enemyFromText: [], manual: [], won: [], backMatter: [], blocksImport: [] };
   const blocked = new Set(sectionsToCheck(draft, system));
   for (const section of draft.sections) {
     const number = section.number;
@@ -433,6 +475,7 @@ export function routeDraft(draft: DraftBook, system: SystemDef): DraftRouting {
     else if (isManual(section)) routing.manual.push(number);
     else {
       if (section.sawFight && !section.winTo.trim() && section.choices.length > 0) routing.fightWinChoices.push(number);
+      if (section.enterChecks.filter((check) => check.to.trim()).length > 1) routing.enterJumps.push(number);
       if (section.enemyFromText) routing.enemyFromText.push(number);
     }
   }
@@ -442,6 +485,7 @@ export function routeDraft(draft: DraftBook, system: SystemDef): DraftRouting {
 /**
  * P39: sections that block Add to library: ones that cannot be built as they stand, or that send the
  * player to a section that does not exist or to back matter. Flagged sections no longer block on their own.
+ * P40: nor do wired enter checks the app is not sure of, until they are corrected or marked as checked.
  */
 export function sectionsToCheck(draft: DraftBook, system: SystemDef): string[] {
   const ids = new Set(draft.sections.map((section) => section.number.trim()));
@@ -450,6 +494,11 @@ export function sectionsToCheck(draft: DraftBook, system: SystemDef): string[] {
   for (const section of draft.sections) {
     const built = buildSection(section, system);
     if (!built.ok) {
+      list.push(section.number);
+      continue;
+    }
+    // P40: wired enter checks the app is not sure of wait for a look.
+    if (!isManual(section) && !section.checked && enterDoubtCount(section, draft) > 0) {
       list.push(section.number);
       continue;
     }
@@ -522,6 +571,40 @@ export function checkNotice(count: number): string {
     : `Add to library stays unavailable while ${count} sections need checking.`;
 }
 
+/**
+ * P40: why the app is not sure of each enter check, in order, and of their order. Empty lists when it is
+ * sure. Read from the draft as it stands, so a corrected field clears its reason.
+ */
+export function enterDoubts(section: DraftSection, draft: Pick<DraftBook, "keywords" | "sections">): { checks: string[][]; order: string[] } {
+  const ids = new Set(draft.sections.map((entry) => entry.number.trim()));
+  const checks = section.enterChecks.map((check) => {
+    const reasons: string[] = [];
+    const keyword = check.keyword.trim();
+    if (check.when !== "box" && keyword && !draft.keywords.includes(keyword)) reasons.push(`Keyword '${keyword}' isn't in this book's keyword list.`);
+    if (check.when !== "box" && !keyword) reasons.push("No keyword to check.");
+    const to = check.to.trim();
+    if (!to) reasons.push("No section to turn to.");
+    else if (to === section.number.trim()) reasons.push("A check cannot send you back to this section.");
+    else if (!ids.has(to)) reasons.push(`§${to} isn't a section in this book.`);
+    return reasons;
+  });
+  const order = section.enterOrderUnsure && section.enterChecks.length > 1 ? ["The book doesn't say which check comes first, so they are read in the printed order."] : [];
+  return { checks, order };
+}
+
+export function enterDoubtCount(section: DraftSection, draft: Pick<DraftBook, "keywords" | "sections">): number {
+  const doubts = enterDoubts(section, draft);
+  return doubts.checks.reduce((sum, list) => sum + list.length, 0) + doubts.order.length;
+}
+
+/** P40: under the review tally when every section to check is a wired enter check the app is not sure of. */
+export function enterDoubtNotice(count: number, keywordOnly: boolean): string {
+  const what = keywordOnly ? "of a keyword" : "how it starts";
+  return count === 1
+    ? `1 section needs a check because the app isn't sure ${what}. Correct it, or mark it as checked to keep the wiring.`
+    : `${count} sections need a check because the app isn't sure ${keywordOnly ? "of a keyword" : "how they start"}. Correct them, or mark them as checked to keep the wiring.`;
+}
+
 /** Put each flag under the field it talks about. */
 export function placeFlags(section: DraftSection): PlacedFlags {
   const placed: PlacedFlags = {
@@ -534,6 +617,7 @@ export function placeFlags(section: DraftSection): PlacedFlags {
     win: [],
     lose: [],
     fight: [],
+    enter: section.enterChecks.map(() => []),
     other: [],
   };
   for (const flag of section.flags) {
@@ -562,6 +646,12 @@ export function placeFlags(section: DraftSection): PlacedFlags {
         placed.lose.push(flag);
         used = true;
       }
+      section.enterChecks.forEach((check, index) => {
+        if (check.to === destination[1]) {
+          placed.enter[index]?.push(flag);
+          used = true;
+        }
+      });
       if (!used) placed.other.push(flag);
       continue;
     }
@@ -612,7 +702,12 @@ function parseSection(
   system: SystemDef,
 ): DraftSection {
   const flags: string[] = [];
-  const units = joinKeywordLists(sentences(logicalLines(raw.lines)));
+  // P40: a name printed beside the box, on a line of its own before the passage.
+  const firstLine = raw.lines.findIndex((line) => line.trim() !== "");
+  const caption = firstLine >= 0 ? BOX_CAPTION.exec(raw.lines[firstLine]?.trim() ?? "") : null;
+  const lines = caption ? raw.lines.filter((_, index) => index !== firstLine) : raw.lines;
+  const boxName = caption?.[1] ? clip(caption[1], 80) : `§${raw.number} box`;
+  const units = joinKeywordLists(sentences(logicalLines(lines)));
   const segmented = units.map((unit) => turnSegments(unit));
   const winIndex = segmented.findIndex((segments) => segments.some((segment) => WIN.test(segment)));
   const sawFight =
@@ -642,15 +737,17 @@ function parseSection(
   let edgeTwice = false;
   /** Sentences whose Advantage or Disadvantage was read into the draft. */
   const edgeUnits = new Set<number>();
-  let tickTo = "";
+  /** One box jump or one keyword skip found on its own (P37). */
+  let single = null as DraftEnterCheck | null;
   let tickOnEnter = false;
-  let keywordTo = "";
-  let keywordSkip = "";
   /** Keywords the section's keyword links name, in order, for "If you do not have this keyword". */
   const keywordsNamed: string[] = [];
   const firstUnit = units.findIndex((unit) => unit.trim() !== "");
   const nextUnit = (index: number) => units.slice(index + 1).find((unit) => unit.trim() !== "") ?? "";
-  // The format holds one enter jump: beside a box jump, a keyword line stays a choice.
+  // P40: two checks at the head of the section, read in order. Any other mix of a keyword skip and a box
+  // jump keeps the keyword line as a choice beside the box jump, and is flagged as before.
+  const opening = enterOpening(units, segmented);
+  for (const check of opening?.checks ?? []) if (check.keyword) keywordsNamed.push(check.keyword);
   const boxJump = units.some((unit) => turnSegments(unit).some((segment) => TICK_JUMP.test(segment)));
   /** "If you survive, you press on." with "Turn to N" in a later sentence. */
   let pendingWin = false;
@@ -746,6 +843,11 @@ function parseSection(
     if (sawFight && !winTo && segments.length === 0 && winLead(unit)) pendingWin = true;
     else if (pendingWin && segments.length === 0 && MECHANICS.test(unit)) pendingWin = false;
     for (const segment of segments) {
+      if (opening?.units.has(index)) {
+        // P40: wired as the section's enter checks. The words stay in the passage.
+        body.push(segment);
+        continue;
+      }
       if (launchedMode) {
         const launched = launchedTest(segment, system);
         if (launched) {
@@ -824,17 +926,16 @@ function parseSection(
       }
       const to = TURN.exec(segment)?.[1] ?? "";
       const jump = TICK_JUMP.exec(segment);
-      if (jump?.[1] && !tickTo) {
+      if (jump?.[1] && !single && !opening) {
         // Wired as the section's box jump. The words stay in the passage.
-        tickTo = jump[1];
+        single = { when: "box", keyword: "", to: jump[1] };
         body.push(segment);
         continue;
       }
       const has = KEYWORD_LINK.exec(segment);
-      if (has?.[1] && index === firstUnit && segments.length === 1 && !keywordTo && !boxJump && READ_ON.test(nextUnit(index))) {
+      if (has?.[1] && index === firstUnit && segments.length === 1 && !single && !opening && !boxJump && READ_ON.test(nextUnit(index))) {
         // P37: a keyword skip before the section's content, wired as an enter jump. The words stay in the passage.
-        keywordTo = has[2] ?? "";
-        keywordSkip = has[1];
+        single = { when: "keyword", keyword: has[1], to: has[2] ?? "" };
         keywordsNamed.push(has[1]);
         body.push(segment);
         continue;
@@ -997,8 +1098,10 @@ function parseSection(
   if (modes > 1) flags.push(FLAG.mixedExits);
   if (!sawFight && !sawTest && choices.length === 0) flags.push(FLAG.noExits);
   if (problems.has(FLAG.tickCondition)) flags.push(FLAG.tickCondition);
+  const enterChecks = opening?.checks ?? (single ? [single] : []);
+  const enterTick = opening ? opening.tick : single?.when === "box" && tickOnEnter;
   const ticksBox = [...passEffects, ...failEffects, ...winEffects].some((effect) => effect.op === "tick");
-  if (tickTo && !tickOnEnter && !ticksBox && !choices.some((choice) => choice.tick)) flags.push(FLAG.tickNever);
+  if (enterChecks.some((check) => check.when !== "keyword") && !enterTick && !ticksBox && !choices.some((choice) => choice.tick)) flags.push(FLAG.tickNever);
   const passage = passageText(body);
   if (!passage) flags.push("This section has no passage.");
   if (winChoices) {
@@ -1039,10 +1142,10 @@ function parseSection(
     loseTo,
     fightEdge,
     fightUnless: fightEdge ? fightUnless : [],
-    tickTo,
-    tickOnEnter: Boolean(tickTo) && tickOnEnter,
-    keywordTo,
-    keywordSkip,
+    enterChecks,
+    enterTick,
+    boxName,
+    enterOrderUnsure: opening?.unsure ?? false,
     sawTest,
     sawFight,
     fightBonuses: sawFight ? fightKeywordBonuses(units, fightPenalty) : [],
@@ -1052,6 +1155,57 @@ function parseSection(
     flags,
     checked: false,
   };
+}
+
+/**
+ * P40: two checks as the section's first two sentences, then an "Otherwise" line that reads on (or ticks
+ * the box and reads on). A keyword check then a box check that starts "If not", or §46's shape: the box
+ * with the keyword, then the box without it. Null for any other opening.
+ */
+function enterOpening(
+  units: readonly string[],
+  segmented: readonly string[][],
+): { checks: DraftEnterCheck[]; units: Set<number>; tick: boolean; unsure: boolean } | null {
+  const filled = units.flatMap((unit, index) => (unit.trim() ? [index] : []));
+  const [a, b, c] = filled;
+  if (a === undefined || b === undefined || c === undefined) return null;
+  const one = segmented[a];
+  const two = segmented[b];
+  if (one?.length !== 1 || two?.length !== 1 || !one[0] || !two[0]) return null;
+  if ((segmented[c]?.length ?? 0) > 0) return null;
+  const after = units[c] ?? "";
+  const tick = OTHERWISE_TICK.test(after);
+  if (!tick && !READ_ON.test(after)) return null;
+  const has = KEYWORD_LINK.exec(one[0]);
+  const boxNot = BOX_IF_NOT.exec(two[0]);
+  const boxPlain = TICK_JUMP.exec(two[0]);
+  const box = boxNot ?? boxPlain;
+  if (has?.[1] && has[2] && box?.[1]) {
+    return {
+      checks: [
+        { when: "keyword", keyword: has[1], to: has[2] },
+        { when: "box", keyword: "", to: box[1] },
+      ],
+      units: new Set([a, b]),
+      tick,
+      // Without "If not", a reader with the keyword and the ticked box is not told which comes first.
+      unsure: !boxNot,
+    };
+  }
+  const both = BOX_AND_KEYWORD.exec(one[0]);
+  const without = BOX_NO_KEYWORD.exec(two[0]);
+  if (both?.[1] && both[2] && without?.[2] && (!without[1] || without[1] === both[1])) {
+    return {
+      checks: [
+        { when: "boxKeyword", keyword: both[1], to: both[2] },
+        { when: "boxNoKeyword", keyword: both[1], to: without[2] },
+      ],
+      units: new Set([a, b]),
+      tick,
+      unsure: false,
+    };
+  }
+  return null;
 }
 
 /** P39: "If you have the keyword X, … the penalty is −2" lowers the fight's penalty with that keyword. */
@@ -1460,7 +1614,7 @@ function readEffects(text: string, number: string): { effects: Effect[]; rest: s
   for (const match of text.matchAll(/\btake\s+(a|one|two|three|\d+)\s+wounds?\b/gi)) {
     found.push({ at: match.index ?? 0, end: (match.index ?? 0) + match[0].length, effect: { op: "adjustStat", stat: "vitality", by: -amount(match[1] ?? "1") } });
   }
-  for (const match of text.matchAll(/\bgain the keyword ([A-Z][A-Za-z]{0,40})\b/gi)) {
+  for (const match of text.matchAll(/\bgain the keyword ([A-Z][A-Za-z]{0,40}(?:-[A-Za-z]{1,40})?)\b/gi)) {
     const word = match[1] ?? "";
     found.push({ at: match.index ?? 0, end: (match.index ?? 0) + match[0].length, effect: { op: "gainKeyword", id: word.toLowerCase(), label: word } });
   }
@@ -1563,8 +1717,7 @@ function destinations(section: DraftSection): string[] {
     section.failTo,
     section.winTo,
     section.loseTo,
-    section.tickTo,
-    section.keywordTo,
+    ...section.enterChecks.map((check) => check.to),
   ].filter((destination) => destination !== "");
 }
 
@@ -1621,15 +1774,18 @@ function buildSection(section: DraftSection, system: SystemDef): { ok: true; sec
   if (testOn && !fightOn && !passTo && choices.every((choice) => choice.failOnly)) {
     return { ok: false, step: 5, error: `Section ${number} needs a choice that is open after a pass.` };
   }
-  const box = boxTick(number);
-  const tickTo = section.tickTo.trim();
-  const keywordTo = section.keywordTo.trim();
-  const skip = section.keywordSkip.trim();
-  const enter: SectionEnter | undefined = tickTo
-    ? { jump: { when: { op: "ticked", id: box.id }, to: tickTo }, ...(section.tickOnEnter ? { effects: [box] } : {}) }
-    : keywordTo && skip
-      ? { jump: { when: keywordCondition(skip), to: keywordTo } }
-      : undefined;
+  const box = boxTick(number, section.boxName);
+  const boxed = (effects: readonly Effect[]): Effect[] => effects.map((effect) => (effect.op === "tick" && effect.id === box.id ? box : effect));
+  // P40: the enter checks in the printed order. A box check (or the box's tick) makes the box the section's.
+  const checks = section.enterChecks.filter((check) => check.to.trim());
+  if (checks.length > 4) return { ok: false, step: 5, error: `Section ${number} has more checks on arrival than this format can store.` };
+  if (checks.some((check) => check.when !== "box" && !/^[a-z0-9][a-z0-9-]{0,40}$/.test(check.keyword.trim().toLowerCase()))) {
+    return { ok: false, step: 5, error: `Section ${number} has a check on arrival without a keyword.` };
+  }
+  const tickTo = checks.some((check) => check.when !== "keyword") ? "box" : "";
+  const jumps = checks.map((check) => ({ when: enterCondition(check, box.id), to: check.to.trim() }));
+  const enter: SectionEnter | undefined =
+    jumps.length > 0 ? { jumps, ...(section.enterTick && tickTo ? { effects: [box] } : {}) } : undefined;
   const base = {
     id: number,
     title: clip(section.title.trim(), 120),
@@ -1658,7 +1814,7 @@ function buildSection(section: DraftSection, system: SystemDef): { ok: true; sec
       ...(testOn ? { afterTest: true as const } : {}),
       ...(section.fightEdge ? { edge: section.fightEdge } : {}),
       ...(boxes.length > 0 ? { unless: boxes.slice(0, 4).map((label, index) => ({ id: `unless-${index + 1}`, label })) } : {}),
-      ...(section.winEffects.length > 0 ? { win: { effects: section.winEffects.slice(0, 8) } } : {}),
+      ...(section.winEffects.length > 0 ? { win: { effects: boxed(section.winEffects.slice(0, 8)) } } : {}),
     };
     if (!testOn && !section.winTo.trim()) {
       // P39: the win opens the section's choices, each with its own sentence.
@@ -1684,8 +1840,8 @@ function buildSection(section: DraftSection, system: SystemDef): { ok: true; sec
     }
     const built = buildChoices(choices, number, tickTo, box);
     if (!built.ok) return built;
-    const success = branch(passTo, section.passEffects, combat ? section.passEdge : "");
-    const failure = branch(failTo, section.failEffects, combat ? section.failEdge : "");
+    const success = branch(passTo, boxed(section.passEffects), combat ? section.passEdge : "");
+    const failure = branch(failTo, boxed(section.failEffects), combat ? section.failEdge : "");
     return {
       ok: true,
       section: {
@@ -1726,7 +1882,7 @@ function buildChoices(
   choices: readonly DraftChoice[],
   number: string,
   tickTo: string,
-  box: Effect,
+  box: Effect & { op: "tick" },
 ): { ok: true; choices: Choice[] } | { ok: false; step: 5; error: string } {
   if (choices.length > 12) return { ok: false, step: 5, error: `Section ${number} has too many choices.` };
   const launched = choices.some((choice) => choice.test);
@@ -1756,7 +1912,7 @@ function buildChoices(
       built.push({ id, label, test });
       continue;
     }
-    const steps = [...(choice.tick && tickTo ? [box] : []), ...(choice.effects ?? [])].slice(0, 8);
+    const steps = [...(choice.tick && tickTo ? [box] : []), ...(choice.effects ?? []).map((effect): Effect => (effect.op === "tick" && effect.id === box.id ? box : effect))].slice(0, 8);
     built.push({
       id,
       label,
@@ -1812,9 +1968,19 @@ function keywordCondition(label: string): Condition & { op: "keyword" } {
   return { op: "keyword", id: label.toLowerCase(), label: clip(label, 80) };
 }
 
-/** The box a section asks you to tick, named after the section: "box-12". */
-function boxTick(number: string): Effect & { op: "tick" } {
-  return { op: "tick", id: `box-${number}`, label: `§${number} box` };
+/** The box a section asks you to tick: "box-12", named after the section unless (P40) the source names it. */
+function boxTick(number: string, name = ""): Effect & { op: "tick" } {
+  return { op: "tick", id: `box-${number}`, label: clip(name.trim(), 80) || `§${number} box` };
+}
+
+/** P40: one enter check as a condition. */
+function enterCondition(check: DraftEnterCheck, box: string): Condition {
+  const ticked: Condition = { op: "ticked", id: box };
+  if (check.when === "box") return ticked;
+  const keyword = keywordCondition(check.keyword.trim());
+  if (check.when === "keyword") return keyword;
+  if (check.when === "boxKeyword") return { op: "all", conditions: [ticked, keyword] };
+  return { op: "all", conditions: [ticked, { op: "not", condition: keyword }] };
 }
 
 function monsterName(units: readonly string[], winIndex: number): string {

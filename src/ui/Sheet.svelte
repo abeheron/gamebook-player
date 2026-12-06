@@ -1,9 +1,20 @@
 <script lang="ts">
   import type { GameState, SystemDef } from "../format/types";
   import TickBox from "./TickBox.svelte";
-  import { weaponSummary } from "./wording";
+  import { tickText, weaponSummary } from "./wording";
 
-  let { system, state, brief = false }: { system: SystemDef; state: GameState; brief?: boolean } = $props();
+  let {
+    system,
+    state,
+    brief = false,
+    multi = new Set<string>(),
+  }: {
+    system: SystemDef;
+    state: GameState;
+    brief?: boolean;
+    /** P40: boxes that can be ticked more than once. Only these show a count. */
+    multi?: ReadonlySet<string>;
+  } = $props();
 
   function skillLabel(id: string): string {
     return system.skills.find((skill) => skill.id === id)?.label ?? id;
@@ -80,7 +91,7 @@
       {#each Object.entries(state.ticks) as [id, tick] (id)}
         <li>
           <TickBox small ticked={tick.count > 0} label={tick.label} />
-          <span data-testid="sheet-tick-{id}">{tick.label}: {tick.count}</span>
+          <span data-testid="sheet-tick-{id}">{tickText(tick.label, tick.count, multi.has(id))}</span>
         </li>
       {/each}
     </ul>

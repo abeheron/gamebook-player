@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { ReasonText } from "./wording";
+  import Reason from "./Reason.svelte";
 
   /**
    * A plain option shows §N on the right. P38: an option that starts a test shows "Test Search" there
@@ -67,7 +68,7 @@
             {row.label}
             {#if !row.available && row.because}
               <span class="why" data-testid="choice-why-{row.id}"
-                >{row.because.lead}{#if row.because.name}<strong>{row.because.name}</strong>{/if}{row.because.tail}</span
+                ><Reason reason={row.because} /></span
               >
             {/if}
             {#if row.source}

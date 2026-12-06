@@ -65,11 +65,12 @@ describe("book validation", () => {
     const valid = validateBook(book, demoSystem);
     const checked = valid.sections.find((entry) => entry.combat);
     expect(checked?.combat?.defeatSection).toBeUndefined();
-    expect(checked?.enter?.jump?.when).toEqual({ op: "ticked", id: "box-9" });
+    // P40: a stored single jump reads as a one-item list.
+    expect(checked?.enter?.jumps).toEqual([{ when: { op: "ticked", id: "box-9" }, to: String(sections[0]?.id) }]);
     fight.enter = { jump: { when: { op: "ticked", id: "box-9" }, to: "999" } };
-    expect(() => validateBook(book, demoSystem)).toThrow(/enter.jump: unknown destination/);
+    expect(() => validateBook(book, demoSystem)).toThrow(/enter.jump: unknown destination|enter.jumps\[0\]: unknown destination/);
     fight.enter = {};
-    expect(() => validateBook(book, demoSystem)).toThrow(/expected a jump or effects/);
+    expect(() => validateBook(book, demoSystem)).toThrow(/expected jumps or effects/);
   });
 
   it("rejects links that leave the book and dice that is not dice", () => {

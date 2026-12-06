@@ -112,7 +112,7 @@ describe("section structuring", () => {
     expect(byNumber("6")[0]?.flags).toContain(FLAG.fightRounds);
     if (byNumber("6")[0]) expect(placeFlags(byNumber("6")[0]!).fight).toEqual([FLAG.fightRounds]);
     expect(byNumber("6")[0]?.flags).not.toContain(FLAG.noWin);
-    expect(byNumber("8")[0]?.tickTo).toBe("2");
+    expect(byNumber("8")[0]?.enterChecks).toEqual([{ when: "box", keyword: "", to: "2" }]);
     expect(byNumber("8")[0]?.flags).toContain(FLAG.tickNever);
     // P39: the last section has no way on and nothing turns to it, so it is back matter, not flagged.
     expect(byNumber("10")[0]?.flags).not.toContain("This section has no exits.");
@@ -171,8 +171,8 @@ describe("section structuring", () => {
       demoSystem,
     );
     const box = draft.sections[0];
-    expect(box?.tickTo).toBe("2");
-    expect(box?.tickOnEnter).toBe(true);
+    expect(box?.enterChecks).toEqual([{ when: "box", keyword: "", to: "2" }]);
+    expect(box?.enterTick).toBe(true);
     expect(box?.choices).toEqual([{ label: "Turn to 2.", to: "2" }]);
     expect(box?.passage).toBe("If the box above is ticked, turn to 2. If not, put a tick there now and read on. A box is here.");
     expect(box?.flags).toEqual([]);
@@ -180,7 +180,7 @@ describe("section structuring", () => {
     expect(book.ok).toBe(true);
     if (book.ok) {
       expect(book.book.sections[0]?.enter).toEqual({
-        jump: { when: { op: "ticked", id: "box-1" }, to: "2" },
+        jumps: [{ when: { op: "ticked", id: "box-1" }, to: "2" }],
         effects: [{ op: "tick", id: "box-1", label: "§1 box" }],
       });
       expect(book.book.sections[0]?.choices).toEqual([{ id: "c1", label: "Turn to 2.", to: "2" }]);
@@ -388,7 +388,7 @@ describe("test and fight wording", () => {
   it("keeps flagging a ticked-box link that depends on an earlier link", () => {
     // "If not, but" follows another condition, so jumping on arrival could skip that link.
     const draft = draftOf("1.", "A hut.", "If you hold a lantern, turn to 2.", "If not, but the box above is ticked, turn to 2.", "Turn to 2.", "2.", "End.", "Turn to 1.");
-    expect(section(draft, "1").tickTo).toBe("");
+    expect(section(draft, "1").enterChecks).toEqual([]);
     expect(section(draft, "1").flags).toEqual([FLAG.tickCondition]);
     expect(placeFlags(section(draft, "1")).choices[1]).toEqual([FLAG.tickCondition]);
   });
@@ -546,7 +546,7 @@ describe("a ticked box with a fight", () => {
     session = choose(session, book, demoSystem, "c1");
     // P37, Never skip: the player is held on §2 with Continue → §4 as the only way on.
     expect(currentSection(book, session).id).toBe("2");
-    expect(session.state.forced).toEqual({ from: "2", to: "4", because: { kind: "ticked", id: "box-2", label: "§2 box" } });
+    expect(session.state.forced).toEqual({ from: "2", to: "4", because: [{ kind: "ticked", id: "box-2", label: "§2 box", held: true }] });
     expect(() => rollCombatRound(session, book, demoSystem, always)).toThrow(/jump must be taken/);
     session = takeJump(session, book, demoSystem);
     expect(currentSection(book, session).id).toBe("4");
@@ -568,12 +568,12 @@ describe("a ticked box with a fight", () => {
       "Turn to 1.",
     );
     const vase = section(draft, "1");
-    expect(vase.tickOnEnter).toBe(false);
+    expect(vase.enterTick).toBe(false);
     expect(vase.flags).toEqual([]);
     const built = draftToBook(draft, demoSystem);
     if (!built.ok) throw new Error(built.error);
     const book = built.book;
-    expect(book.sections[0]?.enter).toEqual({ jump: { when: { op: "ticked", id: "box-1" }, to: "3" } });
+    expect(book.sections[0]?.enter).toEqual({ jumps: [{ when: { op: "ticked", id: "box-1" }, to: "3" }] });
     let session = startSession(book, demoSystem, fixtureCharacter(demoSystem));
     expect(currentSection(book, session).id).toBe("1");
     expect(visibleChoices(currentSection(book, session), session.state).map((choice) => choice.id)).toEqual(["c1", "c2"]);
@@ -583,7 +583,7 @@ describe("a ticked box with a fight", () => {
     // P37, Skip with note: the jump is taken at once and noted on §3.
     session = withSkips(session, book, demoSystem, "note");
     expect(currentSection(book, session).id).toBe("3");
-    expect(session.state.skipped).toEqual([{ from: "1", to: "3", because: { kind: "ticked", id: "box-1", label: "§1 box" } }]);
+    expect(session.state.skipped).toEqual([{ from: "1", to: "3", because: [{ kind: "ticked", id: "box-1", label: "§1 box", held: true }] }]);
   });
 
   it("ends the adventure when a fight with no lose link is lost", () => {
@@ -1002,11 +1002,11 @@ describe("near-miss destination wording", () => {
     );
     const tile = section(draft, "1");
     expect(tile.flags).toEqual([]);
-    expect(tile).toMatchObject({ tickTo: "3", passTo: "2", failTo: "3", passEffects: [{ op: "tick", id: "box-1", label: "§1 box" }], failEffects: [] });
+    expect(tile).toMatchObject({ enterChecks: [{ when: "box", keyword: "", to: "3" }], passTo: "2", failTo: "3", passEffects: [{ op: "tick", id: "box-1", label: "§1 box" }], failEffects: [] });
     const built = draftToBook(draft, demoSystem);
     if (!built.ok) throw new Error(built.error);
     expect(built.book.sections[0]).toMatchObject({
-      enter: { jump: { when: { op: "ticked", id: "box-1" }, to: "3" } },
+      enter: { jumps: [{ when: { op: "ticked", id: "box-1" }, to: "3" }] },
       test: { skill: "larceny", success: { to: "2", effects: [{ op: "tick", id: "box-1", label: "§1 box" }] }, failure: { to: "3" } },
     });
   });
@@ -1280,7 +1280,7 @@ describe("P37: win steps, keyword checks, and keyword skips (original sample tex
     );
     const heron = section(draft, "1");
     expect(heron.flags).toEqual([]);
-    expect(heron).toMatchObject({ winTo: "2", tickTo: "3", tickOnEnter: false, choices: [] });
+    expect(heron).toMatchObject({ winTo: "2", enterChecks: [{ when: "box", keyword: "", to: "3" }], enterTick: false, choices: [] });
     expect(heron.winEffects).toEqual([{ op: "tick", id: "box-1", label: "§1 box" }]);
     const built = draftToBook(draft, demoSystem);
     if (!built.ok) throw new Error(built.error);
@@ -1373,19 +1373,19 @@ describe("P37: win steps, keyword checks, and keyword skips (original sample tex
     );
     const crab = section(draft, "1");
     expect(crab.flags).toEqual([]);
-    expect(crab).toMatchObject({ keywordTo: "3", keywordSkip: "Tide", choices: [], winTo: "2" });
+    expect(crab).toMatchObject({ enterChecks: [{ when: "keyword", keyword: "Tide", to: "3" }], choices: [], winTo: "2" });
     expect(crab.passage).toContain("If you have the keyword Tide, turn to 3.");
     const built = draftToBook(draft, demoSystem);
     if (!built.ok) throw new Error(built.error);
     const book = built.book;
-    expect(book.sections[0]?.enter).toEqual({ jump: { when: { op: "keyword", id: "tide", label: "Tide" }, to: "3" } });
+    expect(book.sections[0]?.enter).toEqual({ jumps: [{ when: { op: "keyword", id: "tide", label: "Tide" }, to: "3" }] });
     const start = startSession(book, demoSystem, fixtureCharacter(demoSystem));
     expect(start.state.forced).toBeNull();
     start.state.keywords.push({ id: "tide", label: "Tide" });
     const again = withSkips({ ...start, state: { ...start.state, sectionId: "2" } }, book, demoSystem, "note");
     const back = withSkips(choose(again, book, demoSystem, "c1"), book, demoSystem, "note");
     expect(back.state.sectionId).toBe("3");
-    expect(back.state.skipped).toEqual([{ from: "1", to: "3", because: { kind: "keyword", id: "tide", label: "Tide" } }]);
+    expect(back.state.skipped).toEqual([{ from: "1", to: "3", because: [{ kind: "keyword", id: "tide", label: "Tide", held: true }] }]);
   });
 
   it("wires a keyword skip before a test the same way, with 'Otherwise, read on'", () => {
@@ -1401,7 +1401,7 @@ describe("P37: win steps, keyword checks, and keyword skips (original sample tex
       "At the bottom.",
       "Turn to 1.",
     );
-    expect(section(draft, "1")).toMatchObject({ flags: [], keywordTo: "2", keywordSkip: "Rope", passTo: "2", failTo: "3", choices: [] });
+    expect(section(draft, "1")).toMatchObject({ flags: [], enterChecks: [{ when: "keyword", keyword: "Rope", to: "2" }], passTo: "2", failTo: "3", choices: [] });
   });
 
   it("does not wire a keyword line that is not first, or not followed by 'read on', as a skip", () => {
@@ -1414,17 +1414,17 @@ describe("P37: win steps, keyword checks, and keyword skips (original sample tex
       "Beyond the wall.",
       "Turn to 1.",
     );
-    expect(section(draft, "1")).toMatchObject({ keywordTo: "", flags: [] });
+    expect(section(draft, "1")).toMatchObject({ enterChecks: [], flags: [] });
     expect(section(draft, "1").choices[0]?.keyword).toEqual({ label: "Rope", has: true });
   });
 
-  it("keeps a keyword-and-box jump flagged (compound jumps are later work)", () => {
+  it("P40: wires a keyword check then a box check as two ordered enter checks, with a tick on arrival", () => {
     const draft = draftOf(
       "1.",
       "If you have the keyword Moth, turn to 2.",
       "If not, but the box above is ticked, turn to 3.",
       "Otherwise, put a tick there now and read on.",
-      "A lamp-maker waves you in.",
+      "A lamp-maker waves you in. Gain the keyword Moth.",
       "If you want to buy a lamp, turn to 2.",
       "2.",
       "Lamplight.",
@@ -1434,8 +1434,19 @@ describe("P37: win steps, keyword checks, and keyword skips (original sample tex
       "Turn to 1.",
     );
     const lamp = section(draft, "1");
-    expect(lamp.keywordTo).toBe("");
-    expect(lamp.flags).toContain(FLAG.tickCondition);
+    expect(lamp).toMatchObject({
+      flags: [],
+      enterChecks: [
+        { when: "keyword", keyword: "Moth", to: "2" },
+        { when: "box", keyword: "", to: "3" },
+      ],
+      enterTick: true,
+      enterOrderUnsure: false,
+    });
+    expect(lamp.choices.map((choice) => choice.to)).toEqual(["2"]);
+    // The routing sentences stay in the passage.
+    expect(lamp.passage).toContain("If you have the keyword Moth, turn to 2.");
+    expect(lamp.passage).toContain("If not, but the box above is ticked, turn to 3.");
   });
 
   it("keeps a keyword line as a choice beside a box jump, since a section holds one enter jump", () => {
@@ -1454,7 +1465,7 @@ describe("P37: win steps, keyword checks, and keyword skips (original sample tex
       "Turn to 1.",
     );
     const lamp = section(draft, "1");
-    expect(lamp).toMatchObject({ keywordTo: "", tickTo: "3" });
+    expect(lamp).toMatchObject({ enterChecks: [{ when: "box", keyword: "", to: "3" }] });
     expect(lamp.choices[0]).toMatchObject({ to: "2", keyword: { label: "Moth", has: true } });
   });
 });
@@ -1627,6 +1638,7 @@ describe("P39 Manual, fight win to choices, endings", () => {
     const draft = p39Draft();
     expect(routeDraft(draft, demoSystem)).toEqual({
       fightWinChoices: ["3"],
+      enterJumps: [],
       enemyFromText: ["5"],
       manual: ["2", "4"],
       won: ["8"],
