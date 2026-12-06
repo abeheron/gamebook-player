@@ -35,6 +35,7 @@ describe("rules summary", () => {
     expect(combat?.lines.filter((line) => line.status === "in-app").map((line) => line.page)).toEqual([
       "p. 8",
       "p. 10",
+      "p. 10",
       "pp. 10–11",
       "pp. 10–11",
       "pp. 10–11",
