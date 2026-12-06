@@ -1792,7 +1792,7 @@ function fightBonusFields(bonuses: readonly DraftKeywordBonus[]): Pick<CombatDef
   return fields.keywordBonuses ? { keywordBonuses: fields.keywordBonuses } : {};
 }
 
-/** P39: two or more options read "If you roll 1–2, turn to N": the player rolls one die by hand. */
+/** P39: two or more options read "If you roll 1–3, turn to N": the player rolls one die by hand. */
 function dieTable(choices: readonly Choice[]): boolean {
   return choices.filter((choice) => DIE_ROLL.test(choice.label)).length >= 2;
 }

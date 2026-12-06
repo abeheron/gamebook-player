@@ -160,7 +160,7 @@ export interface CombatDef {
   defeatSection?: string;
   /**
    * Where a win turns. P39: absent means a win stays on the section and opens its choices ("If you win,
-   * you can go on. If you want to head east, turn to N …"); the section then needs choices.
+   * the way is clear. To wade the ford, turn to N …"); the section then needs choices.
    */
   then?: string;
   /** P39: bonuses for keywords the player holds when a round is rolled, the same shape as on a test. */
@@ -222,7 +222,7 @@ export interface Section {
    * adjust Talent, Vitality and Gold. Set at import, never by the player.
    */
   manual?: true;
-  /** P39: the choices are a die table ("If you roll 1–2, turn to N"); the player rolls one die by hand. */
+  /** P39: the choices are a die table ("If you roll 1–3, turn to N"); the player rolls one die by hand. */
   dieTable?: true;
   /** P39: the adventure is won here. The section has no way on. */
   ending?: "won";
