@@ -13,6 +13,9 @@
     placeFlags,
     sectionsToCheck,
     sourcePageHeading,
+    stepDoubtNotice,
+    stepDoubts,
+    type DraftStep,
     type DraftBook,
     type DraftChoice,
     type DraftEnding,
@@ -136,7 +139,9 @@
     draft.sections.filter((entry) => toCheck.has(entry.number) && !isManual(entry) && enterDoubtCount(entry, draft) > 0),
   );
   const doubtNote = $derived(
-    doubted.length > 0 && doubted.length === checkCount
+    doubted.length > 0 && doubted.length === checkCount && doubted.every((entry) => armourOnly(entry))
+      ? stepDoubtNotice(doubted.length)
+      : doubted.length > 0 && doubted.length === checkCount
       ? enterDoubtNotice(
           doubted.length,
           doubted.every((entry) => {
@@ -146,6 +151,43 @@
         )
       : "",
   );
+  /** P41: the only doubt on a section is a step the app cannot apply, such as armour damage. */
+  function armourOnly(entry: DraftSection): boolean {
+    const found = enterDoubts(entry, draft);
+    const steps = stepDoubts(entry);
+    if (found.order.length > 0 || found.checks.flat().length > 0 || steps.choices.flat().length > 0) return false;
+    return entry.enterSteps.every((step, index) => step.kind === "armour" || (steps.steps[index] ?? []).length === 0);
+  }
+  /** P41: why the app is not sure of each step on arrival and each option's gold. */
+  const stepReasons = $derived(section ? stepDoubts(section) : { steps: [], choices: [] });
+  /**
+   * P41: with steps on arrival, a section's one plain way on reads as "Then · Turn to → §N" in the card,
+   * and is left out of Choices.
+   */
+  const thenIndex = $derived.by(() => {
+    if (!section || section.enterSteps.length === 0 || section.choices.length !== 1) return -1;
+    if (section.testLabel || section.sawTest || section.sawFight) return -1;
+    const only = section.choices[0];
+    return only && !only.test && !only.keyword && only.gold === undefined && !only.failOnly && !only.allFailed ? 0 : -1;
+  });
+  /** P41: the words before a step's field. */
+  function stepLead(step: DraftStep): string {
+    if (step.kind === "talent") return "Change Talent";
+    if (step.kind === "vitality") return "Change Vitality";
+    if (step.kind === "addItem") return "Add item";
+    if (step.kind === "removeItem") return "Remove item";
+    if (step.kind === "armour") return "Armour";
+    const pays = /^\s*[−-]/.test(step.amount);
+    if (step.ifSurvive) return pays ? "If you survive, pay gold" : "If you survive, add gold";
+    return pays ? "Pay gold" : "Add gold";
+  }
+  const STEP_UNIT: Record<DraftStep["kind"], string> = { talent: "Talent", vitality: "Vitality", gold: "gold", addItem: "", removeItem: "", armour: "" };
+
+  function patchStep(index: number, partial: Partial<DraftStep>): void {
+    if (!section) return;
+    patch({ enterSteps: section.enterSteps.map((step, stepIndex) => (stepIndex === index ? { ...step, ...partial } : step)) });
+  }
+
   /** P40: the words before each check's fields, as the book prints the check. */
   function checkLead(check: DraftEnterCheck, index: number): string {
     if (check.when === "keyword") return index === 0 ? "If you have the keyword" : "If not, and you have the keyword";
@@ -285,10 +327,11 @@
         {:else if section.ending === "back" && noWayOn(section)}
           <p class="note" data-testid="review-back-matter">Back matter: kept, never offered as a choice and never played.</p>
         {/if}
-        {#if section.enterChecks.length > 0}
+        {#if section.enterChecks.length > 0 || section.enterSteps.length > 0}
           <!-- P40: the checks made on arrival, in the order the book prints them. The order is fixed. -->
           <fieldset class="endsel starts" data-testid="review-starts">
             <legend>§{section.number} · How this section starts</legend>
+            {#if section.enterChecks.length > 0}
             <ol class="start-checks">
               {#each section.enterChecks as check, index (index)}
                 <li data-testid="review-start-{index}">
@@ -343,6 +386,67 @@
                 </select>
               </li>
             </ol>
+            {/if}
+            {#if section.enterSteps.length > 0}
+              <!-- P41: the steps on arrival, in printed order, each editable. They apply only when no check holds. -->
+              {@const first = section.enterChecks.length > 0 ? section.enterChecks.length + 2 : 1}
+              <p class="start-group" data-testid="review-steps-lead">On arrival</p>
+              <ol class="start-checks" data-testid="review-steps">
+                {#each section.enterSteps as step, index (index)}
+                  <li data-testid="review-step-{index}" data-kind={step.kind}>
+                    <span class="n" aria-hidden="true">{first + index}</span>
+                    <span class="if" data-testid="review-step-lead-{index}">{stepLead(step)}</span>
+                    <span class="start-fields">
+                      {#if step.kind === "talent" || step.kind === "vitality" || step.kind === "gold"}
+                        <input
+                          class="step-amount"
+                          data-testid="review-step-amount-{index}"
+                          aria-label={stepLead(step)}
+                          value={step.amount}
+                          oninput={(event) => patchStep(index, { amount: event.currentTarget.value })}
+                        />
+                      {:else}
+                        <input
+                          data-testid="review-step-label-{index}"
+                          aria-label={stepLead(step)}
+                          value={step.label}
+                          oninput={(event) => patchStep(index, { label: event.currentTarget.value })}
+                        />
+                      {/if}
+                    </span>
+                    {#if STEP_UNIT[step.kind]}
+                      <span class="step-unit" aria-hidden="true">{STEP_UNIT[step.kind]}</span>
+                    {/if}
+                    {#if !section.checked}
+                      {#each stepReasons.steps[index] ?? [] as reason (reason)}
+                        <p class="flag-msg" data-testid="review-step-reason-{index}">{reason}</p>
+                      {/each}
+                    {/if}
+                  </li>
+                {/each}
+              </ol>
+              {#if thenIndex >= 0}
+                {@const then = section.choices[thenIndex]}
+                {#if then}
+                  <p class="start-group">Then</p>
+                  <ol class="start-checks">
+                    <li data-testid="review-then">
+                      <span class="n" aria-hidden="true">{first + section.enterSteps.length}</span>
+                      <span class="if">Turn to</span>
+                      <span class="dest-field">
+                        <span aria-hidden="true">→ §</span>
+                        <input
+                          data-testid="review-then-to"
+                          aria-label={`→ §${then.to}`}
+                          value={then.to}
+                          oninput={(event) => patchChoice(thenIndex, { to: event.currentTarget.value })}
+                        />
+                      </span>
+                    </li>
+                  </ol>
+                {/if}
+              {/if}
+            {/if}
             {#if !section.checked}
               {#each doubts.order as reason (reason)}
                 <p class="flag-msg" data-testid="review-start-order">{reason}</p>
@@ -353,6 +457,7 @@
         <p class="field-label">Choices</p>
         {@render fieldFlags(flags.other)}
         {#each section.choices as choice, index (index)}
+          {#if index !== thenIndex}
           <div class="choice-block">
             <div class="choice-edit">
               <!-- P40: a long label wraps onto more lines instead of clipping; it stays one line of text. -->
@@ -401,8 +506,26 @@
             {:else if choice.allFailed}
               <p class="note" data-testid="review-choice-all-failed-{index}">Open only after every test on this section has failed.</p>
             {/if}
+            {#if choice.gold !== undefined}
+              <!-- P41: the option asks for gold; it stays muted in play until the pouch holds it. -->
+              <label class="needs-gold">
+                Needs gold
+                <input
+                  data-testid="review-choice-gold-{index}"
+                  inputmode="numeric"
+                  value={choice.gold}
+                  oninput={(event) => patchChoice(index, { gold: event.currentTarget.value })}
+                />
+              </label>
+              {#if !section.checked}
+                {#each stepReasons.choices[index] ?? [] as reason (reason)}
+                  <p class="flag-msg" data-testid="review-choice-gold-reason-{index}">{reason}</p>
+                {/each}
+              {/if}
+            {/if}
             {@render fieldFlags(flags.choices[index] ?? [])}
           </div>
+          {/if}
         {/each}
         <button
           type="button"

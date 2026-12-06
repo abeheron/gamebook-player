@@ -33,5 +33,10 @@ const lines: [string, string[]][] = [
   ["ending: you won", routing.won],
   ["back matter", routing.backMatter],
   ["blocks import", routing.blocksImport],
+  // P41: amounts and targets only, never names.
+  ["gold changes, wired", routing.goldChanges],
+  ["gold gates, wired", routing.goldGates],
+  ["talent changes, wired", routing.talentChanges],
+  ["CHECK", routing.blocksImport],
 ];
-for (const [label, list] of lines) process.stdout.write(`${label}: ${list.length}${list.length > 0 ? ` (${list.join(", ")})` : ""}\n`);
+for (const [label, list] of lines) process.stdout.write(`${label}: ${list.length}${list.length > 0 ? ` (${list.join(list.some((entry) => entry.includes(":")) ? "; " : ", ")})` : ""}\n`);

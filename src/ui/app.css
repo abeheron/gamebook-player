@@ -3101,3 +3101,34 @@ button.die {
   font-weight: 700;
   color: var(--ink);
 }
+
+/* P41: How this section starts: the steps on arrival under "On arrival", then the way on under "Then". */
+.start-group {
+  margin: 12px 0 0;
+  font: 600 13px var(--sans);
+  color: var(--ink);
+}
+
+.start-checks .step-unit {
+  grid-column: 3;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.start-checks .start-fields input.step-amount {
+  max-width: 8em;
+}
+
+.needs-gold {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.needs-gold input {
+  width: 6em;
+  min-height: 44px;
+}
