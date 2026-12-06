@@ -14,7 +14,7 @@
   import { advantageUsed, replacedFaces, type EdgeNow } from "../engine/fight-edge";
   import { roundMarks, roundName, roundSummary, type RoundMark } from "./combat-rounds";
   import Die from "./Die.svelte";
-  import { ADVANTAGE_USED_NOTE, EDGE_BADGE, EDGE_RULE, FIGHT_OVER_CHOOSE, noLosingNote, rerollLine, WON_LINE } from "./fight-wording";
+  import { ADVANTAGE_USED_NOTE, EDGE_BADGE, EDGE_RULE, FIGHT_OVER_CHOOSE, noLosingNote, rerollLine, roundsNote, WON_LINE } from "./fight-wording";
   import { sectionDestination, totalTerm, type ReasonText, type TextPart } from "./wording";
 
   let {
@@ -198,9 +198,7 @@
         >{line.lead}<strong>{line.name}</strong>{line.tail}</p
       >
     {/each}
-    <p class="note">
-      {combat.rounds} rounds at this passage's penalty. A miss is one Wound. Vitality at 0 ends the fight at the passage's defeat. Otherwise you win by finishing the rounds.
-    </p>
+    <p class="note" data-testid="combat-rounds-note">{roundsNote(combat.rounds)}</p>
     <ul class="rounds" data-testid="combat-round">
       {#each marks as mark, index (index)}
         <li

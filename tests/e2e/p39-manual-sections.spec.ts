@@ -176,6 +176,15 @@ test.describe("P39 desktop", () => {
       await expect(page.getByTestId(`choice-${id}`)).toBeDisabled();
       await expect(page.getByTestId(`choice-why-${id}`)).toHaveText("Only after you win the fight.");
     }
+    await expect(page.getByTestId("combat-rounds-note")).toContainText("1 round at this passage's penalty.");
+    // A muted way on takes no hover or pressed tint.
+    const east = page.getByTestId("choice-east");
+    const rest = await east.evaluate((node) => getComputedStyle(node).backgroundColor);
+    await east.hover({ force: true });
+    expect(await east.evaluate((node) => getComputedStyle(node).backgroundColor)).toBe(rest);
+    await page.mouse.down();
+    expect(await east.evaluate((node) => getComputedStyle(node).backgroundColor)).toBe(rest);
+    await page.mouse.up();
     await rollRound(page, 3, 4);
     await expect(page.getByTestId("fight-continue")).toHaveText("Fight over → choose a way on");
     for (const id of ["east", "south", "west"]) await expect(page.getByTestId(`choice-why-${id}`)).toHaveText("Take the turn from this roll first.");
@@ -212,6 +221,7 @@ test.describe("P39 desktop", () => {
     await openMarsh(page);
     await go(page, "wardens", "The reed-wardens");
     await expect(page.getByTestId("combat-formula")).toHaveText("2d6 ≤ Talent 9 − 3 = 6");
+    await expect(page.getByTestId("combat-rounds-note")).toContainText("2 rounds at this passage's penalty.");
     await expect(page.getByTestId("combat-keyword-line")).toHaveText("The penalty is −2 with the keyword Salt-friend. You do not have it.");
     expect(await page.getByTestId("combat-keyword-line").evaluate((node) => getComputedStyle(node).color)).toBe(muted);
     await expect(page.getByTestId("choice-why-arch")).toHaveText("Only after you win the fight.");
@@ -299,6 +309,9 @@ test.describe("P39 desktop", () => {
     await expect(page.getByTestId("choice-hint-c2")).toHaveText("The text asks for the keyword Reed-mark. You do not have it.");
     await page.getByTestId("choice-c3").click();
     await expect(page.getByTestId("choices-footnote")).toHaveText("Roll one die yourself and take the matching way on.");
+    // The name the draft set in capitals reads in sentence case; one round says "1 round".
+    await expect(page.getByTestId("combat").locator("h2")).toHaveText("Marsh cat");
+    await expect(page.getByTestId("combat-rounds-note")).toContainText("1 round at this passage's penalty.");
     await expect(page.getByTestId("or-choose")).toHaveText("Once you have won, choose:");
   });
 

@@ -144,8 +144,17 @@ function capital(words: string): string {
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 
+/** The note under a fight's formula: "1 round at this passage's penalty. …", "3 rounds at …". */
+export function roundsNote(rounds: number): string {
+  return `${roundCount(rounds)} at this passage's penalty. A miss is one Wound. Vitality at 0 ends the fight at the passage's defeat. Otherwise you win by finishing the rounds.`;
+}
+
+function roundCount(rounds: number): string {
+  return rounds === 1 ? "1 round" : `${rounds} rounds`;
+}
+
 function roundsText(rounds: number, modifier = 0): string {
-  const count = rounds === 1 ? "1 round" : `${rounds} rounds`;
+  const count = roundCount(rounds);
   if (modifier === 0) return count;
   return `${count} at ${modifier > 0 ? `+${modifier}` : `−${Math.abs(modifier)}`}`;
 }

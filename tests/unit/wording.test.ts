@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { roundsNote } from "../../src/ui/fight-wording";
 import { blockedBecause, rollFormula, sectionDestination, sectionHeading } from "../../src/ui/wording";
 
 describe("sample wording", () => {
@@ -40,5 +41,13 @@ describe("sample wording", () => {
     expect(blockedBecause({ op: "not", condition: { op: "ticked", id: "landing-box" } })).toBe(
       "That box is already ticked.",
     );
+  });
+});
+
+describe("fight rounds note", () => {
+  it("says 1 round, and N rounds otherwise", () => {
+    expect(roundsNote(1)).toMatch(/^1 round at this passage's penalty\./);
+    expect(roundsNote(2)).toMatch(/^2 rounds at this passage's penalty\./);
+    expect(roundsNote(4)).toMatch(/^4 rounds at /);
   });
 });

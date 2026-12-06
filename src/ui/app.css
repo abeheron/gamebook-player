@@ -1164,6 +1164,11 @@ h2 {
   cursor: not-allowed;
 }
 
+/* P39: a muted choice does not answer the pointer: no hover or pressed tint. */
+.choice:not(.forced):is(:disabled, [aria-disabled="true"]):is(:hover, :active, :focus) {
+  background: var(--panel);
+}
+
 /* P32: a locked choice keeps its section number, muted. */
 .choice:disabled .to {
   color: var(--muted);

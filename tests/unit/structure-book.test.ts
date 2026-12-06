@@ -7,6 +7,7 @@ import {
   FLAG,
   countDraft,
   draftToBook,
+  enemyCase,
   checkNotice,
   manualNotice,
   formatCounts,
@@ -34,7 +35,7 @@ describe("section structuring", () => {
     expect(counts).toEqual({ sections: 5, flagged: 1, choices: 4, tests: 1, fights: 1, missingDestinations: 1 });
     expect(formatCounts(counts)).not.toContain("lantern");
     const fight = draft.sections.find((section) => section.number === "5");
-    expect(fight?.fightName).toBe("PAPER MOTH");
+    expect(fight?.fightName).toBe("Paper moth");
     expect(fight?.fightRounds).toBe("2");
     expect(fight?.winTo).toBe("4");
     expect(fight?.loseTo).toBe("3");
@@ -69,7 +70,7 @@ describe("section structuring", () => {
       expect(built.book.id).toBe("the-copper-lantern");
       expect(built.book.sections[0]?.title).toBe("");
       expect(built.book.sections).toHaveLength(5);
-      expect(built.book.sections.find((entry) => entry.id === "5")?.combat?.label).toBe("PAPER MOTH");
+      expect(built.book.sections.find((entry) => entry.id === "5")?.combat?.label).toBe("Paper moth");
       expect(built.book.sections.find((entry) => entry.id === "2")?.test?.stat).toBe("talent");
     }
   });
@@ -149,7 +150,7 @@ describe("section structuring", () => {
       demoSystem,
     );
     const fight = draft.sections[0];
-    expect(fight?.fightName).toBe("MOTH");
+    expect(fight?.fightName).toBe("Moth");
     expect(fight?.fightRounds).toBe("3");
     expect(fight?.fightPenalty).toBe("−2");
     expect(fight?.flags).toEqual([]);
@@ -1648,7 +1649,7 @@ describe("P39 Manual, fight win to choices, endings", () => {
       ["3", undefined],
     ]);
     expect(get("4")?.enter).toBeUndefined();
-    expect(get("3")).toMatchObject({ dieTable: true, combat: { label: "MARSH CAT", rounds: 1, modifier: -1 } });
+    expect(get("3")).toMatchObject({ dieTable: true, combat: { label: "Marsh cat", rounds: 1, modifier: -1 } });
     expect(get("3")?.combat?.then).toBeUndefined();
     expect(get("3")?.choices?.map((choice) => choice.label)).toEqual(["If you roll 1-3, turn to 6.", "If you roll 4-6, turn to 7."]);
     expect(get("5")).toMatchObject({ test: { success: { to: "6" } }, combat: { label: "Marsh wolf", then: "6", afterTest: true } });
@@ -1708,6 +1709,30 @@ describe("P39 Manual, fight win to choices, endings", () => {
     );
     expect(section(draft, "2")).toMatchObject({ fightName: "Salt bear", enemyFromText: true });
     expect(section(draft, "2").flags).not.toContain(FLAG.fightName);
+  });
+
+  it("sentence-cases an enemy name set in capitals, and keeps a mixed-case or typed name as it is", () => {
+    const draft = draftOf(
+      "1.",
+      "A heron as tall as a gatepost steps out of the shallows.",
+      "GREY HERON",
+      "2 rounds at -1.",
+      "If you win, turn to 2.",
+      "2.",
+      "Something stirs under the sluice boards.",
+      "Sluice eel",
+      "1 round at -2.",
+      "If you win, turn to 1.",
+    );
+    expect(section(draft, "1").fightName).toBe("Grey heron");
+    expect(section(draft, "2").fightName).toBe("Sluice eel");
+    expect(enemyCase("REED-WARDEN")).toBe("Reed-warden");
+    expect(enemyCase("Old Gull of the Dyke")).toBe("Old Gull of the Dyke");
+    // A name the player types in the review is stored as typed.
+    const typed = { ...draft, sections: draft.sections.map((entry) => (entry.number === "1" ? { ...entry, fightName: "GREY HERON" } : entry)) };
+    const built = draftToBook(typed, demoSystem);
+    if (!built.ok) throw new Error(built.error);
+    expect(built.book.sections.find((entry) => entry.id === "1")?.combat?.label).toBe("GREY HERON");
   });
 
   it("splits a paragraph longer than the format holds between sentences", () => {

@@ -1031,7 +1031,7 @@ function parseSection(
     passEdge,
     failEdge,
     testOptional: Boolean(preFight) && testOptional,
-    fightName: named,
+    fightName: enemyCase(named),
     fightRounds: validRounds(fightRounds) ? fightRounds : "",
     fightPenalty,
     winTo,
@@ -1070,6 +1070,16 @@ function fightKeywordBonuses(units: readonly string[], penalty: string): DraftKe
 }
 
 /** P39: the enemy a passage names as it attacks, such as "Marsh wolf". Empty when it names none. */
+/**
+ * P39: an enemy name the source sets in capitals reads in sentence case ("MARSH CAT" → "Marsh cat").
+ * A name that already has lower-case letters is kept as it is.
+ */
+export function enemyCase(name: string): string {
+  if (!/[A-Z]/.test(name) || /[a-z]/.test(name)) return name;
+  const lower = name.toLowerCase();
+  return lower.replace(/[a-z]/, (letter) => letter.toUpperCase());
+}
+
 function enemyInPassage(units: readonly string[]): string {
   for (const unit of units) {
     for (const match of unit.matchAll(ENEMY_SUBJECT)) {

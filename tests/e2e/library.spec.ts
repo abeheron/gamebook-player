@@ -59,7 +59,7 @@ test("converts a PDF through review, then an EPUB, and removes a book", async ({
   await page.getByTestId("review-add-test").click();
   await expect(page.getByTestId("review-pass")).toHaveAttribute("aria-label", "Pass → §");
   await page.getByTestId("review-section-4").click();
-  await expect(page.getByTestId("review-fight")).toHaveValue("PAPER MOTH");
+  await expect(page.getByTestId("review-fight")).toHaveValue("Paper moth");
   await expect(page.getByTestId("review-penalty")).toBeVisible();
   await expect(page.getByTestId("review-win")).toHaveAttribute("aria-label", "Win → §4");
   await page.getByTestId("review-section-3").click();
