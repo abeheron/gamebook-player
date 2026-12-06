@@ -45,12 +45,12 @@ test("converts a PDF through review, then an EPUB, and removes a book", async ({
   await expect(page.getByTestId("review-flag-3")).toHaveText("CHECK");
   await expect(page.getByTestId("review-page-ref")).toHaveText("Page 4 of this PDF");
   await expect(page.getByTestId("review-tally")).toContainText("5 sections");
-  await expect(page.getByTestId("review-still")).toHaveText("1 still flagged");
+  await expect(page.getByTestId("review-still")).toHaveText("1 to check");
   await expect(page.getByTestId("review-editor")).toContainText("Section number");
   await expect(page.getByTestId("review-title")).toHaveValue("");
   await expect(page.getByTestId("review-section-3")).toContainText("§4 The landing is empty.");
   await expect(page.getByTestId("review-reason")).toContainText("Destination §9 does not exist.");
-  await expect(page.getByTestId("review-unavailable")).toHaveText("Add to library stays unavailable while 1 section is still flagged.");
+  await expect(page.getByTestId("review-unavailable")).toHaveText("Add to library stays unavailable while 1 section needs checking.");
   const reasonColor = await page.getByTestId("review-reason").evaluate((node) => getComputedStyle(node).color);
   expect(reasonColor).toBe("rgb(138, 47, 29)");
   await page.getByTestId("review-section-0").click();
@@ -293,13 +293,13 @@ test("review puts the tracker and flagged checklist above the editor and hides t
     expect(await top(id)).toBeLessThan(await top("review-editor"));
   }
   await expect(page.getByTestId("review-tally")).toContainText("5 sections");
-  await expect(page.getByTestId("review-still")).toHaveText("1 still flagged");
+  await expect(page.getByTestId("review-still")).toHaveText("1 to check");
   await expect(page.getByTestId("review-flagged").locator(".section-row")).toHaveCount(1);
   await expect(page.getByTestId("review-flagged-3")).toContainText("§4 The landing is empty.");
   await expect(page.getByTestId("review-flagged-3").locator(".check-mark")).toHaveText("CHECK");
   expect(await page.getByTestId("review-flagged").evaluate((node) => getComputedStyle(node).maxHeight)).toBe("148px");
   await expect(page.getByTestId("review-add")).toBeDisabled();
-  await expect(page.getByTestId("review-unavailable")).toHaveText("Add to library stays unavailable while 1 section is still flagged.");
+  await expect(page.getByTestId("review-unavailable")).toHaveText("Add to library stays unavailable while 1 section needs checking.");
 
   await expect(page.getByTestId("review-list")).toContainText("All sections");
   await expect(page.getByTestId("review-list").locator(".section-row")).toHaveCount(5);

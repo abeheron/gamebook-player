@@ -1,6 +1,6 @@
 import { rollDice, rollDie, rollFaces, parseDice, type Rng } from "./dice";
 import { skillTestSuccess } from "./test-result";
-import { testTarget as targetFor, usedSkill } from "./target";
+import { keywordTerms, testTarget as targetFor, usedSkill } from "./target";
 import { choiceTests, failedChoiceTests, heldTestDef } from "./launched";
 import { applyEffects, cloneState, conditionHolds, initialSession, recordRoll } from "./state";
 import { advantageUsed, edgeNow, fightFor, fightLocked, fightTestResult } from "./fight-edge";
@@ -55,6 +55,8 @@ function enterSection(book: Book, system: SystemDef, state: GameState): GameStat
   if (state.fight && state.fight.sectionId !== state.sectionId) state.fight = null;
   // P38: failed choice tests belong to the visit. Arriving is a fresh attempt at every test.
   state.launched = null;
+  // P39: "Changed here" belongs to the visit on a Manual section.
+  if (state.edits && state.edits.sectionId !== state.sectionId) state.edits = null;
   state.forced = null;
   const enter = sectionMap(book).get(state.sectionId)?.enter;
   if (!enter) return state;
@@ -166,20 +168,37 @@ function sectionEffects(section: Section): Effect[] {
 }
 
 /**
- * The adventure is over here (P33): a fight with no defeat section was lost, or (P37) a test's
- * Wound took Vitality to 0.
+ * The adventure is over here (P33): a fight with no defeat section was lost, (P37) a test's Wound
+ * took Vitality to 0, or (P39) the player took Vitality to 0 by hand on a Manual section.
  */
 export function adventureOver(book: Book, state: GameState): boolean {
   const section = sectionMap(book).get(state.sectionId);
-  return section !== undefined && (lostHere(section, state) || woundedOut(section, state));
+  return section !== undefined && (lostHere(section, state) || woundedOut(section, state) || fellByHand(section, state));
 }
 
 /** How the adventure ended on this section, for the game-over card. Null while it goes on. */
-export function endedBy(book: Book, state: GameState): "fight" | "test-wound" | null {
+export function endedBy(book: Book, state: GameState): "fight" | "test-wound" | "manual" | null {
   const section = sectionMap(book).get(state.sectionId);
   if (!section) return null;
   if (lostHere(section, state)) return "fight";
-  return woundedOut(section, state) ? "test-wound" : null;
+  if (woundedOut(section, state)) return "test-wound";
+  return fellByHand(section, state) ? "manual" : null;
+}
+
+/** P39: the adventure is won here. The section is an ending, so a reload shows the card again. */
+export function adventureWon(book: Book, state: GameState): boolean {
+  return sectionMap(book).get(state.sectionId)?.ending === "won";
+}
+
+/** P39: Vitality at 0 on a Manual section, from a change the player made by hand. */
+function fellByHand(section: Section, state: GameState): boolean {
+  const vitality = state.stats[VITALITY];
+  return section.manual === true && vitality !== undefined && vitality <= 0;
+}
+
+/** P39: this section's fight has no single win destination and has been won here. */
+export function fightWon(section: Section, state: GameState): boolean {
+  return section.combat !== undefined && section.combat.then === undefined && fightFor(state, section.id)?.won === true;
 }
 
 function lostHere(section: Section, state: GameState): boolean {
@@ -241,7 +260,9 @@ export function undo(session: Session): Session {
 }
 
 export function visibleChoices(section: Section, state: GameState): Choice[] {
-  if (lostHere(section, state) || woundAtZero(section, state) || state.forced || !choicesOpen(section, state)) return [];
+  if (lostHere(section, state) || woundAtZero(section, state) || fellByHand(section, state) || state.forced || !choicesOpen(section, state)) return [];
+  // P39: on a Manual section every option is open.
+  if (section.manual) return [...(section.choices ?? [])];
   return (section.choices ?? []).filter((choice) => !choice.when || conditionHolds(choice.when, state, section));
 }
 
@@ -251,6 +272,8 @@ export function visibleChoices(section: Section, state: GameState): Choice[] {
  */
 export function choicesOpen(section: Section, state: GameState): boolean {
   const pending = state.pending;
+  // P39: a fight whose win opens the choices keeps them closed until it is won.
+  if (section.combat && section.combat.then === undefined) return !pending && fightWon(section, state);
   if (!pending) return true;
   // P37: while a Wound to 0 is held, the choices wait for the result to be taken or re-rolled.
   if (woundAtZero(section, state)) return false;
@@ -559,7 +582,7 @@ export function skipTest(session: Session, book: Book, system: SystemDef): Sessi
 export function tickFightBox(session: Session, book: Book, id: string, ticked: boolean): Session {
   const section = requireSection(book, session.state.sectionId);
   const box = section.combat?.unless?.find((entry) => entry.id === id);
-  if (!box || session.state.pending || adventureOver(book, session.state)) return session;
+  if (!box || session.state.pending || adventureOver(book, session.state) || fightWon(section, session.state)) return session;
   const current = fightFor(session.state, section.id);
   const list = (current?.ticked ?? []).filter((entry) => entry !== id);
   if (ticked) list.push(id);
@@ -592,6 +615,7 @@ export function rollCombatRound(session: Session, book: Book, system: SystemDef,
   if (adventureOver(book, session.state)) throw new Error("The adventure is over.");
   if (session.state.forced) throw new Error("This section's jump must be taken.");
   if (fightLocked(section, session.state)) throw new Error("Settle the test before the fight.");
+  if (fightWon(section, session.state)) throw new Error("This combat is already over.");
   const completed = completedRounds(session.state.pending, section.id);
   if (completed >= combat.rounds) throw new Error("This combat is already over.");
   const parsed = parseDice(combat.dice);
@@ -626,13 +650,15 @@ function judgeRound(start: GameState, combat: CombatDef, faces: readonly number[
   const rolled = rollFaces(parseDice(combat.dice), faces);
   const stat = start.stats[combat.stat];
   if (stat === undefined) throw new Error(`Missing stat ${combat.stat}`);
+  // P39: keyword bonuses count the keywords held as the round is rolled, as on a test (P38).
+  const bonus = keywordTerms(combat, start.keywords).reduce((sum, term) => sum + (term.held ? term.amount : 0), 0);
   return {
     id: combat.id,
     label: combat.label,
     dice: combat.dice,
     faces: rolled.faces,
     total: rolled.total,
-    success: rolled.total <= stat + (combat.modifier ?? 0),
+    success: rolled.total <= stat + (combat.modifier ?? 0) + bonus,
     ...(rerolls.length > 0 ? { rerolls: rerolls.map((entry) => ({ ...entry })) } : {}),
   };
 }
@@ -660,8 +686,12 @@ function resolveRound(start: GameState, section: Section, combat: CombatDef, rol
   } else if (nextRound >= combat.rounds) {
     // P37: a win's steps, such as a ticked box, apply as the fight is won, in the same turn.
     state = applyEffects(state, system, combat.win?.effects ?? []);
-    state.sectionId = combat.then;
     state.pending = null;
+    if (combat.then !== undefined) state.sectionId = combat.then;
+    else {
+      // P39: the win stays here, marked, and opens the section's choices.
+      state.fight = { ...(fightFor(state, section.id) ?? { sectionId: section.id, ticked: [] }), won: true };
+    }
   } else {
     const pending: PendingCombat = { kind: "combat", sectionId: section.id, round: nextRound };
     state.pending = pending;
@@ -816,6 +846,44 @@ function lastCombatRoll(rolls: readonly RollRecord[], combatId: string): number 
     if (rolls[index]?.id === combatId) return index;
   }
   return -1;
+}
+
+/** P39: the stats and pouch a player may change by hand on a Manual section. */
+export type SheetValue = "talent" | "vitality" | "gold";
+
+/** P39: the lowest and highest a hand change may take a value to. Gold has no ceiling. */
+export function sheetBounds(system: SystemDef, state: GameState, what: SheetValue): { min: number; max: number } {
+  if (what === "gold") return { min: 0, max: Number.MAX_SAFE_INTEGER };
+  const def = system.stats.find((stat) => stat.id === what);
+  if (!def) throw new Error(`Unknown stat ${what}`);
+  return { min: def.min, max: Math.min(def.max, state.maxima[what] ?? def.max) };
+}
+
+export function sheetValue(state: GameState, what: SheetValue): number {
+  return what === "gold" ? state.gold : (state.stats[what] ?? 0);
+}
+
+/**
+ * P39, Adjust your sheet: one step of Talent, Vitality or Gold, by hand, on a Manual section. The first
+ * change on a visit is a turn (one undo step); later changes on the same visit edit that step, so
+ * Undo turn takes back every change made here. Vitality at 0 ends the adventure (`adventureOver`).
+ */
+export function adjustSheet(session: Session, book: Book, system: SystemDef, what: SheetValue, by: 1 | -1): Session {
+  const section = requireSection(book, session.state.sectionId);
+  if (!section.manual) throw new Error("Only a Manual section changes the sheet by hand.");
+  if (adventureOver(book, session.state)) throw new Error("The adventure is over.");
+  const bounds = sheetBounds(system, session.state, what);
+  const now = sheetValue(session.state, what);
+  const next = Math.min(bounds.max, Math.max(bounds.min, now + by));
+  if (next === now) return session;
+  const state = cloneState(session.state);
+  if (what === "gold") state.gold = next;
+  else state.stats[what] = next;
+  const editing = session.state.edits?.sectionId === section.id;
+  if (editing) return { bookId: session.bookId, state, undo: session.undo };
+  const from = session.state;
+  state.edits = { sectionId: section.id, from: { talent: sheetValue(from, "talent"), vitality: sheetValue(from, "vitality"), gold: from.gold } };
+  return commit(session, state);
 }
 
 export function currentSection(book: Book, session: Session): Section {

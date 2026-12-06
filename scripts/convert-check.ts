@@ -4,7 +4,7 @@ import { basename } from "node:path";
 import { pathToFileURL } from "node:url";
 import { demoSystem } from "../src/format/demo";
 import { convertBytes, useNodePdf } from "../src/format/extract-book";
-import { countDraft, formatCounts } from "../src/format/structure-book";
+import { countDraft, formatCounts, routeDraft } from "../src/format/structure-book";
 
 const file = process.argv[2];
 if (!file) {
@@ -23,3 +23,14 @@ if (!result.ok) {
   process.exit(1);
 }
 process.stdout.write(`${formatCounts(countDraft(result.draft))}\n`);
+// P39: how each section will play. Section numbers only, never passage text.
+const routing = routeDraft(result.draft, demoSystem);
+const lines: [string, string[]][] = [
+  ["fight win to choices, wired", routing.fightWinChoices],
+  ["enemy name from the text, wired", routing.enemyFromText],
+  ["play manually", routing.manual],
+  ["ending: you won", routing.won],
+  ["back matter", routing.backMatter],
+  ["blocks import", routing.blocksImport],
+];
+for (const [label, list] of lines) process.stdout.write(`${label}: ${list.length}${list.length > 0 ? ` (${list.join(", ")})` : ""}\n`);

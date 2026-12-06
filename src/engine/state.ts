@@ -25,6 +25,7 @@ export function initialState(sectionId: string, character: Character): GameState
     forced: null,
     skipped: [],
     launched: null,
+    edits: null,
   };
 }
 

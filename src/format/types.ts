@@ -76,6 +76,16 @@ export interface Choice {
   test?: TestDef;
   when?: Condition;
   effects?: Effect[];
+  /**
+   * P39, only on a Manual section: the keyword this option's line asks for. The option stays open
+   * either way; a line under it says whether the player has it.
+   */
+  asks?: { keyword: string; label: string };
+  /**
+   * P39, only on a Manual section: the option is a destination the importer held only in a field, not
+   * in the passage text, such as "the way on after the fight". Shown as a muted second line.
+   */
+  source?: string;
 }
 
 /** P38: "+1 if you have the keyword X". Counted when the dice are rolled, from the keywords held then. */
@@ -148,7 +158,13 @@ export interface CombatDef {
   wound: { stat: string; amount: number; defeatAtOrBelow: number };
   /** Where a defeat sends the player. Absent means defeat ends the adventure. */
   defeatSection?: string;
-  then: string;
+  /**
+   * Where a win turns. P39: absent means a win stays on the section and opens its choices ("If you win,
+   * you can go on. If you want to head east, turn to N …"); the section then needs choices.
+   */
+  then?: string;
+  /** P39: bonuses for keywords the player holds when a round is rolled, the same shape as on a test. */
+  keywordBonuses?: KeywordBonus[];
   /**
    * The fight waits until the section's test is settled (P35). Set exactly when the section also has
    * a test: the test comes first, and its results say how the fight is fought, or skip it.
@@ -186,7 +202,11 @@ export interface SectionEnter {
   effects?: Effect[];
 }
 
-/** A section's exit is choices, a test, a test with choices beside it, a combat, or a test before a combat. */
+/**
+ * A section's exit is choices, a test, a test with choices beside it, a combat, a test before a combat,
+ * or (P39) a combat whose win opens the section's choices. P39: a Manual section has only choices; an
+ * ending and back matter have no exit at all.
+ */
 export interface Section {
   id: string;
   title: string;
@@ -196,6 +216,18 @@ export interface Section {
   test?: TestDef;
   combat?: CombatDef;
   illustration?: Illustration;
+  /**
+   * P39: the section is played by hand. The importer could not wire it, so the app runs no test, fight,
+   * enter jump or win step here: every section the text mentions is an open choice, and the player may
+   * adjust Talent, Vitality and Gold. Set at import, never by the player.
+   */
+  manual?: true;
+  /** P39: the choices are a die table ("If you roll 1–2, turn to N"); the player rolls one die by hand. */
+  dieTable?: true;
+  /** P39: the adventure is won here. The section has no way on. */
+  ending?: "won";
+  /** P39: an index or acknowledgments after the story. Kept, never offered as a choice, never played. */
+  backMatter?: true;
 }
 
 export interface Book {
@@ -288,6 +320,17 @@ export interface FightState {
   roll?: RollRecord;
   /** Ids of the fight's `unless` boxes the player has ticked. */
   ticked: string[];
+  /** P39: a fight with no `then` was won and the win taken. Its choices are open. */
+  won?: true;
+}
+
+/**
+ * P39: hand changes on a Manual section this visit. `from` is the sheet before the first change, so
+ * "Changed here" is rebuilt from the saved state. Cleared when the player leaves the section.
+ */
+export interface SheetEdits {
+  sectionId: string;
+  from: { talent: number; vitality: number; gold: number };
 }
 
 /** The starting weapon is stored by type only. It has no name or bonus. */
@@ -346,6 +389,8 @@ export interface GameState {
   skipped: SkipNote[];
   /** P38: this section's settled failed choice tests. Null when there are none. */
   launched: LaunchedTests | null;
+  /** P39: hand changes made on this Manual section. Null when there are none. */
+  edits: SheetEdits | null;
 }
 
 export interface Session {

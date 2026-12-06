@@ -2,7 +2,7 @@
   import { convertBytes } from "../format/extract-book";
   import { exploredLabel, sectionCount } from "../format/import-book";
   import { prepareBrowserPdf } from "../format/pdf-browser";
-  import { draftToBook, type DraftBook } from "../format/structure-book";
+  import { draftToBook, isManual, sectionsToCheck, type DraftBook } from "../format/structure-book";
   import type { Book, SystemDef } from "../format/types";
   import Review from "./Review.svelte";
 
@@ -107,7 +107,7 @@
     }
     steps = labels.map((_, index) => (index < 3 ? "ok" : "wait"));
     draft = result.draft;
-    focus = Math.max(0, result.draft.sections.findIndex((section) => section.flags.length > 0 && !section.checked));
+    focus = Math.max(0, result.draft.sections.findIndex((section) => isManual(section)));
     reviewKey += 1;
     message = "Review and correct.";
     busy = false;
@@ -115,7 +115,8 @@
 
   async function addDraft(): Promise<void> {
     if (!draft || busy) return;
-    if (draft.sections.some((section) => section.flags.length > 0 && !section.checked)) return;
+    // P39: flagged sections play manually; only a section that cannot be built blocks the import.
+    if (sectionsToCheck(draft, system).length > 0) return;
     busy = true;
     const built = draftToBook(draft, system);
     if (!built.ok) {
@@ -199,7 +200,7 @@
   </div>
   {#if draft}
     {#key reviewKey}
-      <Review {draft} {focus} {busy} onChange={(next) => (draft = next)} onFocus={(index) => (focus = index)} onAdd={() => void addDraft()} />
+      <Review {draft} {system} {focus} {busy} onChange={(next) => (draft = next)} onFocus={(index) => (focus = index)} onAdd={() => void addDraft()} />
     {/key}
   {:else}
     <div class="grid2">

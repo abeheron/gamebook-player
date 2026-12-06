@@ -8,27 +8,36 @@ const pages = readFileSync(resolve(root, "copper-lantern.txt"), "utf8").split("\
 
 mkdirSync(root, { recursive: true });
 
-const pdf = await PDFDocument.create();
-pdf.setTitle("The Copper Lantern");
-pdf.setAuthor("Original sample");
-const font = await pdf.embedFont(StandardFonts.Helvetica);
-for (const pageText of pages) {
-  const page = pdf.addPage([612, 792]);
-  let y = 740;
-  for (const line of pageText.split("\n")) {
-    const text = line.trim();
-    if (!text) {
-      y -= 16;
-      continue;
+await writePdf("copper-lantern.pdf", "The Copper Lantern", pages);
+// P39: an original draft with a Manual section, a fight whose win opens a die table, an unnamed enemy, an ending and back matter.
+await writePdf("salt-marsh-p39.pdf", "The Salt Marsh Draft", readFileSync(resolve(root, "salt-marsh-p39.txt"), "utf8").split("\f"));
+
+async function writePdf(name: string, title: string, texts: string[]): Promise<void> {
+  const pdf = await PDFDocument.create();
+  pdf.setTitle(title);
+  pdf.setAuthor("Original sample");
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  for (const pageText of texts) {
+    const page = pdf.addPage([612, 792]);
+    let y = 740;
+    for (const line of pageText.split("\n")) {
+      const text = line.trim();
+      if (!text) {
+        y -= 16;
+        continue;
+      }
+      const size = /^\d{1,4}\.$/.test(text) ? 16 : 12;
+      // A line wider than the page is wrapped between words, as a printed page would.
+      for (const piece of wrap(text, (value) => font.widthOfTextAtSize(value, size), 468)) {
+        const width = font.widthOfTextAtSize(piece, size);
+        const x = /^\d{1,4}\.$/.test(piece) ? (612 - width) / 2 : 72;
+        page.drawText(piece, { x, y, size, font });
+        y -= 22;
+      }
     }
-    const size = /^\d{1,4}\.$/.test(text) ? 16 : 12;
-    const width = font.widthOfTextAtSize(text, size);
-    const x = /^\d{1,4}\.$/.test(text) ? (612 - width) / 2 : 72;
-    page.drawText(text, { x, y, size, font });
-    y -= 22;
   }
+  writeFileSync(resolve(root, name), await pdf.save());
 }
-writeFileSync(resolve(root, "copper-lantern.pdf"), await pdf.save());
 
 const blank = await PDFDocument.create();
 blank.addPage([612, 792]);
@@ -88,6 +97,20 @@ ${body}
   });
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, await zip.generateAsync({ type: "nodebuffer" }));
+}
+
+function wrap(text: string, measure: (value: string) => number, max: number): string[] {
+  const lines: string[] = [];
+  let current = "";
+  for (const word of text.split(" ")) {
+    const next = current ? `${current} ${word}` : word;
+    if (current && measure(next) > max) {
+      lines.push(current);
+      current = word;
+    } else current = next;
+  }
+  if (current) lines.push(current);
+  return lines;
 }
 
 function escapeXml(value: string): string {

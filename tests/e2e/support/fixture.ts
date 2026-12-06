@@ -43,3 +43,13 @@ export const P37_FIXTURE_URL = "/?fixture=p37";
  * landing. Not linked anywhere.
  */
 export const P38_FIXTURE_URL = "/?fixture=p38";
+
+/**
+ * Opens The Salt Marsh, P39 edition (original sample text), on the landing (§200), with the P35 hero
+ * (Climbing and Swimming +2, Talent 9, Vitality 3, 10 gp) (P39). From the landing: Manual sections §210,
+ * §220 (a line that asks for Reed-mark) and §230; fights whose win opens the choices, §240 and §250 (−3,
+ * −2 with Salt-friend); and the You won ending, §260. "Let the reed-cutter mark your hand" gives Reed-mark
+ * on the way to §220, and "Share the dog-keeper's fire" gives Salt-friend on the way to §250. §270 is back
+ * matter, never offered. Not linked anywhere.
+ */
+export const P39_FIXTURE_URL = "/?fixture=p39";

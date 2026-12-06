@@ -3,7 +3,7 @@ import { TALENT } from "../engine/creation";
 import { SAVE_VERSION, type SaveRecord } from "./types";
 
 /**
- * Turns a version 1 to 7 save into version 8. A version 8 save is returned unchanged.
+ * Turns a version 1 to 8 save into version 9. A version 9 save is returned unchanged.
  * Saves before version 5 were the ready-made demo character: no trades and no chosen weapon.
  * They gain a Talent maximum at the starting Talent, a one-handed weapon, and no shield.
  * Saves before version 6 had no fight set-up (P35): every state gains `fight: null`. Their fight
@@ -12,6 +12,8 @@ import { SAVE_VERSION, type SaveRecord } from "./types";
  * and `skipped: []`. An older save that was moved straight through a ticked-box jump stays where it is.
  * Saves before version 8 had no choice tests (P38): every state gains `launched: null`. A held section
  * test keeps its shape; it has no `choiceId` and no picked skill.
+ * Saves before version 9 had no hand changes on a Manual section (P39): every state gains `edits: null`.
+ * A fight set-up keeps its shape; it was never marked won.
  */
 export function migrateSave(value: unknown, system: SystemDef, book: Book): SaveRecord | null {
   if (!isRecord(value) || typeof value.savedAt !== "string") return null;
@@ -22,7 +24,7 @@ export function migrateSave(value: unknown, system: SystemDef, book: Book): Save
     if (!bookmarks) return null;
     return { version: SAVE_VERSION, savedAt: value.savedAt, session: value.session, bookmarks };
   }
-  if (version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5 && version !== 6 && version !== 7) return null;
+  if (version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5 && version !== 6 && version !== 7 && version !== 8) return null;
   if (!isSession(value.session)) return null;
   const bookmarks = version >= 3 ? parseBookmarks(value.bookmarks, book) : [];
   if (!bookmarks) return null;
@@ -39,8 +41,14 @@ export function migrateSave(value: unknown, system: SystemDef, book: Book): Save
         state.skipped = [];
       });
   if (!held) return null;
-  const session = eachState(held, (state) => {
-    state.launched = null;
+  const launched = version >= 8
+    ? held
+    : eachState(held, (state) => {
+        state.launched = null;
+      });
+  if (!launched) return null;
+  const session = eachState(launched, (state) => {
+    state.edits = null;
   });
   if (!session) return null;
   return { version: SAVE_VERSION, savedAt: value.savedAt, session, bookmarks };

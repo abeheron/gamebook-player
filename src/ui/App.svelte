@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
-  import { demoBook, demoSystem, gladeBook, marshBook, p37Book, p38Book, ravineBook } from "../format/demo";
+  import { demoBook, demoSystem, gladeBook, marshBook, p37Book, p38Book, p39Book, ravineBook } from "../format/demo";
   import { exploredSections } from "../format/import-book";
   import type { Book, Character, Condition, GameState, Illustration, RollRecord, Session, TestDef } from "../format/types";
   import { fixtureCharacter, gladeCharacter, marshCharacter, p38Character } from "../engine/creation";
@@ -9,8 +9,8 @@
   import { autoRerolledDie, edgeNow, fightFor, fightLocked, fightTestResult } from "../engine/fight-edge";
   import { canRestore } from "../engine/restore";
   import { applyEffects, conditionHolds, initialSession } from "../engine/state";
-  import { acceptTest, adventureOver, choicesOpen, choose, combatRoundStart, currentSection, endedBy, holdTestRoll, keywordLabel, rerollCombatDie, rerollFinalRound, rerollTestDie, rollChoiceTest, rollCombatRound, selectTestDie, skipTest, startChoiceTest, startSession, takeJump, tickFightBox, undo, withSkips, woundHeld, type SkipMode } from "../engine/rules";
-  import { outcomeLabel, rerollOrder, skippedLine, stake, waitingLine } from "./fight-wording";
+  import { acceptTest, adjustSheet, adventureOver, adventureWon, choicesOpen, fightWon, sheetBounds, sheetValue, type SheetValue, choose, combatRoundStart, currentSection, endedBy, holdTestRoll, keywordLabel, rerollCombatDie, rerollFinalRound, rerollTestDie, rollChoiceTest, rollCombatRound, selectTestDie, skipTest, startChoiceTest, startSession, takeJump, tickFightBox, undo, withSkips, woundHeld, type SkipMode } from "../engine/rules";
+  import { BEFORE_WIN_WHY, fightKeywordLine, outcomeLabel, rerollOrder, skippedLine, stake, waitingLine, WON_LEAD } from "./fight-wording";
   import { skillAdjustment } from "../engine/skills";
   import { playDiceSound, stopDiceSound } from "./dice-audio";
   import { DICE_PREFS_KEY, parseStoredPrefs, resolveDicePrefs, withIllustration, withPref, withSkipMode, type IllustrationMode, type StoredDicePrefs } from "./dice-prefs";
@@ -23,6 +23,8 @@
   import Combat from "./Combat.svelte";
   import Creation from "./Creation.svelte";
   import GameOver from "./GameOver.svelte";
+  import Manual from "./Manual.svelte";
+  import YouWon from "./YouWon.svelte";
   import IllustrationViewer from "./IllustrationViewer.svelte";
   import Reader from "./Reader.svelte";
   import Library from "./Library.svelte";
@@ -31,7 +33,7 @@
   import Sheet from "./Sheet.svelte";
   import SkillTest from "./SkillTest.svelte";
   import { formatSaveClock, noteKind, readSaveHook, SAVING_DELAY_MS, type SettledSave } from "./save-status";
-  import { allFailedReason, blockedBecause, FAILED_TEST_WHY, FIGHT_OVER_WHY, formulaTerms, gameOverLine, keywordBonusLine, missingKeywordReason, mustGoReason, PICK_TEST_HINT, plainReason, resultTerms, rollFormula, rolledWithLine, sectionTitle, skippedNote, statLabel, testName, testOptionLabel, ticksOnSection, woundHeldHint, woundOverLine, WOUND_HELD_STAKE, WOUND_OVER_WHY, type ReasonText } from "./wording";
+  import { allFailedReason, blockedBecause, FAILED_TEST_WHY, FIGHT_OVER_WHY, formulaTerms, gameOverLine, keywordBonusLine, missingKeywordReason, mustGoReason, PICK_TEST_HINT, plainReason, resultTerms, rolledWithLine, sectionTitle, skippedNote, statLabel, testName, testOptionLabel, ticksOnSection, woundHeldHint, woundOverLine, WOUND_HELD_STAKE, WOUND_OVER_WHY, askLine, changedTerms, DIE_TABLE_LINE, lowerWhy, MANUAL_OVER_WHY, raiseWhy, wonLine, type ReasonText } from "./wording";
 
   type ViewName = "read" | "sheet" | "test" | "log" | "rules" | "library";
   type ViewMark = { view: ViewName; scroll: number };
@@ -121,12 +123,13 @@
    * a keyword-gated choice, a keyword skip and a ticked-box jump, and a test Wound that ends the adventure.
    * ?fixture=p38 opens The Salt Marsh (P38 edition) on its landing: tests started from options, a way out
    * after every test fails, a test with two skills to pick from, keyword bonuses, and a choice test whose
-   * Wound ends the adventure (§160).
+   * Wound ends the adventure (§160). ?fixture=p39 opens The Salt Marsh (P39 edition) on its landing (§200):
+   * Manual sections, fights whose win opens the choices, a keyword bonus on a fight, and a You won ending.
    * Players never see these books: they are not Library cards, and a plain first launch has no book in play.
    */
   const fixtureName = typeof location !== "undefined" ? new URLSearchParams(location.search).get("fixture") : null;
   const testFixture =
-    fixtureName === "demo" || fixtureName === "p32" || fixtureName === "p33" || fixtureName === "p35" || fixtureName === "p37" || fixtureName === "p38";
+    fixtureName === "demo" || fixtureName === "p32" || fixtureName === "p33" || fixtureName === "p35" || fixtureName === "p37" || fixtureName === "p38" || fixtureName === "p39";
   const fixtureBook =
     fixtureName === "p32"
       ? gladeBook
@@ -138,7 +141,9 @@
             ? p37Book
             : fixtureName === "p38"
               ? p38Book
-              : demoBook;
+              : fixtureName === "p39"
+                ? p39Book
+                : demoBook;
   const fixtureHero =
     fixtureName === "p32"
       ? gladeCharacter
@@ -148,7 +153,9 @@
           ? gladeCharacter
           : fixtureName === "p38"
             ? p38Character
-            : fixtureCharacter;
+            : fixtureName === "p39"
+              ? marshCharacter
+              : fixtureCharacter;
 
   /** Keeps the derived views valid while no game is running. It is never shown or saved. */
   function placeholder(target: Book): Session {
@@ -278,7 +285,10 @@
    */
   const shownState = $derived.by<GameState>(() => {
     const effects = section.combat?.win?.effects;
-    if (!effects || arrival?.kind !== "combat" || arrival.session.state.sectionId !== section.combat?.then) return session.state;
+    if (!effects || arrival?.kind !== "combat") return session.state;
+    // P39: a win with no single destination stays here, marked won, while it is held.
+    const winning = section.combat?.then === undefined ? fightWon(section, arrival.session.state) : arrival.session.state.sectionId === section.combat?.then;
+    if (!winning) return session.state;
     return applyEffects($state.snapshot(session.state) as GameState, demoSystem, effects);
   });
   const mentionedTicks = $derived(
@@ -326,7 +336,7 @@
     })),
   );
   /** Boxes are set before round 1, and not once the fight is over. */
-  const boxesOpen = $derived(!arrival && session.state.pending === null && !adventureOver(book, session.state));
+  const boxesOpen = $derived(!arrival && session.state.pending === null && !adventureOver(book, session.state) && !fightWon(section, session.state));
   const heldTest = $derived(
     session.state.pending?.kind === "test" && session.state.pending.sectionId === section.id ? session.state.pending : null,
   );
@@ -374,6 +384,8 @@
         if (forced) because = mustGoReason(forced.because, forced.to);
         else if (arrival) because = plainReason("Take the turn from this roll first.");
         else if (failed) because = plainReason(FAILED_TEST_WHY);
+        // P39: a fight whose win opens the choices keeps them muted until it is won.
+        else if (section.combat && section.combat.then === undefined && !fightWon(section, session.state)) because = plainReason(BEFORE_WIN_WHY);
         // A held result that names a section must be taken first (P37: a muted control gives a reason).
         else if (!open && !picked) because = plainReason("Take the turn from this roll first.");
         else if (!meets && choice.when?.op === "keyword") because = missingKeywordReason(choice.when.label ?? keywordLabel(book, choice.when.id));
@@ -434,12 +446,74 @@
     }),
   );
   const testRolledWith = $derived(activeTest?.skills && heldTest?.skill ? rolledWithLine(skillLabel(heldTest.skill)) : "");
+  /** P39: the fight's formula as terms; a keyword bonus the player holds is a bold term, as on a test (P38). */
   const combatFormula = $derived.by(() => {
     const combat = section.combat;
-    if (!combat) return "";
+    if (!combat) return [];
     const value = session.state.stats[combat.stat];
-    return rollFormula(combat.dice, statLabel(demoSystem, combat.stat), value ?? 0, combat.modifier ?? 0);
+    const held = keywordTerms(combat, session.state.keywords).filter((term) => term.held);
+    return formulaTerms(combat.dice, statLabel(demoSystem, combat.stat), value ?? 0, combat.modifier ?? 0, undefined, held);
   });
+  /** P39: one line per keyword bonus on the fight, held (ok colour) or not (muted). */
+  const combatKeywordLines = $derived.by(() => {
+    const combat = section.combat;
+    if (!combat) return [];
+    return keywordTerms(combat, session.state.keywords).map((term) => ({
+      ...fightKeywordLine(combat.modifier ?? 0, term.amount, term.label, term.held),
+      held: term.held,
+    }));
+  });
+  /** P39: a fight with no single win destination, won and taken. Its card stays as a record. */
+  const wonFight = $derived(!arrival && fightWon(section, session.state));
+  /** P39: the fight's win opens these choices. */
+  const winOpensChoices = $derived(Boolean(section.combat && section.combat.then === undefined && section.choices));
+  /** P39: the die-table line under a die table's choices. */
+  const dieLine = $derived(section.dieTable ? DIE_TABLE_LINE : "");
+  /** P39: the section is played by hand. */
+  const manual = $derived(section.manual === true);
+  /** P39: every option on a Manual section is open; a line that asks for a keyword says whether the player has it. */
+  const manualRows = $derived(
+    (section.manual ? (section.choices ?? []) : []).map((choice) => {
+      const asks = choice.asks;
+      const held = asks ? session.state.keywords.some((keyword) => keyword.id === asks.keyword) : false;
+      return {
+        id: choice.id,
+        label: choice.label,
+        to: choice.to ?? "",
+        available: true,
+        because: null,
+        ...(choice.source ? { source: choice.source } : {}),
+        ...(asks ? { hint: { ...askLine(asks.label, held), held } } : {}),
+      };
+    }),
+  );
+  /** P39, Adjust your sheet: Talent, Vitality and Gold, each with a reason when a control is muted. */
+  const adjustRows = $derived.by(() => {
+    if (!section.manual) return [];
+    const state = session.state;
+    return (["talent", "vitality", "gold"] as const).map((id) => {
+      const bounds = sheetBounds(demoSystem, state, id);
+      const value = sheetValue(state, id);
+      const label = id === "gold" ? "Gold" : statLabel(demoSystem, id);
+      const canLower = value > bounds.min;
+      const canRaise = value < bounds.max;
+      const why = !canLower ? lowerWhy(id, label) : !canRaise ? raiseWhy(label, bounds.max) : "";
+      return { id, label, value, canLower, canRaise, why, ...(id === "gold" ? { unit: "gp" } : {}) };
+    });
+  });
+  /** P39: "Talent −1, Vitality −2", rebuilt from the saved state, so it survives a reload. */
+  const changedHere = $derived.by(() => {
+    const edits = session.state.edits;
+    if (!edits || edits.sectionId !== section.id) return "";
+    return changedTerms(
+      (["talent", "vitality", "gold"] as const).map((id) => ({
+        label: id === "gold" ? "Gold" : statLabel(demoSystem, id),
+        by: sheetValue(session.state, id) - edits.from[id],
+      })),
+    );
+  });
+  /** P39: the adventure is won on this section. Derived, so a reload shows the card again. */
+  const wonGame = $derived(phase === "play" && adventureWon(book, session.state));
   const heldRoll = $derived<RollRecord | null>(heldTest?.roll ?? null);
   /** The roll the test card shows: the held roll, or the settled roll of a test before a fight. */
   const shownTestRoll = $derived<RollRecord | null>(heldRoll ?? (preFight ? (fightFor(session.state, section.id)?.roll ?? null) : null));
@@ -485,7 +559,10 @@
    */
   const gameOver = $derived(phase === "play" && !arrival && adventureOver(book, session.state));
   const overLines = $derived.by(() => {
-    if (endedBy(book, session.state) === "test-wound") return { happened: woundOverLine(section.id), why: WOUND_OVER_WHY };
+    const ended = endedBy(book, session.state);
+    if (ended === "test-wound") return { happened: woundOverLine(section.id), why: WOUND_OVER_WHY };
+    // P39: Vitality to 0 by hand on a Manual section.
+    if (ended === "manual") return { happened: woundOverLine(section.id), why: MANUAL_OVER_WHY };
     return { happened: gameOverLine(section.id, section.combat?.label ?? ""), why: FIGHT_OVER_WHY };
   });
   const defeated = $derived(
@@ -782,7 +859,8 @@
     startRoll(roll?.faces ?? [], () => {
       // P35: after an automatic re-roll (Disadvantage, a two-handed first 6), the new die is selected.
       combatSelected = autoRerolledDie(roll);
-      if (next.state.sectionId !== session.state.sectionId) arrival = { kind: "combat", session: next, base: before.state };
+      // P39: a win that stays here to open the choices is held too, so Fortune can still re-roll it.
+      if (next.state.sectionId !== session.state.sectionId || fightWon(section, next.state)) arrival = { kind: "combat", session: next, base: before.state };
       else session = next;
     }, undefined, "combat");
   }
@@ -820,7 +898,7 @@
     }
     startRoll(last.faces, () => {
       combatSelected = null;
-      if (next.state.sectionId !== session.state.sectionId) {
+      if (next.state.sectionId !== session.state.sectionId || fightWon(section, next.state)) {
         arrival = { kind: "combat", session: next, base };
       } else {
         arrival = null;
@@ -863,6 +941,12 @@
     session = land(arrival.session);
     arrival = null;
     commitBusy = false;
+  }
+
+  /** P39, Adjust your sheet: one step by hand. The first change on a visit is the turn Undo takes back. */
+  function onAdjust(what: SheetValue, by: 1 | -1): void {
+    if (!ready || commitBusy || diceRolling) return;
+    session = adjustSheet(plainSession(), book, demoSystem, what, by);
   }
 
   function onUndo(): void {
@@ -1102,16 +1186,28 @@
               onIllustrations={saveIllustration}
               onOpenArt={openViewer}
               testOpen={!forced}
+              {manual}
             />
             {#if forced}
               <!-- P37, Never skip: Continue is the only way on; the test, fight and choices are listed, disabled. -->
               <Choices rows={forcedRows} {ready} {onChoose} forcedTo={forced.to} onContinue={onTakeJump} />
+            {:else if manual}
+              <!-- P39: played by hand: a note, Adjust your sheet, and every section the text mentions, open. -->
+              <Manual rows={adjustRows} changed={changedHere} {ready} {onAdjust} />
+              <Choices rows={manualRows} {ready} {onChoose} lead="Choose:" footnote={dieLine} />
+            {:else if wonGame}
+              <!-- P39: the closing text stays; the You won card sits under it. -->
+              <YouWon happened={wonLine(section.id)} {ready} onNewGame={onNewGame} onLibrary={() => show("library")} />
             {:else}
               {#if (panelOpen || standingTest) && section.test}
                 {@render testCard(true)}
               {/if}
               {#if section.combat}
                 {@render fightCard()}
+                {#if winOpensChoices}
+                  <!-- P39: a won fight opens these; before the win they are muted with a reason. -->
+                  <Choices rows={choiceRows} {ready} {onChoose} lead={WON_LEAD} footnote={dieLine} />
+                {/if}
               {:else if launchedTests.length > 0}
                 <!-- P38: options that start their own tests; the picked one's card opens under it. -->
                 <Choices rows={choiceRows} {ready} {onChoose} lead="Choose:" onPick={onPickTest} card={launchedCard} />
@@ -1298,6 +1394,8 @@
     <Combat
       combat={section.combat}
       formula={combatFormula}
+      keywordLines={combatKeywordLines}
+      won={wonFight}
       round={(session.state.pending?.kind === "combat" ? session.state.pending.round : 0) + 1}
       rounds={section.combat.rounds}
       rolls={combatRolls}

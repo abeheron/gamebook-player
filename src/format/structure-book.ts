@@ -1,5 +1,5 @@
 import type { Book, Choice, CombatDef, Condition, Effect, FightEdge, KeywordBonus, Section, SectionEnter, SystemDef, TestBranch, TestDef } from "./types";
-import { BookValidationError, validateBook } from "./validate";
+import { BookValidationError, sectionDestinations, validateBook } from "./validate";
 
 export interface SourcePage {
   ref: string;
@@ -49,6 +49,9 @@ export interface DraftChoiceTest {
   /** Empty when a fail stays on the section. */
   failTo: string;
 }
+
+/** P39: how a section with no way on ends. "back" is back matter: kept, never offered, never played. */
+export type DraftEnding = "" | "won" | "back";
 
 /** A section the reader can correct before it is stored. */
 export interface DraftSection {
@@ -102,6 +105,12 @@ export interface DraftSection {
   keywordSkip: string;
   sawTest: boolean;
   sawFight: boolean;
+  /** P39: "If you have the keyword X, … the penalty is −2" on a fight. */
+  fightBonuses: DraftKeywordBonus[];
+  /** P39: the fight line named no enemy; the name was taken from the passage or the section leading in. */
+  enemyFromText: boolean;
+  /** P39: an ending ("won") or back matter ("back"). Only for a section with no way on. */
+  ending: DraftEnding;
   pageIndex: number;
   flags: string[];
   checked: boolean;
@@ -274,6 +283,12 @@ const BONUS_ONE = /^\s*,?\s*\(?\s*with an? \+(\d) bonus if you have the keyword 
 /** P38: "with a +1 bonus for each of the following keywords: Reed-mark, Ferry-pass and Salt-friend". */
 const BONUS_EACH =
   /^\s*,?\s*\(?\s*with an? \+(\d) bonus for each of the following keywords:?\s*([A-Z][A-Za-z-]{0,40}(?:\s*,\s*[A-Z][A-Za-z-]{0,40})*(?:\s*,?\s*and\s+[A-Z][A-Za-z-]{0,40})?)\s*\)?/;
+/** P39: "If you have the keyword X, … reduce the penalty to -2" or "… the penalty is −2" on a fight. */
+const FIGHT_KEYWORD = /\bif you have the keyword ([A-Z][A-Za-z-]{0,40}),?[^.;]*?\b(?:(?:reduce|lower)s? (?:the|this|your) penalty to|the penalty is(?: only)?)\s*([−-]?\d+)/i;
+/** P39: an enemy the passage names as it attacks: "The marsh wolf snarls at you". Generic words are not names. */
+const ENEMY_SUBJECT =
+  /\b[Tt]he ((?:[a-z]+[ -]){0,2}[a-z]+) (?:roars|snarls|growls|hisses|charges|attacks|lunges|leaps|springs|bounds|rushes|snaps|bellows|howls|shrieks|screeches|swoops|strikes)\b/g;
+const GENERIC_ENEMY = /^(?:creature|monster|thing|animal|enemy|foe|attacker)$/i;
 const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 
 /** Turn extracted pages into a draft. Uncertain structure is flagged, not guessed. */
@@ -299,6 +314,8 @@ export function structurePages(
     }
   });
   const sections = raws.map((raw) => parseSection(raw, system));
+  nameFromLeadIn(sections, raws);
+  noteEndings(sections);
   noteNumbering(sections);
   noteMissingDestinations(sections);
   return {
@@ -338,6 +355,107 @@ export function formatCounts(counts: ConvertCounts): string {
     `fights: ${counts.fights}`,
     `missing destinations: ${counts.missingDestinations}`,
   ].join("\n");
+}
+
+/**
+ * P39: a section plays manually when it is still flagged and not marked as checked, or when it has no way
+ * on and is neither an ending nor back matter ("Not an ending" in the review).
+ */
+export function isManual(section: DraftSection): boolean {
+  if (section.ending && noWayOn(section)) return false;
+  if (noWayOn(section)) return true;
+  return section.flags.length > 0 && !section.checked;
+}
+
+/** P39: where a destination held only in a field came from, for "Turn to §N." on a Manual section. */
+const FIELD_SOURCE = {
+  win: "the way on after the fight",
+  lose: "the losing section of the fight",
+  pass: "the way on after a pass",
+  fail: "the way on after a fail",
+  choiceFail: "the way on after a failed test",
+  tick: "the jump when the box above is ticked",
+  keyword: "the jump for a keyword",
+} as const;
+
+/**
+ * P39: every section a Manual section mentions: each "turn to N" left in the passage, then the choices, in
+ * the order of the text, then every destination the draft holds only in a field (win, lose, pass, fail, a
+ * choice test's fail, enter jumps), so none is dropped. Each destination is listed once.
+ */
+export function manualMentions(section: DraftSection): { label: string; to: string; source?: string; keyword?: string }[] {
+  const list: { label: string; to: string; source?: string; keyword?: string }[] = [];
+  const add = (label: string, to: string, source?: string) => {
+    const target = to.trim();
+    if (!target || list.some((entry) => entry.to === target)) return;
+    const keyword = source ? undefined : /\bkeyword ([A-Z][A-Za-z-]{0,40})\b/.exec(label)?.[1];
+    list.push({ label: clip(label.trim() || `Turn to §${target}.`, 160), to: target, ...(source ? { source } : {}), ...(keyword ? { keyword } : {}) });
+  };
+  for (const paragraph of section.passage.split(/\n\n+/)) {
+    for (const unit of paragraph.replace(/\s+/g, " ").split(/(?<=[.!?]['"’”)]*)\s+/)) {
+      for (const segment of turnSegments(unit)) add(segment, TURN.exec(segment)?.[1] ?? "");
+    }
+  }
+  for (const choice of section.choices) {
+    add(choice.label, choice.to);
+    if (choice.test?.failTo) add(`Turn to §${choice.test.failTo}.`, choice.test.failTo, FIELD_SOURCE.choiceFail);
+  }
+  const fields: [string, string][] = [
+    [section.winTo, FIELD_SOURCE.win],
+    [section.loseTo, FIELD_SOURCE.lose],
+    [section.passTo, FIELD_SOURCE.pass],
+    [section.failTo, FIELD_SOURCE.fail],
+    [section.tickTo, FIELD_SOURCE.tick],
+    [section.keywordTo, FIELD_SOURCE.keyword],
+  ];
+  for (const [to, source] of fields) if (to.trim()) add(`Turn to §${to.trim()}.`, to, source);
+  return list;
+}
+
+/** P39: the routing counts and lists convert:check prints. Section numbers only, never text. */
+export interface DraftRouting {
+  fightWinChoices: string[];
+  enemyFromText: string[];
+  manual: string[];
+  won: string[];
+  backMatter: string[];
+  blocksImport: string[];
+}
+
+export function routeDraft(draft: DraftBook, system: SystemDef): DraftRouting {
+  const routing: DraftRouting = { fightWinChoices: [], enemyFromText: [], manual: [], won: [], backMatter: [], blocksImport: [] };
+  const blocked = new Set(sectionsToCheck(draft, system));
+  for (const section of draft.sections) {
+    const number = section.number;
+    if (blocked.has(number)) routing.blocksImport.push(number);
+    if (section.ending === "won" && noWayOn(section)) routing.won.push(number);
+    else if (section.ending === "back" && noWayOn(section)) routing.backMatter.push(number);
+    else if (isManual(section)) routing.manual.push(number);
+    else {
+      if (section.sawFight && !section.winTo.trim() && section.choices.length > 0) routing.fightWinChoices.push(number);
+      if (section.enemyFromText) routing.enemyFromText.push(number);
+    }
+  }
+  return routing;
+}
+
+/**
+ * P39: sections that block Add to library: ones that cannot be built as they stand, or that send the
+ * player to a section that does not exist or to back matter. Flagged sections no longer block on their own.
+ */
+export function sectionsToCheck(draft: DraftBook, system: SystemDef): string[] {
+  const ids = new Set(draft.sections.map((section) => section.number.trim()));
+  const back = new Set(draft.sections.filter((section) => section.ending === "back" && noWayOn(section)).map((section) => section.number.trim()));
+  const list: string[] = [];
+  for (const section of draft.sections) {
+    const built = buildSection(section, system);
+    if (!built.ok) {
+      list.push(section.number);
+      continue;
+    }
+    if (sectionDestinations(built.section).some((to) => !ids.has(to) || back.has(to))) list.push(section.number);
+  }
+  return list;
 }
 
 export function draftToBook(draft: DraftBook, system: SystemDef): BuiltBook {
@@ -390,10 +508,18 @@ export function listLabel(number: string, passage: string): string {
   return `§${number} ${clipped}…`;
 }
 
-export function flaggedNotice(count: number): string {
+/** P39: replaces the old flagged notice. Flagged sections no longer block Add to library. */
+export function manualNotice(count: number): string {
   return count === 1
-    ? "Add to library stays unavailable while 1 section is still flagged."
-    : `Add to library stays unavailable while ${count} sections are still flagged.`;
+    ? "1 section will play manually. Correct it and mark it as checked to keep your wiring instead."
+    : `${count} sections will play manually. Correct one and mark it as checked to keep your wiring instead.`;
+}
+
+/** P39: a section that cannot be built, or that turns to a section that is not there, still blocks the import. */
+export function checkNotice(count: number): string {
+  return count === 1
+    ? "Add to library stays unavailable while 1 section needs checking."
+    : `Add to library stays unavailable while ${count} sections need checking.`;
 }
 
 /** Put each flag under the field it talks about. */
@@ -528,6 +654,8 @@ function parseSection(
   const boxJump = units.some((unit) => turnSegments(unit).some((segment) => TICK_JUMP.test(segment)));
   /** "If you survive, you press on." with "Turn to N" in a later sentence. */
   let pendingWin = false;
+  /** P39: a win link with a step the draft cannot hold, so its choices are not a plain win-to-choices fight. */
+  let winSteps = false;
   const problems = new Set<string>();
   const extra = new Set<"win" | "lose" | "pass" | "fail">();
   let passTo = "";
@@ -713,6 +841,7 @@ function parseSection(
       }
       if (TICK.test(segment)) problems.add(FLAG.tickCondition);
       if (outcome && !("to" in outcome)) extra.add(outcome.kind);
+      if (outcome && !("to" in outcome) && outcome.kind === "win" && outcome.steps) winSteps = true;
       const keyword = keywordGate(segment, keywordsNamed);
       choices.push({
         label: clip(segment, 160),
@@ -827,6 +956,8 @@ function parseSection(
   }
   if (midFight) edgeUnits.add(testIndex);
 
+  /** P39: a fight with no win link and at least one choice: a win opens the choices. */
+  const winChoices = sawFight && fights === 1 && tests === 0 && !sawTest && !winTo && choices.length > 0 && !launchedSection && !winSteps;
   if (sawFight) {
     if (!fightName) flags.push(FLAG.fightName);
     if (!validRounds(fightRounds)) flags.push(FLAG.fightRounds);
@@ -862,7 +993,7 @@ function parseSection(
     else if (!failTo && !withChoices && !preFight) flags.push(FLAG.noFail);
     if (problems.has(FLAG.secondFail)) flags.push(FLAG.secondFail);
   }
-  const modes = withChoices || preFight || launchedSection ? 1 : [sawFight, sawTest, choices.length > 0].filter(Boolean).length;
+  const modes = withChoices || preFight || launchedSection || winChoices ? 1 : [sawFight, sawTest, choices.length > 0].filter(Boolean).length;
   if (modes > 1) flags.push(FLAG.mixedExits);
   if (!sawFight && !sawTest && choices.length === 0) flags.push(FLAG.noExits);
   if (problems.has(FLAG.tickCondition)) flags.push(FLAG.tickCondition);
@@ -870,6 +1001,18 @@ function parseSection(
   if (tickTo && !tickOnEnter && !ticksBox && !choices.some((choice) => choice.tick)) flags.push(FLAG.tickNever);
   const passage = passageText(body);
   if (!passage) flags.push("This section has no passage.");
+  if (winChoices) {
+    // P39: a won fight opens the section's choices; each choice keeps its own sentence.
+    for (const flag of [FLAG.noWin, FLAG.winExtra, FLAG.mixedExits]) {
+      const at = flags.indexOf(flag);
+      if (at >= 0) flags.splice(at, 1);
+    }
+  }
+  const named = fightName || (sawFight ? enemyInPassage(units) : "");
+  if (sawFight && !fightName && named) {
+    const at = flags.indexOf(FLAG.fightName);
+    if (at >= 0) flags.splice(at, 1);
+  }
 
   return {
     number: raw.number,
@@ -888,7 +1031,7 @@ function parseSection(
     passEdge,
     failEdge,
     testOptional: Boolean(preFight) && testOptional,
-    fightName,
+    fightName: named,
     fightRounds: validRounds(fightRounds) ? fightRounds : "",
     fightPenalty,
     winTo,
@@ -902,10 +1045,40 @@ function parseSection(
     keywordSkip,
     sawTest,
     sawFight,
+    fightBonuses: sawFight ? fightKeywordBonuses(units, fightPenalty) : [],
+    enemyFromText: sawFight && !fightName && Boolean(named),
+    ending: "",
     pageIndex: raw.pageIndex,
     flags,
     checked: false,
   };
+}
+
+/** P39: "If you have the keyword X, … the penalty is −2" lowers the fight's penalty with that keyword. */
+function fightKeywordBonuses(units: readonly string[], penalty: string): DraftKeywordBonus[] {
+  const base = penaltyModifier(penalty);
+  if (base === undefined || base >= 0) return [];
+  const list: DraftKeywordBonus[] = [];
+  for (const unit of units) {
+    const found = FIGHT_KEYWORD.exec(unit);
+    if (!found?.[1] || !found[2]) continue;
+    const lowered = penaltyModifier(found[2]);
+    if (lowered === undefined || lowered <= base || lowered > 0) continue;
+    if (!list.some((entry) => entry.label === found[1])) list.push({ label: found[1], amount: lowered - base });
+  }
+  return list;
+}
+
+/** P39: the enemy a passage names as it attacks, such as "Marsh wolf". Empty when it names none. */
+function enemyInPassage(units: readonly string[]): string {
+  for (const unit of units) {
+    for (const match of unit.matchAll(ENEMY_SUBJECT)) {
+      const name = match[1] ?? "";
+      if (!name || GENERIC_ENEMY.test(name) || /\b(?:you|your)\b/i.test(name)) continue;
+      return clip(name.charAt(0).toUpperCase() + name.slice(1), 80);
+    }
+  }
+  return "";
 }
 
 /**
@@ -990,7 +1163,7 @@ function readOutcome(
   segment: string,
   sawFight: boolean,
   number: string,
-): { kind: "win" | "lose" | "pass" | "fail"; to: string; effects: Effect[] } | { kind: "win" | "lose" | "pass" | "fail" } | null {
+): { kind: "win" | "lose" | "pass" | "fail"; to: string; effects: Effect[] } | { kind: "win" | "lose" | "pass" | "fail"; steps?: true } | null {
   const strict: [RegExp, "win" | "lose" | "pass" | "fail"][] = [
     [WIN, "win"],
     [LOSE, "lose"],
@@ -1008,7 +1181,12 @@ function readOutcome(
   if (!tail?.[2]) return { kind: entry.kind };
   const steps = readEffects(tail[1] ?? "", number);
   // A test result and (P37) a fight win can hold the steps the draft stores. A loss cannot yet.
-  if (MECHANICS.test(steps.rest) || (entry.kind === "lose" && steps.effects.length > 0)) return { kind: entry.kind };
+  // P39: `steps` marks a link with a step the draft cannot hold, not just a condition such as "and are heading east".
+  if (MECHANICS.test(steps.rest) || (entry.kind === "lose" && steps.effects.length > 0)) {
+    // "you can either … or …" offers choices; it is not a step.
+    const choiceWords = /\b(?:either|or|choose|if|otherwise)\b/gi;
+    return MECHANICS.test(steps.rest.replace(choiceWords, "")) || steps.effects.length > 0 ? { kind: entry.kind, steps: true } : { kind: entry.kind };
+  }
   return { kind: entry.kind, to: tail[2], effects: steps.effects };
 }
 
@@ -1285,6 +1463,58 @@ function readEffects(text: string, number: string): { effects: Effect[]; rest: s
   return { effects: found.map((entry) => entry.effect), rest };
 }
 
+/**
+ * P39: a fight line with no enemy name takes the creature the section leading in names as it attacks,
+ * when its own passage names none. The name stays editable in the review, and is not flagged.
+ */
+function nameFromLeadIn(sections: DraftSection[], raws: readonly { lines: string[] }[]): void {
+  sections.forEach((section) => {
+    if (!section.sawFight || section.fightName) return;
+    for (const [index, other] of sections.entries()) {
+      if (other === section || !destinations(other).includes(section.number)) continue;
+      const name = enemyInPassage(joinKeywordLists(sentences(logicalLines(raws[index]?.lines ?? []))));
+      if (!name) continue;
+      section.fightName = name;
+      section.enemyFromText = true;
+      section.flags = section.flags.filter((flag) => flag !== FLAG.fightName);
+      return;
+    }
+  });
+}
+
+/** P39: no choices, no test, no fight and no destination in any field. */
+export function noWayOn(section: DraftSection): boolean {
+  return (
+    !section.sawTest &&
+    !section.sawFight &&
+    !section.testLabel.trim() &&
+    !section.fightName.trim() &&
+    section.choices.length === 0 &&
+    destinations(section).length === 0
+  );
+}
+
+/**
+ * P39: sections at the end of the book with no way on that nothing turns to are back matter (an index,
+ * acknowledgments). The last playable section, if it has no way on, is where the adventure is won. Any
+ * other section with no way on stays flagged.
+ */
+function noteEndings(sections: DraftSection[]): void {
+  const incoming = new Set(sections.flatMap((section) => destinations(section)));
+  let index = sections.length - 1;
+  for (; index > 0; index -= 1) {
+    const section = sections[index];
+    if (!section || !noWayOn(section) || incoming.has(section.number)) break;
+    section.ending = "back";
+    section.flags = section.flags.filter((flag) => flag !== FLAG.noExits);
+  }
+  const last = sections[index];
+  if (last && index > 0 && noWayOn(last)) {
+    last.ending = "won";
+    last.flags = last.flags.filter((flag) => flag !== FLAG.noExits);
+  }
+}
+
 function noteNumbering(sections: DraftSection[]): void {
   const counts = new Map<string, number>();
   for (const section of sections) counts.set(section.number, (counts.get(section.number) ?? 0) + 1);
@@ -1332,17 +1562,44 @@ function buildSection(section: DraftSection, system: SystemDef): { ok: true; sec
   const number = section.number.trim();
   const body = passageBody(section.passage);
   if (!body) return { ok: false, step: 5, error: `Section ${number || "?"} needs a passage.` };
-  // A fight needs a win section. With no lose section, losing ends the adventure.
-  const fightOn = Boolean(section.fightName.trim() && section.winTo.trim() && validRounds(section.fightRounds));
+  const plain = { id: number, title: clip(section.title.trim(), 120), body };
+  // P39: an ending and back matter have no way on.
+  if (section.ending === "won" && noWayOn(section)) return { ok: true, section: { ...plain, ending: "won" } };
+  if (section.ending === "back" && noWayOn(section)) return { ok: true, section: { ...plain, backMatter: true } };
+  if (isManual(section)) {
+    // P39: played by hand. Every section it mentions is an open choice; none of the draft's hooks run.
+    const mentions = manualMentions(section);
+    if (mentions.length > 12) return { ok: false, step: 5, error: `Section ${number} has too many choices.` };
+    const choices: Choice[] = mentions.map((mention, index) => ({
+      id: `c${index + 1}`,
+      label: mention.label,
+      to: mention.to,
+      ...(mention.keyword ? { asks: { keyword: mention.keyword.toLowerCase(), label: clip(mention.keyword, 80) } } : {}),
+      ...(mention.source ? { source: mention.source } : {}),
+    }));
+    if (choices.some((choice) => !/^[0-9]{1,6}$/.test(choice.to ?? ""))) return { ok: false, step: 5, error: `Section ${number} has a choice without words or a destination.` };
+    return {
+      ok: true,
+      section: {
+        ...plain,
+        manual: true,
+        ...(choices.length > 0 ? { choices } : {}),
+        ...(dieTable(choices) ? { dieTable: true as const } : {}),
+      },
+    };
+  }
   const passTo = section.passTo.trim();
   const failTo = section.failTo.trim();
   const choices = section.choices.filter((choice) => choice.label.trim() || choice.to.trim());
+  // A fight needs a win section, or (P39) choices that a win opens. With no lose section, losing ends the adventure.
+  const winChoices = !section.winTo.trim() && choices.length > 0 && !section.testLabel.trim() && !passTo && !failTo;
+  const fightOn = Boolean(section.fightName.trim() && (section.winTo.trim() || winChoices) && validRounds(section.fightRounds));
   // A test label, a destination, a result step or a fight edge is a test. Choices may sit beside a
   // test (P32). Beside a fight the test comes first and its results set up the fight or skip it (P35).
   const testOn = Boolean(
     section.testLabel.trim() || passTo || failTo || section.passEffects.length || section.failEffects.length || section.passEdge || section.failEdge,
   );
-  if (fightOn && choices.length > 0) {
+  if (fightOn && section.winTo.trim() && choices.length > 0) {
     return { ok: false, step: 5, error: `Section ${number} needs one exit: choices, a test, or a fight.` };
   }
   if (!fightOn && !testOn && choices.length === 0) {
@@ -1386,12 +1643,19 @@ function buildSection(section: DraftSection, system: SystemDef): { ok: true; sec
       ...(penalty === undefined ? {} : { modifier: penalty }),
       wound: { stat: "vitality", amount: 1, defeatAtOrBelow: 0 },
       ...(section.loseTo.trim() ? { defeatSection: section.loseTo.trim() } : {}),
-      then: section.winTo.trim(),
+      ...(section.winTo.trim() ? { then: section.winTo.trim() } : {}),
+      ...fightBonusFields(section.fightBonuses),
       ...(testOn ? { afterTest: true as const } : {}),
       ...(section.fightEdge ? { edge: section.fightEdge } : {}),
       ...(boxes.length > 0 ? { unless: boxes.slice(0, 4).map((label, index) => ({ id: `unless-${index + 1}`, label })) } : {}),
       ...(section.winEffects.length > 0 ? { win: { effects: section.winEffects.slice(0, 8) } } : {}),
     };
+    if (!testOn && !section.winTo.trim()) {
+      // P39: the win opens the section's choices, each with its own sentence.
+      const built = buildChoices(choices, number, tickTo, box);
+      if (!built.ok) return built;
+      return { ok: true, section: { ...base, combat, choices: built.choices, ...(dieTable(built.choices) ? { dieTable: true as const } : {}) } };
+    }
     if (!testOn) return { ok: true, section: { ...base, combat } };
   }
   if (testOn) {
@@ -1520,6 +1784,17 @@ function bonusFields(bonuses: readonly DraftKeywordBonus[]): Pick<TestDef, "keyw
     list.push({ keyword, label, amount: bonus.amount });
   }
   return list.length > 0 ? { keywordBonuses: list.slice(0, 6) } : {};
+}
+
+/** P39: keyword bonuses on a fight, the same shape as on a test. */
+function fightBonusFields(bonuses: readonly DraftKeywordBonus[]): Pick<CombatDef, "keywordBonuses"> {
+  const fields = bonusFields(bonuses);
+  return fields.keywordBonuses ? { keywordBonuses: fields.keywordBonuses } : {};
+}
+
+/** P39: two or more options read "If you roll 1–2, turn to N": the player rolls one die by hand. */
+function dieTable(choices: readonly Choice[]): boolean {
+  return choices.filter((choice) => DIE_ROLL.test(choice.label)).length >= 2;
 }
 
 /** P37: a keyword as the book prints it. The id matches "Gain the keyword X", which stores X in lower case. */
@@ -1749,10 +2024,28 @@ function passageBody(passage: string): string[] | null {
   const parts = passage
     .split(/\n\n+/)
     .map((part) => part.replace(/\s+/g, " ").trim())
-    .filter(Boolean);
+    .filter(Boolean)
+    // P39: a paragraph longer than the format holds is split between sentences, so a long passage never blocks the import.
+    .flatMap((part) => splitLong(part, 2000));
   if (parts.length < 1 || parts.length > 12) return null;
   if (parts.some((part) => part.length > 2000 || [...part].some((char) => char.charCodeAt(0) < 32))) return null;
   return parts;
+}
+
+/** Splits a paragraph between sentences into pieces of at most `max` characters. A sentence longer than that stays whole. */
+function splitLong(part: string, max: number): string[] {
+  if (part.length <= max) return [part];
+  const pieces: string[] = [];
+  let current = "";
+  for (const sentence of part.split(/(?<=[.!?]['"’”)]*)\s+/)) {
+    const next = current ? `${current} ${sentence}` : sentence;
+    if (next.length > max && current) {
+      pieces.push(current);
+      current = sentence;
+    } else current = next;
+  }
+  if (current) pieces.push(current);
+  return pieces;
 }
 
 function normalizePenalty(raw: string): string {
