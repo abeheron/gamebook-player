@@ -109,6 +109,11 @@ export const rulesSummary: readonly RuleSection[] = [
         status: "in-app",
       },
       {
+        text: "Win the fight and the way on opens, with any tick the section gives you. A section the app cannot run is played by hand, and you change your sheet yourself.",
+        page: "p. 10",
+        status: "in-app",
+      },
+      {
         text: "With Advantage you may re-roll any one die once per round, after any other re-rolls, and must take the second result.",
         page: "pp. 10–11",
         status: "in-app",
