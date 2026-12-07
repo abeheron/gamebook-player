@@ -44,13 +44,16 @@ export function formulaTerms(
   modifier = 0,
   skill?: { label: string; bonus: number },
   keywords: readonly { label: string; amount: number }[] = [],
+  armour: { label: string; penalty: number } | null = null,
 ): TextPart[][] {
   const terms: TextPart[][] = [[{ text: `${dice} ≤ ${statLabelText} ${statValue}` }]];
   if (modifier !== 0) terms.push([{ text: modifier > 0 ? `+ ${modifier}` : `− ${Math.abs(modifier)}` }]);
   if (skill) terms.push([{ text: skill.bonus > 0 ? `+ ${skill.bonus} ${skill.label}` : `− ${Math.abs(skill.bonus)} ${skill.label}` }]);
   for (const bonus of keywords) terms.push([{ text: `+ ${bonus.amount} ` }, { text: bonus.label, strong: true }]);
+  // P43: worn armour's full rating on Stealth, Swimming and Climbing: "− 2 (Medium armour)".
+  if (armour) terms.push([{ text: `− ${armour.penalty} (` }, { text: armour.label, strong: true }, { text: " armour)" }]);
   if (terms.length === 1) return terms;
-  const total = statValue + modifier + (skill?.bonus ?? 0) + keywords.reduce((sum, bonus) => sum + bonus.amount, 0);
+  const total = statValue + modifier + (skill?.bonus ?? 0) + keywords.reduce((sum, bonus) => sum + bonus.amount, 0) - (armour?.penalty ?? 0);
   terms.push([{ text: `= ${total}` }]);
   return terms;
 }
@@ -380,7 +383,16 @@ function signed(by: number): string {
  * gave 2, Talent stops at 9)", and a fight's first Wound adds ", poisoned by the first Wound" as plain words. Null when
  * nothing changed.
  */
-export function changedLine(changed: ChangedHere, talentFloor: number, talentMax = 0, vitalityMax = 0): ReasonText | null {
+/** P43: what Changed here needs to name armour, lasting changes and restores to the maximum. */
+export interface ChangedContext {
+  statName: (id: string) => string;
+  /** A lasting change by id, as it stands now, for its words. */
+  lasting: (id: string) => { stat: string; by: number; label: string; endsAt: readonly string[] | "manual" } | undefined;
+  /** The stat as tests use it now, for "Ended: Talent back to 9". */
+  effective: (stat: string) => number;
+}
+
+export function changedLine(changed: ChangedHere, talentFloor: number, talentMax = 0, vitalityMax = 0, context?: ChangedContext): ReasonText | null {
   const parts: { name: string; tail: string }[] = [];
   if (changed.short) parts.push({ name: `Gold ${signed(changed.gold)}`, tail: ` (the text asked for ${changed.short.asked}, you had ${changed.short.had})` });
   else if (changed.gold !== 0) parts.push({ name: `Gold ${signed(changed.gold)}`, tail: "" });
@@ -396,12 +408,35 @@ export function changedLine(changed: ChangedHere, talentFloor: number, talentMax
   } else if (changed.vitality !== 0) parts.push({ name: `Vitality ${signed(changed.vitality)}`, tail: "" });
   else if (changed.vitalityCeiling) parts.push({ name: `Vitality stays at ${vitalityMax}`, tail: ", its maximum" });
   for (const item of changed.items) parts.push({ name: item.label, tail: item.added ? " added" : " removed" });
-  const [head, ...more] = parts;
-  if (!head) return null;
+  // P43: restores to the maximum, armour, and lasting changes that start or end here, each its own sentence.
+  const sentences: { name: string; tail: string }[] = [];
+  const more = changed.more;
+  if (more && context) {
+    for (const entry of more.restored ?? []) {
+      const label = context.statName(entry.stat);
+      if (entry.to > entry.from) parts.push({ name: `${label} ${signed(entry.to - entry.from)}`, tail: "" });
+      else parts.push({ name: `${label} stays at ${entry.to}`, tail: ", its maximum" });
+    }
+    if (more.armour === "damaged") sentences.push({ name: "Armour damaged", tail: ": no protection until repaired." });
+    else if (more.armour === "repaired") sentences.push({ name: "Armour repaired", tail: "." });
+    else if (more.armour === "none") sentences.push({ name: "Armour damaged", tail: ": you wear no armour, so nothing changes." });
+    for (const id of more.started ?? []) {
+      const entry = context.lasting(id);
+      if (entry) sentences.push({ name: lastingName(context.statName(entry.stat), entry.by), tail: ` ${lastingWhen(entry.label, entry.endsAt).replace(/^./, (first) => first.toLowerCase())}` });
+    }
+    const ended = [...new Set((more.ended ?? []).map((entry) => entry.stat))];
+    for (const stat of ended) sentences.push({ name: "Ended", tail: `: ${context.statName(stat)} back to ${context.effective(stat)}.` });
+  }
   const last = parts[parts.length - 1];
   if (last && changed.notes.includes("poisonedByFirstWound")) last.tail += `, ${POISONED_NOTE}`;
   for (const part of parts) part.tail += part === last ? "." : ", ";
-  return { lead: "", name: head.name, tail: head.tail, ...(more.length > 0 ? { more } : {}) };
+  const all = [...parts, ...sentences];
+  all.forEach((part, index) => {
+    if (index < all.length - 1 && (index >= parts.length - 1)) part.tail += " ";
+  });
+  const [head, ...rest] = all;
+  if (!head) return null;
+  return { lead: "", name: head.name, tail: head.tail, ...(rest.length > 0 ? { more: rest } : {}) };
 }
 
 /** P42: the plain clause Changed here ends with when a fight's first Wound took Talent. */

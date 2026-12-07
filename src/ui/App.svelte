@@ -1,9 +1,15 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
-  import { demoBook, demoSystem, gladeBook, marshBook, p37Book, p38Book, p39Book, p40Book, p41Book, p42Book, ravineBook } from "../format/demo";
+  import { demoBook, demoSystem, gladeBook, marshBook, p37Book, p38Book, p39Book, p40Book, p41Book, p42Book, p43Book, ravineBook } from "../format/demo";
   import { exploredSections } from "../format/import-book";
-  import type { Book, Character, Condition, GameState, Illustration, RollRecord, Session, TestDef } from "../format/types";
-  import { fixtureCharacter, gladeCharacter, marshCharacter, p38Character, p41Character, p42Character } from "../engine/creation";
+  import type { ArmourKind, Book, Character, Condition, GameState, Illustration, RollRecord, SheetBase, Session, TestDef } from "../format/types";
+  import { fixtureCharacter, gladeCharacter, marshCharacter, p38Character, p41Character, p42Character, p43Character } from "../engine/creation";
+  import { ARMOUR_LABEL, effectiveStat } from "../engine/armour";
+  import { arrivalArmourWounds, armourLocked, fightWoundEnded, liveEffects, offerBlocks, payOffer, rerollSeriesDie, resultBranch, rollSeries, rollWoundTest, selectSeriesDie, seriesDone, seriesRollsNeeded, setArmour, setLastingOff, tickCast, toggleArrivalWound, toggleFinalRoundArmour, toggleRoundArmour, toggleTestWound } from "../engine/rules";
+  import { armourToggles, liveReported, resultBlocks, type LiveBlock, type LiveSheet } from "./live-result";
+  import LiveResult from "./LiveResult.svelte";
+  import PayHere from "./PayHere.svelte";
+  import SeriesCard from "./SeriesCard.svelte";
   import { choiceTests, failedChoiceTests } from "../engine/launched";
   import { keywordTerms, targetParts, usedSkill } from "../engine/target";
   import { autoRerolledDie, edgeNow, fightFor, fightLocked, fightTestResult } from "../engine/fight-edge";
@@ -34,6 +40,7 @@
   import Sheet from "./Sheet.svelte";
   import SkillTest from "./SkillTest.svelte";
   import { formatSaveClock, noteKind, readSaveHook, SAVING_DELAY_MS, type SettledSave } from "./save-status";
+  import { formulaText, liveChangeLine, offerGives, offerWhy, paidLine, thenLine, woundLine, type ChangedContext } from "./wording";
   import { allFailedReason, blockedBecause, FAILED_TEST_WHY, FIGHT_OVER_WHY, formulaTerms, gameOverLine, keywordBonusLine, missingKeywordReason, mustGoReason, PICK_TEST_HINT, plainReason, resultTerms, rolledWithLine, sectionTitle, skippedNote, statLabel, testName, testOptionLabel, ticksOnSection, woundHeldHint, woundOverLine, WOUND_HELD_STAKE, WOUND_OVER_WHY, askLine, ADVANTAGE_NOT_APPLIED, changedLine, changedTerms, DIE_TABLE_LINE, goldReason, stakesLine, moveOnStakesLine, byHandLine, firstWoundStakes, firstWoundLine, lowerWhy, MANUAL_OVER_WHY, raiseWhy, wonLine, type ReasonText } from "./wording";
 
   type ViewName = "read" | "sheet" | "test" | "log" | "rules" | "library";
@@ -130,12 +137,13 @@
    * ?fixture=p41 opens The Salt Marsh (P41 edition) on its landing (§355): gold paid and charged, a price the
    * player cannot pay yet, and lost Talent. ?fixture=p42 opens The Salt Marsh (P42 edition) on its causeway post
    * (§384): Talent lost on arrival, on a test that moves on and to a fight's first Wound, a loss Not applied yet,
-   * and a restore at the maximum.
+   * and a restore at the maximum. ?fixture=p43 opens The Salt Marsh (P43 edition) on its tide-post (§414):
+   * armour, Pay here, lasting changes, Wound hooks in fights and a test taken twice.
    * Players never see these books: they are not Library cards, and a plain first launch has no book in play.
    */
   const fixtureName = typeof location !== "undefined" ? new URLSearchParams(location.search).get("fixture") : null;
   const testFixture =
-    fixtureName === "demo" || fixtureName === "p32" || fixtureName === "p33" || fixtureName === "p35" || fixtureName === "p37" || fixtureName === "p38" || fixtureName === "p39" || fixtureName === "p40" || fixtureName === "p41" || fixtureName === "p42";
+    fixtureName === "demo" || fixtureName === "p32" || fixtureName === "p33" || fixtureName === "p35" || fixtureName === "p37" || fixtureName === "p38" || fixtureName === "p39" || fixtureName === "p40" || fixtureName === "p41" || fixtureName === "p42" || fixtureName === "p43";
   const fixtureBook =
     fixtureName === "p32"
       ? gladeBook
@@ -155,7 +163,9 @@
                     ? p41Book
                     : fixtureName === "p42"
                       ? p42Book
-                      : demoBook;
+                      : fixtureName === "p43"
+                        ? p43Book
+                        : demoBook;
   const fixtureHero =
     fixtureName === "p32"
       ? gladeCharacter
@@ -171,7 +181,9 @@
                 ? p41Character
                 : fixtureName === "p42"
                   ? p42Character
-                  : fixtureCharacter;
+                  : fixtureName === "p43"
+                    ? p43Character
+                    : fixtureCharacter;
 
   /** Keeps the derived views valid while no game is running. It is never shown or saved. */
   function placeholder(target: Book): Session {
@@ -463,7 +475,8 @@
   const testFormula = $derived.by(() => {
     const test = activeTest;
     if (!test || !testParts) return [];
-    return formulaTerms(test.dice, statLabel(demoSystem, test.stat), testParts.stat, testParts.modifier, testSkill ?? undefined, testParts.keywords);
+    const armour = testParts.armour ? { label: ARMOUR_LABEL[testParts.armour.kind], penalty: testParts.armour.penalty } : null;
+    return formulaTerms(test.dice, statLabel(demoSystem, test.stat), testParts.stat, testParts.modifier, testSkill ?? undefined, testParts.keywords, armour);
   });
   const testAdjustment = $derived(resultTerms(testSkill, testParts?.keywords ?? []));
   /** P38: one line per keyword bonus, held (ok colour) or not (muted). */
@@ -482,7 +495,8 @@
   const combatFormula = $derived.by(() => {
     const combat = section.combat;
     if (!combat) return [];
-    const value = session.state.stats[combat.stat];
+    // P43: a lasting change counts in a fight too.
+    const value = effectiveStat(demoSystem, session.state, combat.stat);
     const held = keywordTerms(combat, session.state.keywords).filter((term) => term.held);
     return formulaTerms(combat.dice, statLabel(demoSystem, combat.stat), value ?? 0, combat.modifier ?? 0, undefined, held);
   });
@@ -588,29 +602,182 @@
     const test = activeTest;
     if (!test || activeChoice || section.combat) return "";
     if (test.success?.to !== undefined && test.failure?.to !== undefined) {
-      // P42: both results move on; the change is taken with the turn.
+      // P42: both results move on. P43: after the roll the card says what the result did, live.
+      if (heldRoll && heldTest?.base) return moveOnStakesLine(test.success.effects ?? [], test.failure.effects ?? [], null, { at: false, value: talentFloor }) ? `The test ${heldRoll.success ? "passed" : "failed"}. Nothing changes. ${thenLine(true)}` : "";
       const atFloor = (session.state.stats.talent ?? 0) <= talentFloor;
       return moveOnStakesLine(test.success.effects ?? [], test.failure.effects ?? [], heldRoll, { at: atFloor, value: talentFloor });
     }
     if (test.success?.to !== undefined || test.failure?.to !== undefined) return "";
+    if (heldRoll && heldTest?.base) return stakesLine(test.success?.effects ?? [], test.failure?.effects ?? [], null, { held: false, value: talentFloor }) ? `The test ${heldRoll.success ? "passed" : "failed"}. Nothing changes. ${thenLine(false)}` : "";
     const changed = session.state.changed;
     // P42: a drain the floor stopped reads the same whether or not Talent moved earlier on the visit.
     const floored = Boolean(changed && changed.sectionId === section.id && (changed.talentFloor || changed.talentAsked !== undefined));
     return stakesLine(test.success?.effects ?? [], test.failure?.effects ?? [], heldRoll, { held: floored, value: talentFloor });
   });
+  /** P43: the names Changed here uses for armour, lasting changes and restores. */
+  const changedContext = $derived<ChangedContext>({
+    statName: (id) => statLabel(demoSystem, id),
+    lasting: (id) => session.state.lasting.find((entry) => entry.id === id) ?? lastingEffect(id),
+    effective: (stat) => effectiveStat(demoSystem, session.state, stat),
+  });
+  /** P43: a lasting step on this section, for its words once it has ended or never started. */
+  function lastingEffect(id: string) {
+    const step = (section.enter?.effects ?? []).find((effect) => effect.op === "lasting" && effect.id === id);
+    return step?.op === "lasting" ? step : undefined;
+  }
   /** P41: what the app changed on this visit, as a plain line under the passage. */
   const changedNow = $derived.by(() => {
     const changed = session.state.changed;
     if (!changed || changed.sectionId !== section.id) return null;
-    return { line: changedLine(changed, talentFloor, talentMax, vitalityMax), advantage: changed.notes.includes("advantageNotApplied") };
+    return { line: changedLine(changed, talentFloor, talentMax, vitalityMax, changedContext), advantage: changed.notes.includes("advantageNotApplied") };
+  });
+  /** P43: the words a live line needs. */
+  const liveContext = $derived({ floor: talentFloor, talentMax, vitalityMax, statName: (id: string) => statLabel(demoSystem, id) });
+  function sheetOf(source: { stats: Record<string, number>; gold: number; armour: GameState["armour"] }): LiveSheet {
+    return { talent: source.stats.talent ?? 0, vitality: source.stats.vitality ?? 0, gold: source.gold, armour: source.armour };
+  }
+  /**
+   * P43: what the held result did, live on the test card: the change, a toggle for each Wound armour could
+   * ignore, and what to do next. Empty for a result whose steps the line does not report.
+   */
+  const testLive = $derived.by((): LiveBlock[] => {
+    const held = heldTest;
+    const test = activeTest;
+    if (!held?.base || !test || section.combat) return [];
+    const effects = liveEffects(section, test, held.roll.success);
+    if (!liveReported(effects)) return [];
+    const moves = resultBranch(test, held.roll.success)?.to !== undefined;
+    const then = heldWound ? woundHeldHint(fortuneNow >= demoSystem.fortuneRerollCost) : activeChoice && !moves ? "Then choose another option." : thenLine(moves);
+    return resultBlocks(`The test ${held.roll.success ? "passed" : "failed"}.`, effects, sheetOf(held.base as SheetBase), sheetOf(session.state), held.ignored ?? [], liveContext, then, Boolean(arrival));
   });
   /** P35: the settled card keeps its result and buttons; only a skip adds a muted line. */
   const testHint = $derived(
     preFight
       ? fightResult === "skipped" ? skippedLine(failStakeWords) : ""
+      : testLive.length > 0 ? ""
       : heldWound ? woundHeldHint(fortuneNow >= demoSystem.fortuneRerollCost)
       : activeTest ? testStakes || stayHint(activeTest, heldRoll, Boolean(activeChoice)) : "",
   );
+  /** P43: the state the fight card shows: a held last round's, or the session's. */
+  const combatSource = $derived<GameState>(arrival?.kind === "combat" ? arrival.session.state : session.state);
+  /** P43: rounds counted in this fight so far. */
+  const roundsDone = $derived.by(() => {
+    const combat = section.combat;
+    if (!combat) return 0;
+    const pending = combatSource.pending;
+    if (pending?.kind === "combat") return pending.round;
+    const fight = fightFor(combatSource, section.id);
+    return fight?.woundEnded ?? (combatRolls.length > 0 ? Math.min(combat.rounds, combatRolls.length) : 0);
+  });
+  /** P43: the Wound's test is taken for the current round, so the round is settled. */
+  const roundSettled = $derived((fightFor(combatSource, section.id)?.hooks ?? []).some((entry) => entry.round === roundsDone));
+  /** P43: the current round's Wound, live, with Ignore this Wound with armour. */
+  const combatLive = $derived.by((): LiveBlock[] => {
+    const combat = section.combat;
+    const last = combatRolls[combatRolls.length - 1];
+    if (!combat || !last || last.success || wonFight || roundsDone === 0) return [];
+    const src = combatSource;
+    const open = arrival?.kind === "combat" || src.pending?.kind === "combat";
+    const locked = !open || roundSettled;
+    const blocks: LiveBlock[] = [];
+    const now = src.stats[combat.wound.stat] ?? 0;
+    if (last.armour && src.armour) {
+      armourToggles(blocks, 1, { kind: src.armour.kind, left: src.armour.left + 1 }, src.armour, [0], locked);
+    } else {
+      blocks.push({ kind: "text", parts: [woundLine(1, now + combat.wound.amount, now, false)] });
+      armourToggles(blocks, 1, src.armour, src.armour, [], locked);
+    }
+    return blocks;
+  });
+  /** P43: the test a Wound asks for in this fight, due now or taken for the current round. */
+  const woundTestView = $derived.by(() => {
+    const hook = section.combat?.onWound?.test;
+    if (!hook) return null;
+    const fight = fightFor(combatSource, section.id);
+    const due = fight?.hookDue !== undefined;
+    const done = (fight?.hooks ?? []).find((entry) => entry.round === roundsDone) ?? null;
+    if (!due && !done) return null;
+    const parts = targetParts({ stat: hook.stat, ...(hook.skill ? { skill: hook.skill } : {}), ...(hook.modifier ? { modifier: hook.modifier } : {}) }, combatSource, demoSystem);
+    const skill = parts.skill ? { label: skillLabel(parts.skill), bonus: parts.skillBonus } : undefined;
+    const formula = formulaText(formulaTerms(hook.dice, statLabel(demoSystem, hook.stat), parts.stat, parts.modifier, skill));
+    const asked = hook.failure.reduce((sum, effect) => sum + (effect.op === "adjustStat" ? effect.by : 0), 0);
+    const line = done && !done.roll.success ? liveChangeLine({ stat: "talent", label: statLabel(demoSystem, "talent"), from: done.before, to: done.after, asked }, talentFloor, talentMax) : null;
+    return { label: hook.label, formula, roll: done?.roll ?? null, due: due && !done, line, stakes: `A fail takes ${Math.abs(asked)} ${statLabel(demoSystem, "talent")} now.` };
+  });
+  /** P43: Wounds taken on arrival here that armour could ignore, with their toggles, under Changed here. */
+  const arrivalLive = $derived.by((): LiveBlock[] => {
+    const count = arrivalArmourWounds(section, session.state);
+    if (count === 0 || !session.state.armour && (session.state.changed?.more?.ignored ?? []).length === 0) return [];
+    const ignored = session.state.changed?.more?.ignored ?? [];
+    const now = session.state.armour;
+    const before = now ? { kind: now.kind, left: now.left + ignored.length } : null;
+    const blocks: LiveBlock[] = [];
+    armourToggles(blocks, count, before, now, ignored, Boolean(arrival) || gameOver);
+    return blocks;
+  });
+  /** P43, Pay here: the rows, each with what it gives, its price, and why it can't be paid for now. */
+  const payRows = $derived.by(() => {
+    const offers = section.offers ?? [];
+    const paid = session.state.paid?.sectionId === section.id ? session.state.paid : null;
+    const name = (id: string) => statLabel(demoSystem, id);
+    return offers.map((offer) => {
+      const count = paid?.counts[offer.id] ?? 0;
+      const blocks = offerBlocks(demoSystem, session.state, offer, count);
+      const held = Boolean(forced) || Boolean(arrival) || gameOver;
+      const gives = offerGives(offer.effects, name);
+      const total = offerGives(offer.effects.map((effect) => (effect.op === "adjustStat" ? { ...effect, by: effect.by * count } : effect)), name);
+      return {
+        id: offer.id,
+        label: offer.label,
+        gives: `${gives}.`,
+        button: offer.price > 0 ? `Pay ${offer.price} gold` : "Take it, free",
+        available: !held && blocks.length === 0,
+        why: held ? "" : offerWhy(blocks.map((block) => (block.kind === "armourKind" ? { ...block, worn: ARMOUR_LABEL[block.worn], only: block.only.map((kind) => ARMOUR_LABEL[kind]) } : block)), name),
+        paid: count > 0 ? paidLine(offer.price * count, total) : null,
+      };
+    });
+  });
+  /** P43: the series test card's parts. */
+  const seriesView = $derived.by(() => {
+    const series = section.seriesTest;
+    if (!series) return null;
+    const here = session.state.series?.sectionId === section.id ? session.state.series : null;
+    const rolls = here?.rolls ?? [];
+    const castOn = series.canCast ? conditionHolds({ op: "canCast", spell: series.canCast.spell }, session.state) : false;
+    const judged = here ? { ...session.state, ...here.base, stats: { ...here.base.stats } } : session.state;
+    const parts = targetParts({ stat: series.stat, ...(series.skill ? { skill: series.skill } : {}) }, judged, demoSystem);
+    const skill = parts.skill ? { label: skillLabel(parts.skill), bonus: parts.skillBonus } : undefined;
+    const armour = parts.armour ? { label: ARMOUR_LABEL[parts.armour.kind], penalty: parts.armour.penalty } : null;
+    const formula = formulaText(formulaTerms(series.dice, statLabel(demoSystem, series.stat), parts.stat, parts.modifier, skill, [], armour));
+    const ways = series.woundsByFails.map((count, fails) => `${fails === 0 ? "No fail" : fails === 1 ? "One fail" : `${fails} fails`}: ${count} ${count === 1 ? "Wound" : "Wounds"}`).join(" · ");
+    const rule = `${ways}.${series.ignoresArmour ? " These Wounds ignore armour." : ""} Double 1 always passes · double 6 always fails.`;
+    const needed = seriesRollsNeeded(section, session.state);
+    const done = seriesDone(section, session.state);
+    const count = series.woundsByFails.length;
+    void count;
+    const live: LiveBlock[] = done && here
+      ? resultBlocks("", [{ op: "wound", count: Math.max(0, (here.base.stats.vitality ?? 0) - (session.state.stats.vitality ?? 0)) || 0, ...(series.ignoresArmour ? { ignoresArmour: true as const } : {}) }], sheetOf(here.base), sheetOf(session.state), [], liveContext, adventureOver(book, session.state) ? "" : thenLine(true))
+      : [];
+    return {
+      label: series.label,
+      formula,
+      rule,
+      rolls,
+      needed,
+      cast: series.canCast ? { label: series.canCast.label, checked: castOn, locked: rolls.length > 0 || Boolean(forced) } : null,
+      selected: here?.selected ?? null,
+      live,
+    };
+  });
+  /** P43: a stand-in spell box on the section's test, which counts as a pass. */
+  const castBox = $derived.by(() => {
+    const cast = section.castInstead;
+    if (!cast) return null;
+    const checked = conditionHolds({ op: "canCast", spell: cast.spell }, session.state);
+    return { label: cast.label, checked, line: checked ? "The spell counts as a pass, so there is nothing to roll. Choose below." : "" };
+  });
+  /** P43: armour can't change while something is held on this section. */
+  const armourWhy = $derived(armourLocked(session.state) || Boolean(arrival) ? "Finish the current test, fight or payment, or take the turn, before you change armour." : "");
   /** P32: after a pass that turns to a section, Pass is the only way on, so the choices go. */
   const passWaiting = $derived(Boolean(heldRoll?.success && passTo));
   const combatRolls = $derived.by(() => {
@@ -1026,6 +1193,113 @@
     session = adjustSheet(plainSession(), book, demoSystem, what, by);
   }
 
+  /** P43: Ignore this Wound with armour on a test result held here. */
+  function onTestWound(index: number, on: boolean): void {
+    if (!ready || commitBusy || diceRolling) return;
+    try {
+      session = toggleTestWound(plainSession(), book, demoSystem, index, on);
+    } catch {
+      /* the toggle is no longer offered */
+    }
+  }
+
+  /** P43: the same toggle on a Wound taken on arrival. */
+  function onArrivalWound(index: number, on: boolean): void {
+    if (!ready || commitBusy || diceRolling) return;
+    try {
+      session = toggleArrivalWound(plainSession(), book, demoSystem, index, on);
+    } catch {
+      /* the toggle is no longer offered */
+    }
+  }
+
+  /** P43: the toggle on the current fight round's Wound, held before the turn or not. */
+  function onRoundWound(_index: number, on: boolean): void {
+    if (!ready || commitBusy || diceRolling) return;
+    try {
+      const held = arrival?.kind === "combat" ? arrival : null;
+      if (held) {
+        const next = toggleFinalRoundArmour($state.snapshot(held.session) as Session, $state.snapshot(held.base) as GameState, book, demoSystem, on);
+        if (next.state.sectionId !== session.state.sectionId || fightWon(section, next.state)) arrival = { kind: "combat", session: next, base: held.base };
+        else {
+          arrival = null;
+          session = next;
+        }
+        return;
+      }
+      const before = plainSession();
+      const next = toggleRoundArmour(before, book, demoSystem, on);
+      if (next.state.sectionId !== session.state.sectionId) arrival = { kind: "combat", session: next, base: combatRoundStart(before, book, demoSystem) };
+      else session = next;
+    } catch {
+      /* the toggle is no longer offered */
+    }
+  }
+
+  /** P43: the test a Wound asks for in a fight. */
+  function onWoundTest(): void {
+    if (diceRolling || rollBusy) return;
+    const next = rollWoundTest(plainSession(), book, demoSystem, Math.random);
+    const roll = next.state.rolls[next.state.rolls.length - 1];
+    startRoll(roll?.faces ?? [], () => {
+      session = next;
+    }, undefined, "combat");
+  }
+
+  /** P43, Pay here: one payment, saved as it is made. */
+  function onPay(id: string): void {
+    if (!ready || commitBusy || diceRolling) return;
+    try {
+      session = payOffer(plainSession(), book, demoSystem, id);
+    } catch {
+      /* the row can't be paid for now */
+    }
+  }
+
+  /** P43: a stand-in spell box. */
+  function onCast(spell: string, checked: boolean): void {
+    if (diceRolling) return;
+    session = tickCast(plainSession(), book, spell, checked);
+  }
+
+  /** P43: test taken more than once. */
+  function onRollSeries(): void {
+    if (diceRolling || rollBusy) return;
+    const next = rollSeries(plainSession(), book, demoSystem, Math.random);
+    const roll = next.state.series?.rolls[next.state.series.rolls.length - 1];
+    startRoll(roll?.faces ?? [], () => {
+      session = next;
+    });
+  }
+
+  function onSelectSeriesDie(index: number): void {
+    if (diceRolling) return;
+    session = selectSeriesDie(plainSession(), index);
+  }
+
+  function onRerollSeries(): void {
+    const series = session.state.series;
+    if (diceRolling || !series || series.selected === null || fortuneNow < demoSystem.fortuneRerollCost) return;
+    const index = series.selected;
+    const last = series.rolls[series.rolls.length - 1];
+    const next = rerollSeriesDie(plainSession(), book, demoSystem, Math.random, 1 + Math.floor(Math.random() * 6));
+    startRoll(last?.faces ?? [], () => {
+      session = next;
+    }, [index]);
+  }
+
+  /** P43, Full sheet: the armour worn. */
+  function onArmour(kind: ArmourKind | null): void {
+    if (!ready || armourWhy) return;
+    session = setArmour(plainSession(), kind);
+  }
+
+  /** P43: Put the orb away / Use the orb again. */
+  function onLasting(id: string, off: boolean): void {
+    if (!ready) return;
+    session = setLastingOff(plainSession(), id, off);
+  }
+
   function onUndo(): void {
     clearMotion();
     arrival = null;
@@ -1274,6 +1548,13 @@
                 {/if}
               </div>
             {/if}
+            {#if arrivalLive.length > 0}
+              <!-- P43: a Wound taken on arrival, with Ignore this Wound with armour. -->
+              <LiveResult blocks={arrivalLive} {ready} onToggle={onArrivalWound} testid="arrival-live" />
+            {/if}
+            {#if section.offers?.length && !manual && !gameOver}
+              <PayHere rows={payRows} ready={ready && !forced} {onPay} />
+            {/if}
             {#if byHand}
               <!-- P42: a change the app does not apply yet. Plain text, not a control; the card below makes the edit. -->
               <p class="not-applied" data-testid="not-applied">{byHand}</p>
@@ -1306,6 +1587,20 @@
               {:else if launchedTests.length > 0}
                 <!-- P38: options that start their own tests; the picked one's card opens under it. -->
                 <Choices rows={choiceRows} {ready} {onChoose} lead="Choose:" onPick={onPickTest} card={launchedCard} />
+              {:else if seriesView}
+                <SeriesCard
+                  {...seriesView}
+                  fortune={fortuneNow}
+                  fortuneMax={fortuneStat?.max ?? 0}
+                  fortuneCost={demoSystem.fortuneRerollCost}
+                  ready={ready && !forced}
+                  rolling={diceRolling}
+                  onCast={(checked) => section.seriesTest?.canCast && onCast(section.seriesTest.canCast.spell, checked)}
+                  onRoll={onRollSeries}
+                  onSelect={onSelectSeriesDie}
+                  onReroll={onRerollSeries}
+                />
+                <Choices rows={choiceRows} {ready} {onChoose} lead="" />
               {:else if !section.test || (standingTest && !passWaiting && !heldWound)}
                 <Choices rows={choiceRows} {ready} {onChoose} lead={standingTest ? "Or choose:" : ""} />
               {/if}
@@ -1313,7 +1608,7 @@
           </div>
         {/if}
         <aside aria-label="Quick adventure sheet">
-          <Sheet system={demoSystem} state={shownState} brief multi={tickMulti} />
+          <Sheet system={demoSystem} state={shownState} brief multi={tickMulti} {onLasting} />
           <button type="button" class="btn ghost" data-testid="open-sheet" onclick={() => show("sheet")}>Full sheet</button>
           {#if saveKind === "saving"}
             <p class="save busy" role="status" aria-live="polite" data-testid="autosave" data-phase="writing" data-saved-count={saveCount}>
@@ -1408,7 +1703,7 @@
     {:else}
       <h1>Character</h1>
       <div data-testid="sheet-view">
-        <Sheet system={demoSystem} state={session.state} multi={tickMulti} />
+        <Sheet system={demoSystem} state={session.state} multi={tickMulti} {onArmour} armourLocked={armourWhy} {onLasting} />
       </div>
     {/if}
     {#if phase === "play"}
@@ -1481,6 +1776,10 @@
       onArrive={onArriveTest}
       onClose={onCloseTest}
       onFull={openFullTest}
+      live={testLive}
+      onLiveToggle={onTestWound}
+      cast={castBox}
+      onCast={(checked) => section.castInstead && onCast(section.castInstead.spell, checked)}
     />
   {/if}
 {/snippet}
@@ -1522,6 +1821,11 @@
       onAdvantage={() => onRerollCombat("advantage")}
       onRoll={onRollCombat}
       onContinue={onArriveCombat}
+      live={combatLive}
+      onLiveToggle={onRoundWound}
+      woundTest={woundTestView}
+      {onWoundTest}
+      woundEnded={fightWoundEnded(section, combatSource)}
     />
   {/if}
 {/snippet}

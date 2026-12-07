@@ -11,6 +11,8 @@
 
 <script lang="ts">
   import Reason from "./Reason.svelte";
+  import LiveResult from "./LiveResult.svelte";
+  import type { LiveBlock } from "./live-result";
   import type { CombatDef, RollRecord } from "../format/types";
   import { advantageUsed, replacedFaces, type EdgeNow } from "../engine/fight-edge";
   import { roundMarks, roundName, roundSummary, type RoundMark } from "./combat-rounds";
@@ -54,7 +56,23 @@
     onAdvantage,
     onRoll,
     onContinue,
+    live = [],
+    onLiveToggle,
+    woundTest = null,
+    onWoundTest,
+    woundEnded = false,
   }: {
+    /** P43: what the current round's Wound did, live, with Ignore this Wound with armour. */
+    live?: LiveBlock[];
+    onLiveToggle?: (index: number, on: boolean) => void;
+    /**
+     * P43: the test a Wound asks for ("Test Occult for this Wound"): its formula, the roll once taken, and
+     * what a fail took. `due` while the next round waits for it.
+     */
+    woundTest?: { label: string; formula: string; roll: RollRecord | null; due: boolean; line: ReasonText | null; stakes: string } | null;
+    onWoundTest?: () => void;
+    /** P43: the first Wound ended this fight; its choice is open below. */
+    woundEnded?: boolean;
     combat: CombatDef;
     /** The formula as terms (P39: keyword names are the bold parts, as on a test). */
     formula: TextPart[][];
@@ -111,7 +129,8 @@
       ? { prefix: FIGHT_OVER_CHOOSE, title: "", name: "Fight over, choose a way on" }
       : sectionDestination(defeated ? "Vitality is 0" : "Fight over", continueTo, continueTitle),
   );
-  const wounds = $derived(rolls.filter((entry) => !entry.success).length);
+  // P43: a Wound ignored with armour is not taken.
+  const wounds = $derived(rolls.filter((entry) => !entry.success && !entry.armour).length);
   const summary = $derived(roundSummary(rolls.length, rounds, wounds, held || won, vitality));
   const last = $derived(rolls[rolls.length - 1]);
   const usedAdvantage = $derived(advantageUsed(last));
@@ -233,7 +252,7 @@
     {/if}
     {#if held && !muted}
       <p class="outcome {defeated ? "lose" : "win"}" role="status" data-testid="combat-outcome">
-        {#if chooseAfter}You win the fight · choose a way on{:else}{defeated ? `Defeat · turn to §${continueTo}` : `You win the fight · turn to §${continueTo}`}{continueTitle.trim() ? ` · ${continueTitle}` : ""}{/if}
+        {#if woundEnded}A Wound ends the fight · choose a way on{:else if chooseAfter}You win the fight · choose a way on{:else}{defeated ? `Defeat · turn to §${continueTo}` : `You win the fight · turn to §${continueTo}`}{continueTitle.trim() ? ` · ${continueTitle}` : ""}{/if}
       </p>
     {/if}
   </div>
@@ -271,6 +290,31 @@
     {#each last.rerolls ?? [] as entry, index (index)}
       <p class="note reroll-line" data-testid="reroll-line">{rerollLine(entry)}</p>
     {/each}
+  {/if}
+  {#if live.length > 0 && !won && !muted && !rolling}
+    <LiveResult blocks={live} {ready} onToggle={onLiveToggle} testid="combat-live" />
+  {/if}
+  {#if woundTest && !muted && !rolling}
+    <div class="wound-test" data-testid="wound-test">
+      <h3>{woundTest.label}</h3>
+      <p class="formula" data-testid="wound-test-formula">{woundTest.formula}</p>
+      {#if woundTest.roll}
+        <div class="dice" aria-label="Dice">
+          {#each woundTest.roll.faces as face, index (`${woundTest.roll.total}-${index}`)}
+            <Die {face} {index} />
+          {/each}
+        </div>
+        <p class="result {woundTest.roll.success ? "ok" : "bad"}" data-testid="wound-test-result">
+          {woundTest.roll.faces.join(" + ")} = {woundTest.roll.total}. {woundTest.roll.success ? "Pass." : "Fail."}
+        </p>
+        {#if woundTest.line}
+          <p class="live-line" data-testid="wound-test-line"><Reason reason={woundTest.line} /></p>
+        {/if}
+      {:else}
+        <p class="note" data-testid="wound-test-stakes">{woundTest.stakes}</p>
+        <button type="button" class="btn" data-testid="roll-wound-test" disabled={!ready} onclick={onWoundTest}>Roll {woundTest.label.replace(/ for this Wound$/, "")}</button>
+      {/if}
+    </div>
   {/if}
   {#if !locked && !won && !muted && order}
     <p class="note" data-testid="reroll-order">{order}</p>
@@ -314,8 +358,11 @@
       <p class="why">The round is saved when you continue. This does not undo earlier rounds.</p>
     </div>
   {:else}
-    <button type="button" class="btn" data-testid="roll-combat" disabled={!ready || rolling || locked} onclick={onRoll}>
+    <button type="button" class="btn" data-testid="roll-combat" disabled={!ready || rolling || locked || Boolean(woundTest?.due)} onclick={onRoll}>
       Resolve round {round}
     </button>
+    {#if woundTest?.due}
+      <p class="note" data-testid="combat-waits">The next round waits for the test for this Wound.</p>
+    {/if}
   {/if}
 </section>
