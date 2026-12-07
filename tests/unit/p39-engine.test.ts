@@ -78,7 +78,7 @@ describe("P39 Manual: Adjust your sheet", () => {
 
   it("keeps values inside their limits: Talent at its maximum, no gold below 0, and Gold has no ceiling", () => {
     const start = walk(marsh(), "pump-tower");
-    expect(sheetBounds(demoSystem, start.state, "talent")).toEqual({ min: 1, max: 9 });
+    expect(sheetBounds(demoSystem, start.state, "talent")).toEqual({ min: 2, max: 9 });
     expect(sheetBounds(demoSystem, start.state, "vitality")).toEqual({ min: 0, max: 3 });
     expect(adjustSheet(start, p39Book, demoSystem, "talent", 1)).toBe(start);
     let poor = start;
@@ -86,7 +86,7 @@ describe("P39 Manual: Adjust your sheet", () => {
     expect(poor.state.gold).toBe(0);
     let low = start;
     for (let step = 0; step < 12; step += 1) low = adjustSheet(low, p39Book, demoSystem, "talent", -1);
-    expect(low.state.stats.talent).toBe(1);
+    expect(low.state.stats.talent).toBe(2);
     expect(lowerWhy("talent", "Talent")).toBe("Talent cannot go lower.");
     expect(lowerWhy("gold", "Gold")).toBe("You have no gold.");
     expect(raiseWhy("Talent", 9)).toBe("Talent is at its maximum, 9.");
@@ -256,8 +256,8 @@ describe("P39 saves", () => {
     delete older.state.edits;
     for (const entry of older.undo) delete entry.edits;
     const saved = migrateSave({ version: 8, savedAt: "2026-12-01T00:00:00.000Z", session: older, bookmarks: ["210"] }, demoSystem, p39Book);
-    expect(SAVE_VERSION).toBe(10);
-    expect(saved?.version).toBe(10);
+    expect(SAVE_VERSION).toBe(11);
+    expect(saved?.version).toBe(11);
     expect(saved?.bookmarks).toEqual(["210"]);
     expect(saved?.session.state.edits).toBeNull();
     expect(saved?.session.undo.every((entry) => entry.edits === null)).toBe(true);

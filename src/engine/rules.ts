@@ -2,7 +2,7 @@ import { rollDice, rollDie, rollFaces, parseDice, type Rng } from "./dice";
 import { skillTestSuccess } from "./test-result";
 import { keywordTerms, testTarget as targetFor, usedSkill } from "./target";
 import { choiceTests, failedChoiceTests, heldTestDef } from "./launched";
-import { applyEffects, cloneState, conditionHolds, initialSession, recordRoll } from "./state";
+import { applyEffects, applyTracked, cloneState, conditionHolds, initialSession, recordRoll } from "./state";
 import { advantageUsed, edgeNow, fightFor, fightLocked, fightTestResult } from "./fight-edge";
 import { sectionMap } from "../format/validate";
 import type {
@@ -58,6 +58,8 @@ function enterSection(book: Book, system: SystemDef, state: GameState): GameStat
   state.launched = null;
   // P39: "Changed here" belongs to the visit on a Manual section.
   if (state.edits && state.edits.sectionId !== state.sectionId) state.edits = null;
+  // P41: "Changed here" is rebuilt for every visit, so coming back pays or charges again.
+  state.changed = null;
   state.forced = null;
   const enter = sectionMap(book).get(state.sectionId)?.enter;
   if (!enter) return state;
@@ -69,7 +71,8 @@ function enterSection(book: Book, system: SystemDef, state: GameState): GameStat
     state.forced = { from: state.sectionId, to: jump.to, because: jumpReasons(book, state, jumps.slice(0, at + 1)) };
     return state;
   }
-  return enter.effects ? applyEffects(state, system, enter.effects) : state;
+  // P41: on arrival the steps apply in printed order, only when no jump holds; a held visit pays nothing.
+  return enter.effects ? applyTracked(state, system, enter.effects) : state;
 }
 
 /**
@@ -240,10 +243,18 @@ export function adventureWon(book: Book, state: GameState): boolean {
   return sectionMap(book).get(state.sectionId)?.ending === "won";
 }
 
-/** P39: Vitality at 0 on a Manual section, from a change the player made by hand. */
+/**
+ * P39: Vitality at 0 on a Manual section, from a change the player made by hand. P41: or from a step on
+ * arrival that lowers Vitality, such as "reduce your Talent and Vitality by N".
+ */
 function fellByHand(section: Section, state: GameState): boolean {
   const vitality = state.stats[VITALITY];
-  return section.manual === true && vitality !== undefined && vitality <= 0;
+  if (vitality === undefined || vitality > 0) return false;
+  return section.manual === true || (!state.forced && arrivalWounds(section));
+}
+
+function arrivalWounds(section: Section): boolean {
+  return (section.enter?.effects ?? []).some((effect) => effect.op === "adjustStat" && effect.stat === VITALITY && effect.by < 0);
 }
 
 /** P39: this section's fight has no single win destination and has been won here. */
@@ -390,7 +401,7 @@ export function rollTest(session: Session, book: Book, system: SystemDef, rng: R
     total: rolled.total,
     success,
   };
-  let state = applyEffects(session.state, system, branch?.effects ?? []);
+  let state = applyTracked(session.state, system, branch?.effects ?? []);
   if (branch?.to === undefined) {
     // The result stays here: hold the roll so a fail-only choice can open.
     state.pending = { kind: "test", sectionId: section.id, roll, selected: null };
@@ -425,7 +436,7 @@ export function holdTestRoll(
   const picked = pickFor(test, session.state, system, skill);
   const roll = judgeTest(session, test, system, rng, faces, picked);
   // A result that stays here applies its effects now, so the sheet shows them while the player chooses.
-  const state = applyEffects(session.state, system, stayEffects(section, test, roll.success));
+  const state = applyTracked(session.state, system, stayEffects(section, test, roll.success));
   state.pending = { kind: "test", sectionId: section.id, roll, selected: null, ...(picked ? { skill: picked } : {}) };
   return commit(session, state);
 }
@@ -488,7 +499,7 @@ export function rollChoiceTest(
   if (failedChoiceTests(section, state).has(choiceId)) throw new Error("This test has already failed. Choose another option.");
   const picked = pickFor(test, state, system, skill);
   const roll = judgeTest(started, test, system, rng, faces, picked);
-  state = applyEffects(state, system, stayEffects(section, test, roll.success));
+  state = applyTracked(state, system, stayEffects(section, test, roll.success));
   state.pending = { kind: "test", sectionId: section.id, roll, selected: null, choiceId, ...(picked ? { skill: picked } : {}) };
   // Settling the earlier roll and this roll are one turn.
   return { bookId: session.bookId, state, undo: [...session.undo, cloneState(session.state)].slice(-UNDO_LIMIT) };
@@ -564,7 +575,7 @@ export function acceptTest(session: Session, book: Book, system: SystemDef): Ses
       return commit(session, settleChoiceTest(session.state, section));
     }
     // P38: a choice test's pass, or a fail that names a section, turns there.
-    const state = applyEffects(session.state, system, branch.effects ?? []);
+    const state = applyTracked(session.state, system, branch.effects ?? []);
     state.rolls = recordRoll(state, pending.roll);
     state.pending = null;
     // P37: a Wound that took Vitality to 0 ends the adventure here.
@@ -573,8 +584,9 @@ export function acceptTest(session: Session, book: Book, system: SystemDef): Ses
     return commit(session, arrive(book, system, state));
   }
   if (section.combat?.afterTest && branch?.to === undefined) {
-    // P35: the result opens the fight on this section. Its steps, such as a Wound, apply before round 1.
-    const state = applyEffects(session.state, system, branch?.effects ?? []);
+    // P35: the result opens the fight on this section. Its steps, such as a Wound or (P41) a price, apply
+    // before round 1, when the result is taken.
+    const state = applyTracked(session.state, system, branch?.effects ?? []);
     state.rolls = recordRoll(state, pending.roll);
     state.pending = null;
     state.fight = {
@@ -594,7 +606,7 @@ export function acceptTest(session: Session, book: Book, system: SystemDef): Ses
     state.pending = null;
     return commit(session, state);
   }
-  const state = applyEffects(session.state, system, branch.effects ?? []);
+  const state = applyTracked(session.state, system, branch.effects ?? []);
   state.rolls = recordRoll(state, pending.roll);
   state.pending = null;
   // P37: a Wound that took Vitality to 0 ends the adventure here.
@@ -615,7 +627,8 @@ export function skipTest(session: Session, book: Book, system: SystemDef): Sessi
   if (session.state.pending) throw new Error("Finish the current action before skipping.");
   if (fightTestResult(section, session.state) !== null) throw new Error("This test is already settled.");
   const branch = test.failure;
-  const state = applyEffects(session.state, system, branch?.effects ?? []);
+  // P41: a skip takes the fail result, so its price is charged, as a fail would be.
+  const state = applyTracked(session.state, system, branch?.effects ?? []);
   if (branch?.to !== undefined) {
     state.sectionId = branch.to;
     return commit(session, arrive(book, system, state));
@@ -870,8 +883,9 @@ function resettle(session: Session, system: SystemDef, section: Section, test: T
   const after = stayEffects(section, test, now);
   const fortune = system.fortuneStat;
   const cost = system.fortuneRerollCost;
+  // P41: the new result's steps are noted on Changed here, so a flip swaps the change.
   if (before.length === 0) {
-    return applyEffects(session.state, system, [{ op: "adjustStat", stat: fortune, by: -cost }, ...after]);
+    return applyTracked(applyEffects(session.state, system, [{ op: "adjustStat", stat: fortune, by: -cost }]), system, after);
   }
   let rerolls = 0;
   for (let index = session.undo.length - 1; index >= 0; index -= 1) {
@@ -880,15 +894,19 @@ function resettle(session: Session, system: SystemDef, section: Section, test: T
     if (earlier.pending === null && earlier.sectionId === session.state.sectionId) {
       const base = cloneState(earlier);
       const spent = cost * (rerolls + 1);
-      return applyEffects(base, system, [{ op: "adjustStat", stat: fortune, by: -spent }, ...after]);
+      return applyTracked(applyEffects(base, system, [{ op: "adjustStat", stat: fortune, by: -spent }]), system, after);
     }
     // Only re-rolls of this same roll count. A settled roll on another choice test (P38) ends the run.
     const current = session.state.pending;
     if (earlier.pending?.kind !== "test" || current?.kind !== "test" || earlier.pending.choiceId !== current.choiceId) break;
     rerolls += 1;
   }
-  const undoStats: Effect[] = before.flatMap((effect) => (effect.op === "adjustStat" ? [{ ...effect, by: -effect.by }] : []));
-  return applyEffects(session.state, system, [...undoStats, { op: "adjustStat", stat: fortune, by: -cost }, ...after]);
+  const undoStats: Effect[] = before.flatMap((effect) =>
+    effect.op === "adjustStat" || effect.op === "adjustGold" ? [{ ...effect, by: -effect.by }] : [],
+  );
+  const reversed = applyEffects(session.state, system, [...undoStats, { op: "adjustStat", stat: fortune, by: -cost }]);
+  reversed.changed = null;
+  return applyTracked(reversed, system, after);
 }
 
 function lastCombatRoll(rolls: readonly RollRecord[], combatId: string): number {

@@ -208,8 +208,8 @@ describe("P40 saves", () => {
     older.state.forced = { from: "280", to: "291", because: { kind: "ticked", id: "net-mender", label: "Net-mender" } };
     older.state.skipped = [];
     const saved = migrateSave({ version: 9, savedAt: "2026-12-06T00:00:00.000Z", session: older, bookmarks: ["280"] }, demoSystem, p40Book);
-    expect(SAVE_VERSION).toBe(10);
-    expect(saved?.version).toBe(10);
+    expect(SAVE_VERSION).toBe(11);
+    expect(saved?.version).toBe(11);
     expect(saved?.session.state.forced?.because).toEqual([{ kind: "ticked", id: "net-mender", label: "Net-mender", held: true }]);
     expect(saved?.session.state.edits).toBeNull();
     expect(canRestore(saved?.session, p40Book, demoSystem)).toBe(true);

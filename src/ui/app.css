@@ -1178,6 +1178,11 @@ h2 {
 /* P40 phone: on a choice with a line under its label, §N sits level with the label's first line and the
    line under it runs the full width of the card. */
 @media (max-width: 430px) {
+  /* P41: every choice, muted or not, keeps §N level with the label's first line. */
+  .choice {
+    align-items: baseline;
+  }
+
   .choice:has(.why) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -3078,4 +3083,52 @@ button.die {
   .toolbar .btn {
     min-height: 44px;
   }
+}
+
+/* P41: Changed here is a plain line under the passage, not a control: muted text, names in bold. */
+.changed-here {
+  max-width: 64ch;
+  margin: 0 0 14px;
+  font: 13px/1.45 var(--sans);
+  color: var(--muted);
+}
+
+.changed-here p {
+  margin: 0;
+}
+
+.changed-here strong {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* P41: How this section starts: the steps on arrival under "On arrival", then the way on under "Then". */
+.start-group {
+  margin: 12px 0 0;
+  font: 600 13px var(--sans);
+  color: var(--ink);
+}
+
+.start-checks .step-unit {
+  grid-column: 3;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.start-checks .start-fields input.step-amount {
+  max-width: 8em;
+}
+
+.needs-gold {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.needs-gold input {
+  width: 6em;
+  min-height: 44px;
 }

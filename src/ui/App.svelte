@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
-  import { demoBook, demoSystem, gladeBook, marshBook, p37Book, p38Book, p39Book, p40Book, ravineBook } from "../format/demo";
+  import { demoBook, demoSystem, gladeBook, marshBook, p37Book, p38Book, p39Book, p40Book, p41Book, ravineBook } from "../format/demo";
   import { exploredSections } from "../format/import-book";
   import type { Book, Character, Condition, GameState, Illustration, RollRecord, Session, TestDef } from "../format/types";
-  import { fixtureCharacter, gladeCharacter, marshCharacter, p38Character } from "../engine/creation";
+  import { fixtureCharacter, gladeCharacter, marshCharacter, p38Character, p41Character } from "../engine/creation";
   import { choiceTests, failedChoiceTests } from "../engine/launched";
   import { keywordTerms, targetParts, usedSkill } from "../engine/target";
   import { autoRerolledDie, edgeNow, fightFor, fightLocked, fightTestResult } from "../engine/fight-edge";
@@ -20,6 +20,7 @@
   import { migrateSave } from "../storage/migrate";
   import { SAVE_VERSION, type SaveRecord } from "../storage/types";
   import Choices from "./Choices.svelte";
+  import Reason from "./Reason.svelte";
   import Combat from "./Combat.svelte";
   import Creation from "./Creation.svelte";
   import GameOver from "./GameOver.svelte";
@@ -33,7 +34,7 @@
   import Sheet from "./Sheet.svelte";
   import SkillTest from "./SkillTest.svelte";
   import { formatSaveClock, noteKind, readSaveHook, SAVING_DELAY_MS, type SettledSave } from "./save-status";
-  import { allFailedReason, blockedBecause, FAILED_TEST_WHY, FIGHT_OVER_WHY, formulaTerms, gameOverLine, keywordBonusLine, missingKeywordReason, mustGoReason, PICK_TEST_HINT, plainReason, resultTerms, rolledWithLine, sectionTitle, skippedNote, statLabel, testName, testOptionLabel, ticksOnSection, woundHeldHint, woundOverLine, WOUND_HELD_STAKE, WOUND_OVER_WHY, askLine, changedTerms, DIE_TABLE_LINE, lowerWhy, MANUAL_OVER_WHY, raiseWhy, wonLine, type ReasonText } from "./wording";
+  import { allFailedReason, blockedBecause, FAILED_TEST_WHY, FIGHT_OVER_WHY, formulaTerms, gameOverLine, keywordBonusLine, missingKeywordReason, mustGoReason, PICK_TEST_HINT, plainReason, resultTerms, rolledWithLine, sectionTitle, skippedNote, statLabel, testName, testOptionLabel, ticksOnSection, woundHeldHint, woundOverLine, WOUND_HELD_STAKE, WOUND_OVER_WHY, askLine, ADVANTAGE_NOT_APPLIED, changedLine, changedTerms, DIE_TABLE_LINE, goldReason, stakesLine, lowerWhy, MANUAL_OVER_WHY, raiseWhy, wonLine, type ReasonText } from "./wording";
 
   type ViewName = "read" | "sheet" | "test" | "log" | "rules" | "library";
   type ViewMark = { view: ViewName; scroll: number };
@@ -126,11 +127,13 @@
    * Wound ends the adventure (§160). ?fixture=p39 opens The Salt Marsh (P39 edition) on its landing (§200):
    * Manual sections, fights whose win opens the choices, a keyword bonus on a fight, and a You won ending.
    * ?fixture=p40 opens The Salt Marsh (P40 edition) on its landing (§300): ordered enter checks (§280, §320, §340).
+   * ?fixture=p41 opens The Salt Marsh (P41 edition) on its landing (§355): gold paid and charged, a price the
+   * player cannot pay yet, and lost Talent.
    * Players never see these books: they are not Library cards, and a plain first launch has no book in play.
    */
   const fixtureName = typeof location !== "undefined" ? new URLSearchParams(location.search).get("fixture") : null;
   const testFixture =
-    fixtureName === "demo" || fixtureName === "p32" || fixtureName === "p33" || fixtureName === "p35" || fixtureName === "p37" || fixtureName === "p38" || fixtureName === "p39" || fixtureName === "p40";
+    fixtureName === "demo" || fixtureName === "p32" || fixtureName === "p33" || fixtureName === "p35" || fixtureName === "p37" || fixtureName === "p38" || fixtureName === "p39" || fixtureName === "p40" || fixtureName === "p41";
   const fixtureBook =
     fixtureName === "p32"
       ? gladeBook
@@ -146,7 +149,9 @@
                 ? p39Book
                 : fixtureName === "p40"
                   ? p40Book
-                  : demoBook;
+                  : fixtureName === "p41"
+                    ? p41Book
+                    : demoBook;
   const fixtureHero =
     fixtureName === "p32"
       ? gladeCharacter
@@ -158,7 +163,9 @@
             ? p38Character
             : fixtureName === "p39" || fixtureName === "p40"
               ? marshCharacter
-              : fixtureCharacter;
+              : fixtureName === "p41"
+                ? p41Character
+                : fixtureCharacter;
 
   /** Keeps the derived views valid while no game is running. It is never shown or saved. */
   function placeholder(target: Book): Session {
@@ -372,6 +379,19 @@
     return condition.op === "all" && condition.conditions.some((entry) => needsAllFailed(entry));
   }
 
+  /** P41: the gold a choice's condition asks for, alone or beside other checks. Null when it asks for none. */
+  function goldNeed(condition: Condition | undefined): number | null {
+    if (!condition) return null;
+    if (condition.op === "goldAtLeast") return condition.value;
+    if (condition.op === "all") {
+      for (const entry of condition.conditions) {
+        const need = goldNeed(entry);
+        if (need !== null) return need;
+      }
+    }
+    return null;
+  }
+
   const choiceRows = $derived(
     (section.choices ?? [])
       // P37: an option removed because a keyword is set stays hidden, with no muted control.
@@ -394,6 +414,8 @@
         // A held result that names a section must be taken first (P37: a muted control gives a reason).
         else if (!open && !picked) because = plainReason("Take the turn from this roll first.");
         else if (!meets && choice.when?.op === "keyword") because = missingKeywordReason(choice.when.label ?? keywordLabel(book, choice.when.id));
+        // P41: a price the player cannot pay yet: "You have 12 gold and need 20."
+        else if (!meets && goldNeed(choice.when) !== null && session.state.gold < (goldNeed(choice.when) ?? 0)) because = goldReason(session.state.gold, goldNeed(choice.when) ?? 0);
         else if (!meets && needsAllFailed(choice.when)) because = plainReason(allFailedReason(launchedTests.length));
         else if (!meets && choice.when) because = plainReason(blockedBecause(choice.when, section.test ? testName(demoSystem, section.test) : undefined));
         return {
@@ -531,12 +553,31 @@
   const failTo = $derived(activeTest?.failure?.to ?? "");
   const passTitle = $derived(passTo ? sectionTitle(book.sections, passTo) : "");
   const failTitle = $derived(failTo ? sectionTitle(book.sections, failTo) : "");
+  /** P41: the Talent floor, from the system: "Talent stays at 2, the lowest it can go." */
+  const talentFloor = $derived(demoSystem.stats.find((stat) => stat.id === "talent")?.min ?? 0);
+  /**
+   * P41: the stakes line for a section's test whose results both stay here and change gold or Talent.
+   * Empty for any other test, which keeps the P32 lines.
+   */
+  const testStakes = $derived.by(() => {
+    const test = activeTest;
+    if (!test || activeChoice || section.combat || test.success?.to !== undefined || test.failure?.to !== undefined) return "";
+    const changed = session.state.changed;
+    const floored = Boolean(changed && changed.sectionId === section.id && changed.talentFloor);
+    return stakesLine(test.success?.effects ?? [], test.failure?.effects ?? [], heldRoll, { held: floored, value: talentFloor });
+  });
+  /** P41: what the app changed on this visit, as a plain line under the passage. */
+  const changedNow = $derived.by(() => {
+    const changed = session.state.changed;
+    if (!changed || changed.sectionId !== section.id) return null;
+    return { line: changedLine(changed, talentFloor), advantage: changed.notes.includes("advantageNotApplied") };
+  });
   /** P35: the settled card keeps its result and buttons; only a skip adds a muted line. */
   const testHint = $derived(
     preFight
       ? fightResult === "skipped" ? skippedLine(failStakeWords) : ""
       : heldWound ? woundHeldHint(fortuneNow >= demoSystem.fortuneRerollCost)
-      : activeTest ? stayHint(activeTest, heldRoll, Boolean(activeChoice)) : "",
+      : activeTest ? testStakes || stayHint(activeTest, heldRoll, Boolean(activeChoice)) : "",
   );
   /** P32: after a pass that turns to a section, Pass is the only way on, so the choices go. */
   const passWaiting = $derived(Boolean(heldRoll?.success && passTo));
@@ -1192,6 +1233,15 @@
               testOpen={!forced}
               {manual}
             />
+            {#if changedNow?.line}
+              <!-- P41: what the app did here. Plain text, not a control. -->
+              <div class="changed-here" data-testid="changed-here">
+                <p data-testid="changed-here-line">Changed here: <Reason reason={changedNow.line} /></p>
+                {#if changedNow.advantage}
+                  <p data-testid="changed-here-note">{ADVANTAGE_NOT_APPLIED}</p>
+                {/if}
+              </div>
+            {/if}
             {#if forced}
               <!-- P37, Never skip: Continue is the only way on; the test, fight and choices are listed, disabled. -->
               <Choices rows={forcedRows} {ready} {onChoose} forcedTo={forced.to} onContinue={onTakeJump} />

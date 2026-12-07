@@ -26,6 +26,7 @@ export function initialState(sectionId: string, character: Character): GameState
     skipped: [],
     launched: null,
     edits: null,
+    changed: null,
   };
 }
 
@@ -51,6 +52,8 @@ export function conditionHolds(condition: Condition, state: GameState, section?:
       const value = state.stats[condition.stat];
       return value !== undefined && value >= condition.value;
     }
+    case "goldAtLeast":
+      return state.gold >= condition.value;
     case "not":
       return !conditionHolds(condition.condition, state, section);
     case "all":
@@ -73,6 +76,61 @@ export function applyEffects(state: GameState, system: SystemDef, effects: reado
   const next = cloneState(state);
   for (const effect of effects) applyEffect(next, system, effect);
   return next;
+}
+
+/** GNAT: Vitality at 0 ends the adventure (p. 8). */
+const VITALITY = "vitality";
+const TALENT = "talent";
+
+/**
+ * P41: applies a visit's steps and notes on `changed` what the app did, for the Changed here line. A
+ * charge bigger than the pouch takes what is held and says so; a Talent drain at the floor changes
+ * nothing and says so. Once Vitality reaches 0 the later steps do not apply ("if you survive"). The
+ * Fortune a re-roll spends is not a step and never goes through here.
+ */
+export function applyTracked(state: GameState, system: SystemDef, effects: readonly Effect[]): GameState {
+  const next = cloneState(state);
+  for (const effect of effects) {
+    if ((next.stats[VITALITY] ?? 1) <= 0) break;
+    const changed = changedFor(next);
+    if (effect.op === "adjustGold") {
+      const had = next.gold;
+      applyEffect(next, system, effect);
+      changed.gold += next.gold - had;
+      if (effect.by < 0 && had + effect.by < 0) {
+        changed.short = { asked: (changed.short?.asked ?? 0) + -effect.by, had: changed.short?.had ?? had };
+      } else if (effect.by < 0 && changed.short) changed.short = { ...changed.short, asked: changed.short.asked - effect.by };
+    } else if (effect.op === "adjustStat" && effect.stat === TALENT) {
+      const had = next.stats[TALENT] ?? 0;
+      applyEffect(next, system, effect);
+      const moved = (next.stats[TALENT] ?? 0) - had;
+      changed.talent += moved;
+      if (effect.by < 0 && moved === 0) changed.talentFloor = true;
+    } else if (effect.op === "addItem") {
+      const held = next.items.some((item) => item.id === effect.id);
+      applyEffect(next, system, effect);
+      if (!held) changed.items.push({ label: effect.label, added: true });
+      if (effect.advantage && !changed.notes.includes("advantageNotApplied")) changed.notes.push("advantageNotApplied");
+    } else if (effect.op === "removeItem") {
+      const item = next.items.find((entry) => entry.id === effect.id);
+      applyEffect(next, system, effect);
+      if (item) changed.items.push({ label: item.label, added: false });
+    } else applyEffect(next, system, effect);
+    next.changed = changed;
+  }
+  if (next.changed && changedNothing(next.changed)) next.changed = null;
+  return next;
+}
+
+/** This visit's record, or a fresh one. */
+function changedFor(state: GameState): NonNullable<GameState["changed"]> {
+  const current = state.changed;
+  if (current && current.sectionId === state.sectionId) return current;
+  return { sectionId: state.sectionId, gold: 0, talent: 0, items: [], notes: [] };
+}
+
+function changedNothing(changed: NonNullable<GameState["changed"]>): boolean {
+  return changed.gold === 0 && !changed.short && changed.talent === 0 && !changed.talentFloor && changed.items.length === 0 && changed.notes.length === 0;
 }
 
 function applyEffect(state: GameState, system: SystemDef, effect: Effect): void {

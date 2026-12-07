@@ -74,7 +74,8 @@ export const rulesSummary: readonly RuleSection[] = [
       {
         text: "Restored Talent cannot pass its maximum. Talent does not go below 2.",
         page: "p. 7",
-        status: "not-yet",
+        // P41: lost Talent stops at 2, and nothing raises Talent past its maximum.
+        status: "in-app",
       },
     ],
   },

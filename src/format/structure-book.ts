@@ -1,5 +1,6 @@
 import type { Book, Choice, CombatDef, Condition, Effect, FightEdge, KeywordBonus, Section, SectionEnter, SystemDef, TestBranch, TestDef } from "./types";
 import { BookValidationError, sectionDestinations, validateBook } from "./validate";
+import { amountValue, arrivalSteps, goldGate, INSTEAD_PRICE, itemId, RESULT_DRAIN, RESULT_GOLD } from "./read-gold";
 
 export interface SourcePage {
   ref: string;
@@ -26,8 +27,30 @@ export interface DraftChoice {
   test?: DraftChoiceTest;
   /** P38: open only once every test on the section has failed ("If none of these work, turn to N"). */
   allFailed?: boolean;
-  /** P38: steps an all-failed exit takes, such as "lose one Talent". */
+  /** P38: steps an all-failed exit takes, such as "lose one Talent". P41: or the price the option pays. */
   effects?: Effect[];
+  /**
+   * P41: the option asks for this much gold ("if you have 20 gold pieces"), as typed. Empty when the app
+   * could not tie an amount to it, which needs a check.
+   */
+  gold?: string;
+}
+
+/**
+ * P41: one step taken on arrival, in printed order: change Talent, Vitality or Gold, add or remove an
+ * item, or a step the app cannot apply yet (armour damage). `amount` is the signed number as typed.
+ */
+export interface DraftStep {
+  kind: "talent" | "vitality" | "gold" | "addItem" | "removeItem" | "armour";
+  amount: string;
+  /** The item's name, or what the armour step says. */
+  label: string;
+  /** "If you survive, add gold": it applies only while Vitality is above 0. */
+  ifSurvive?: boolean;
+  /** The item grants Advantage in a fight, which the app does not apply yet. */
+  advantage?: boolean;
+  /** Why the app is not sure of this step. */
+  unsure?: string;
 }
 
 /** P38: "+1 bonus if you have the keyword X". */
@@ -113,6 +136,11 @@ export interface DraftSection {
   enterChecks: DraftEnterCheck[];
   /** The "Otherwise" line ticks the box: the box is ticked on arrival when no check holds. */
   enterTick: boolean;
+  /**
+   * P41: steps taken on arrival after the box's tick, in printed order, only when no check sends the player
+   * on. The words stay in the passage.
+   */
+  enterSteps: DraftStep[];
   /** P40: the box's name. "§N box", unless the source prints a name beside the box ("[ ] Net-mender"). */
   boxName: string;
   /**
@@ -358,6 +386,7 @@ export function structurePages(
   noteEndings(sections);
   noteNumbering(sections);
   noteMissingDestinations(sections);
+  tieGoldGates(sections);
   return {
     title: clean(meta.title, 120) || "Imported book",
     author: clean(meta.author, 120) || "Unknown",
@@ -462,10 +491,27 @@ export interface DraftRouting {
   won: string[];
   backMatter: string[];
   blocksImport: string[];
+  /** P41: wired gold changes, as "§: amounts", such as "553: pass −15, fail −20". */
+  goldChanges: string[];
+  /** P41: options that ask for gold, as "175: 200 → §552". */
+  goldGates: string[];
+  /** P41: Talent lost on arrival, or on a test result that stays here. */
+  talentChanges: string[];
 }
 
 export function routeDraft(draft: DraftBook, system: SystemDef): DraftRouting {
-  const routing: DraftRouting = { fightWinChoices: [], enterJumps: [], enemyFromText: [], manual: [], won: [], backMatter: [], blocksImport: [] };
+  const routing: DraftRouting = {
+    fightWinChoices: [],
+    enterJumps: [],
+    enemyFromText: [],
+    manual: [],
+    won: [],
+    backMatter: [],
+    blocksImport: [],
+    goldChanges: [],
+    goldGates: [],
+    talentChanges: [],
+  };
   const blocked = new Set(sectionsToCheck(draft, system));
   for (const section of draft.sections) {
     const number = section.number;
@@ -477,9 +523,45 @@ export function routeDraft(draft: DraftBook, system: SystemDef): DraftRouting {
       if (section.sawFight && !section.winTo.trim() && section.choices.length > 0) routing.fightWinChoices.push(number);
       if (section.enterChecks.filter((check) => check.to.trim()).length > 1) routing.enterJumps.push(number);
       if (section.enemyFromText) routing.enemyFromText.push(number);
+      const gold = goldSummary(section);
+      if (gold) routing.goldChanges.push(`${number}: ${gold}`);
+      for (const choice of section.choices) if (choice.gold !== undefined) routing.goldGates.push(`${number}: ${choice.gold || "?"} → §${choice.to}`);
+      const talent = talentSummary(section);
+      if (talent) routing.talentChanges.push(`${number}: ${talent}`);
     }
   }
   return routing;
+}
+
+/** P41: a section's wired gold changes, for convert:check. Numbers only. */
+function goldSummary(section: DraftSection): string {
+  const parts: string[] = [];
+  const arrival = section.enterSteps.filter((step) => step.kind === "gold").map((step) => `${step.amount}${step.ifSurvive ? " if alive" : ""}`);
+  if (arrival.length > 0) parts.push(arrival.join(" "));
+  const result = (label: string, effects: readonly Effect[]) => {
+    const amounts = effects.flatMap((effect) => (effect.op === "adjustGold" ? [signedAmount(effect.by)] : []));
+    if (amounts.length > 0) parts.push(`${label} ${amounts.join(" ")}`);
+  };
+  result("pass", section.passEffects);
+  result("fail", section.failEffects);
+  const items = section.enterSteps.filter((step) => step.kind === "addItem" || step.kind === "removeItem");
+  if (parts.length > 0 && items.length > 0) parts.push(`items ${items.map((step) => (step.kind === "addItem" ? "+" : "−")).join("")}${items.some((step) => step.advantage) ? " (Advantage note)" : ""}`);
+  return parts.join(", ");
+}
+
+/** P41: Talent lost on arrival or on a result that stays here, for convert:check. */
+function talentSummary(section: DraftSection): string {
+  const parts: string[] = [];
+  const arrival = section.enterSteps.filter((step) => step.kind === "talent").map((step) => step.amount);
+  if (arrival.length > 0) parts.push(`arrival ${arrival.join(" ")}`);
+  const result = (label: string, effects: readonly Effect[], to: string) => {
+    if (to.trim()) return;
+    const amounts = effects.flatMap((effect) => (effect.op === "adjustStat" && effect.stat === "talent" ? [signedAmount(effect.by)] : []));
+    if (amounts.length > 0) parts.push(`${label} ${amounts.join(" ")}`);
+  };
+  result("pass", section.passEffects, section.passTo);
+  result("fail", section.failEffects, section.failTo);
+  return parts.join(", ");
 }
 
 /**
@@ -594,7 +676,9 @@ export function enterDoubts(section: DraftSection, draft: Pick<DraftBook, "keywo
 
 export function enterDoubtCount(section: DraftSection, draft: Pick<DraftBook, "keywords" | "sections">): number {
   const doubts = enterDoubts(section, draft);
-  return doubts.checks.reduce((sum, list) => sum + list.length, 0) + doubts.order.length;
+  const steps = stepDoubts(section);
+  const count = (lists: string[][]) => lists.reduce((sum, list) => sum + list.length, 0);
+  return count(doubts.checks) + doubts.order.length + count(steps.steps) + count(steps.choices);
 }
 
 /** P40: under the review tally when every section to check is a wired enter check the app is not sure of. */
@@ -603,6 +687,13 @@ export function enterDoubtNotice(count: number, keywordOnly: boolean): string {
   return count === 1
     ? `1 section needs a check because the app isn't sure ${what}. Correct it, or mark it as checked to keep the wiring.`
     : `${count} sections need a check because the app isn't sure ${keywordOnly ? "of a keyword" : "how they start"}. Correct them, or mark them as checked to keep the wiring.`;
+}
+
+/** P41: under the review tally when every section to check waits only on a step the app cannot apply. */
+export function stepDoubtNotice(count: number): string {
+  return count === 1
+    ? "1 section needs a check because the app can't apply armour damage yet. Correct it, or mark it as checked to keep the wiring."
+    : `${count} sections need a check because the app can't apply armour damage yet. Correct them, or mark them as checked to keep the wiring.`;
 }
 
 /** Put each flag under the field it talks about. */
@@ -944,11 +1035,17 @@ function parseSection(
       if (outcome && !("to" in outcome)) extra.add(outcome.kind);
       if (outcome && !("to" in outcome) && outcome.kind === "win" && outcome.steps) winSteps = true;
       const keyword = keywordGate(segment, keywordsNamed);
+      // P41: "if you have 20 gold pieces" keeps the option muted until the pouch holds it; "deduct N gold
+      // pieces … and turn to M" also pays as the turn is made.
+      const gate = goldGate(segment);
+      const amount = gate?.amount;
       choices.push({
         label: clip(segment, 160),
         to,
         ...(TICK_ON_CHOICE.test(segment) ? { tick: true } : {}),
         ...(keyword ? { keyword } : {}),
+        ...(gate ? { gold: amount !== null && amount !== undefined && Number.isFinite(amount) ? String(amount) : "" } : {}),
+        ...(gate?.charge && amount ? { effects: [{ op: "adjustGold" as const, by: -amount }] } : {}),
       });
       choiceAt.push({ unit: index, body: body.length });
     }
@@ -978,7 +1075,14 @@ function parseSection(
     !launchedSection && !sawFight && tests === 1 && !passTo && !failTo && extra.size === 0 && choices.length === 1
       ? sharedOutcome(units, segmented, testIndex, testRest, choiceAt[0]?.unit ?? -1, raw.number)
       : null;
-  if (shared) {
+  // P41: an offered test ("If you want to try for a better price, Test X") with one way on after
+  // it stays a test with that choice beside it, so the player may take the way on without rolling. Steps
+  // both results share ("Either way, gain the keyword X") go on the choice.
+  const offered = Boolean(shared) && /\b(?:if you (?:want|wish|would like) to try\b|you (?:can|may|could) try\b)/i.test(testLead);
+  const wayOn = choices[0];
+  if (shared && offered && wayOn) {
+    if (shared.both.length > 0) wayOn.effects = [...(wayOn.effects ?? []), ...shared.both];
+  } else if (shared) {
     passTo = shared.to;
     failTo = shared.to;
     passEffects = shared.pass;
@@ -989,7 +1093,7 @@ function parseSection(
 
   // P32: one test with plain choices beside it. Results with no destination stay here.
   const withChoices =
-    !launchedSection && !shared && !sawFight && tests === 1 && choices.length > 0 && extra.size === 0 &&
+    !launchedSection && (!shared || offered) && !sawFight && tests === 1 && choices.length > 0 && extra.size === 0 &&
     !problems.has(FLAG.secondPass) && !problems.has(FLAG.secondFail) &&
     !choices.some((choice) => DIE_ROLL.test(choice.label)) &&
     // "Either Test Climbing or cast a spell" is an either/or test, which the format cannot hold.
@@ -1104,6 +1208,23 @@ function parseSection(
   if (enterChecks.some((check) => check.when !== "keyword") && !enterTick && !ticksBox && !choices.some((choice) => choice.tick)) flags.push(FLAG.tickNever);
   const passage = passageText(body);
   if (!passage) flags.push("This section has no passage.");
+  // P41: steps on arrival, read from the sentences that are not a test, a result, a choice or a check.
+  // A fight's lines and anything after them belong to the fight.
+  const skip = new Set<number>();
+  units.forEach((unit, index) => {
+    const segments = segmented[index] ?? [];
+    if (index === testIndex || segments.length > 0 || opening?.units.has(index) || edgeUnits.has(index) || preFight?.units.includes(index)) skip.add(index);
+    else if (/\bif you (?:are successful|succeed|fail)\b/i.test(unit)) skip.add(index);
+    else if (sawFight && fightIndex >= 0 && index >= fightIndex) skip.add(index);
+  });
+  const enterSteps: DraftStep[] = arrivalSteps(units, skip).map((step) => ({
+    kind: step.kind,
+    amount: step.kind === "talent" || step.kind === "vitality" || step.kind === "gold" ? signedAmount(step.by) : "",
+    label: step.label,
+    ...(step.ifSurvive ? { ifSurvive: true } : {}),
+    ...(step.advantage ? { advantage: true } : {}),
+    ...(step.unsure ? { unsure: step.unsure } : {}),
+  }));
   if (winChoices) {
     // P39: a won fight opens the section's choices; each choice keeps its own sentence.
     for (const flag of [FLAG.noWin, FLAG.winExtra, FLAG.mixedExits]) {
@@ -1144,6 +1265,7 @@ function parseSection(
     fightUnless: fightEdge ? fightUnless : [],
     enterChecks,
     enterTick,
+    enterSteps,
     boxName,
     enterOrderUnsure: opening?.unsure ?? false,
     sawTest,
@@ -1367,6 +1489,8 @@ interface PreFightResult {
 interface PreFight {
   pass: PreFightResult;
   fail: PreFightResult;
+  /** P41: the full price a fail (or a skip) pays, from "accepts N instead of M". */
+  price?: number;
   /** Sentences the results were read from. */
   units: number[];
 }
@@ -1422,11 +1546,23 @@ function preFightResults(units: readonly string[], testIndex: number, testRest: 
         clause = clause.replace(edge[0], " ");
       }
       clause = clause.replace(/\bfight as normal\b/i, " ");
+      // P41: "if you succeed he accepts N gold pieces instead of M": a pass pays N, a fail M.
+      const price = mark.fail ? null : INSTEAD_PRICE.exec(clause);
+      if (price) {
+        const paid = amountValue(price[1] ?? "");
+        const asked = amountValue(price[2] ?? "");
+        if (Number.isFinite(paid) && Number.isFinite(asked)) {
+          result.effects.push({ op: "adjustGold", by: -paid });
+          found.price = -asked;
+          clause = clause.replace(price[0], " ");
+        }
+      }
       const steps = readEffects(clause, number);
       result.effects.push(...steps.effects);
       if (MECHANICS.test(steps.rest.replace(/^[\s,;]*but\b/i, ""))) result.extra = true;
     });
   }
+  if (found.price !== undefined && found.fail.effects.length === 0 && !found.fail.to) found.fail.effects.push({ op: "adjustGold", by: found.price });
   return told ? found : null;
 }
 
@@ -1502,7 +1638,7 @@ function sharedOutcome(
   testRest: string,
   linkIndex: number,
   number: string,
-): { to: string; pass: Effect[]; fail: Effect[]; keep: string } | null {
+): { to: string; pass: Effect[]; fail: Effect[]; both: Effect[]; keep: string } | null {
   if (testIndex < 0 || linkIndex <= testIndex) return null;
   const segments = segmented[linkIndex] ?? [];
   const link = segments[0];
@@ -1541,7 +1677,7 @@ function sharedOutcome(
   if (clauses === 0) return null;
   // Flavour on the shared link, such as "you climb out", stays in the passage.
   const keep = lead.trim() ? link : "";
-  return { to, pass: [...pass, ...both.effects], fail: [...fail, ...both.effects], keep };
+  return { to, pass: [...pass, ...both.effects], fail: [...fail, ...both.effects], both: both.effects, keep };
 }
 
 /**
@@ -1617,6 +1753,15 @@ function readEffects(text: string, number: string): { effects: Effect[]; rest: s
   for (const match of text.matchAll(/\bgain the keyword ([A-Z][A-Za-z]{0,40}(?:-[A-Za-z]{1,40})?)\b/gi)) {
     const word = match[1] ?? "";
     found.push({ at: match.index ?? 0, end: (match.index ?? 0) + match[0].length, effect: { op: "gainKeyword", id: word.toLowerCase(), label: word } });
+  }
+  // P41: "drains you of N Talent", "pays you another N gold pieces".
+  for (const match of text.matchAll(RESULT_DRAIN)) {
+    const by = amountValue(match[1] ?? "");
+    if (Number.isFinite(by)) found.push({ at: match.index ?? 0, end: (match.index ?? 0) + match[0].length, effect: { op: "adjustStat", stat: "talent", by: -by } });
+  }
+  for (const match of text.matchAll(RESULT_GOLD)) {
+    const by = amountValue(match[1] ?? match[2] ?? "");
+    if (Number.isFinite(by)) found.push({ at: match.index ?? 0, end: (match.index ?? 0) + match[0].length, effect: { op: "adjustGold", by } });
   }
   for (const match of text.matchAll(/\b(?:put a tick in|tick) the box above\b/gi)) {
     found.push({ at: match.index ?? 0, end: (match.index ?? 0) + match[0].length, effect: boxTick(number) });
@@ -1699,6 +1844,77 @@ function noteNumbering(sections: DraftSection[]): void {
       `Numbering skips ${skipped.join(", ")}.`,
     );
   }
+}
+
+/**
+ * P41: "If you have enough gold, turn to N" names no amount. When §N charges one amount on arrival, the
+ * option asks for that; otherwise it is left empty and the section needs a check.
+ */
+function tieGoldGates(sections: DraftSection[]): void {
+  const byNumber = new Map(sections.map((section) => [section.number, section]));
+  for (const section of sections) {
+    for (const choice of section.choices) {
+      if (choice.gold !== "") continue;
+      const charges = (byNumber.get(choice.to)?.enterSteps ?? []).filter((step) => step.kind === "gold" && (stepAmount(step.amount) ?? 0) < 0);
+      const [only] = charges;
+      if (only && charges.length === 1) choice.gold = String(-(stepAmount(only.amount) ?? 0));
+    }
+  }
+}
+
+/** P41: "−2" or "+50" with a real minus sign. */
+function signedAmount(by: number): string {
+  return by < 0 ? `− ${Math.abs(by)}` : `+ ${by}`;
+}
+
+/** P41: a step's signed whole number as typed ("− 2", "+50", "-12"). Undefined when it is not one. */
+export function stepAmount(text: string): number | undefined {
+  const match = /^\s*([+−-])?\s*(\d{1,4})\s*$/.exec(text);
+  if (!match?.[2]) return undefined;
+  const value = Number(match[2]);
+  return match[1] === "−" || match[1] === "-" ? -value : value;
+}
+
+/** P41: the gold an option asks for, as a whole number from 1 to 9999. Undefined when it is not one. */
+function goldValue(text: string | undefined): number | undefined {
+  if (text === undefined || !/^\s*\d{1,4}\s*$/.test(text)) return undefined;
+  const value = Number(text);
+  return value >= 1 && value <= 9999 ? value : undefined;
+}
+
+/**
+ * P41: why the app is not sure of each step on arrival, and of each option's gold, read from the fields as
+ * they stand. Armour damage cannot be applied yet; an emptied armour step is dropped and needs no check.
+ */
+export function stepDoubts(section: DraftSection): { steps: string[][]; choices: string[][] } {
+  const steps = section.enterSteps.map((step) => {
+    if (step.kind === "armour") return step.label.trim() ? [ARMOUR_DOUBT] : [];
+    const reasons: string[] = [];
+    if (step.unsure) reasons.push(step.unsure);
+    if (step.kind === "addItem" || step.kind === "removeItem") {
+      if (!step.label.trim()) reasons.push("No item named.");
+    } else if (stepAmount(step.amount) === undefined) reasons.push("Not a whole number.");
+    return reasons;
+  });
+  const choices = section.choices.map((choice) =>
+    choice.gold !== undefined && goldValue(choice.gold) === undefined ? ["The app can't tell how much gold this option needs."] : [],
+  );
+  return { steps, choices };
+}
+
+/** P41: the flag on a step the app cannot apply, as §51's armour. */
+export const ARMOUR_DOUBT = "The app can't apply armour damage yet. Check this step or mark it checked.";
+
+/** P41: a draft step as a stored effect. Armour is not applied yet, so it has none. */
+function stepEffect(step: DraftStep): Effect | null {
+  const by = stepAmount(step.amount) ?? 0;
+  if (step.kind === "talent" || step.kind === "vitality") return by ? { op: "adjustStat", stat: step.kind, by: Math.max(-20, Math.min(20, by)) } : null;
+  if (step.kind === "gold") return by ? { op: "adjustGold", by } : null;
+  const label = clip(step.label.trim(), 80);
+  if (!label) return null;
+  if (step.kind === "addItem") return { op: "addItem", id: itemId(label), label, ...(step.advantage ? { advantage: true as const } : {}) };
+  if (step.kind === "removeItem") return { op: "removeItem", id: itemId(label) };
+  return null;
 }
 
 function noteMissingDestinations(sections: DraftSection[]): void {
@@ -1784,8 +2000,12 @@ function buildSection(section: DraftSection, system: SystemDef): { ok: true; sec
   }
   const tickTo = checks.some((check) => check.when !== "keyword") ? "box" : "";
   const jumps = checks.map((check) => ({ when: enterCondition(check, box.id), to: check.to.trim() }));
+  // P41: the box's tick first, as the book prints it, then the steps on arrival in printed order.
+  const steps = section.enterSteps.map(stepEffect).filter((effect): effect is Effect => effect !== null);
+  const effects = [...(section.enterTick && tickTo ? [box] : []), ...steps];
+  if (effects.length > 8) return { ok: false, step: 5, error: `Section ${number} has more steps on arrival than this format can store.` };
   const enter: SectionEnter | undefined =
-    jumps.length > 0 ? { jumps, ...(section.enterTick && tickTo ? { effects: [box] } : {}) } : undefined;
+    jumps.length > 0 || effects.length > 0 ? { ...(jumps.length > 0 ? { jumps } : {}), ...(effects.length > 0 ? { effects } : {}) } : undefined;
   const base = {
     id: number,
     title: clip(section.title.trim(), 120),
@@ -1913,17 +2133,23 @@ function buildChoices(
       continue;
     }
     const steps = [...(choice.tick && tickTo ? [box] : []), ...(choice.effects ?? []).map((effect): Effect => (effect.op === "tick" && effect.id === box.id ? box : effect))].slice(0, 8);
+    const base: Condition | undefined =
+      choice.allFailed && launched
+        ? { op: "allTestsFailed" }
+        : choice.failOnly
+          ? { op: "testFailed" }
+          : choice.keyword
+            ? choice.keyword.has ? keywordCondition(choice.keyword.label) : { op: "not", condition: keywordCondition(choice.keyword.label) }
+            : undefined;
+    // P41: an option that asks for gold stays muted until the pouch holds it.
+    const need = goldValue(choice.gold);
+    const gold: Condition | undefined = need === undefined ? undefined : { op: "goldAtLeast", value: need };
+    const when: Condition | undefined = base && gold ? { op: "all", conditions: [base, gold] } : (base ?? gold);
     built.push({
       id,
       label,
       to,
-      ...(choice.allFailed && launched
-        ? { when: { op: "allTestsFailed" as const } }
-        : choice.failOnly
-          ? { when: { op: "testFailed" as const } }
-          : choice.keyword
-            ? { when: choice.keyword.has ? keywordCondition(choice.keyword.label) : { op: "not" as const, condition: keywordCondition(choice.keyword.label) } }
-            : {}),
+      ...(when ? { when } : {}),
       ...(steps.length > 0 ? { effects: steps } : {}),
     });
   }

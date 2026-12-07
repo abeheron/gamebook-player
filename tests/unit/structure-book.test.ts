@@ -1191,7 +1191,7 @@ describe("P35: a test before a fight, and Advantage / Disadvantage", () => {
     expect(built(draft, "3").combat?.unless).toBeUndefined();
   });
 
-  it("keeps a bargain whose result changes the gold flagged, as the draft cannot store gold", () => {
+  it("P41: wires a bargain before a fight: a pass pays the lower price, a fail or a skip the full price", () => {
     const draft = draftOf(
       "1.",
       "Before paying, you can try to haggle; Test Diplomacy and if you succeed she takes three gold pieces instead of five.",
@@ -1201,8 +1201,10 @@ describe("P35: a test before a fight, and Advantage / Disadvantage", () => {
       ...tail,
     );
     const fight = section(draft, "1");
-    expect(fight.flags).toEqual([FLAG.passExtra]);
+    expect(fight.flags).toEqual([]);
     expect(fight.testOptional).toBe(true);
+    expect(fight.passEffects).toEqual([{ op: "adjustGold", by: -3 }]);
+    expect(fight.failEffects).toEqual([{ op: "adjustGold", by: -5 }]);
   });
 
   it("keeps a test during the fight, an assault-value edge, and a conditional test flagged", () => {
@@ -1644,6 +1646,9 @@ describe("P39 Manual, fight win to choices, endings", () => {
       won: ["8"],
       backMatter: ["9"],
       blocksImport: [],
+      goldChanges: [],
+      goldGates: [],
+      talentChanges: [],
     });
     expect(section(draft, "5")).toMatchObject({ fightName: "Marsh wolf", enemyFromText: true, flags: [] });
     expect(sectionsToCheck(draft, demoSystem)).toEqual([]);

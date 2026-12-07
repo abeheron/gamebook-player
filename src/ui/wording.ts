@@ -1,4 +1,4 @@
-import type { Condition, JumpReason, Section, SkipNote, SystemDef, WeaponType } from "../format/types";
+import type { ChangedHere, Condition, Effect, JumpReason, Section, SkipNote, SystemDef, WeaponType } from "../format/types";
 
 /** Words for the values on the loaded book and system. */
 
@@ -252,6 +252,8 @@ export function blockedBecause(condition: Condition, testName = "Talent"): strin
       return "You do not have the keyword.";
     case "statAtLeast":
       return "A sample stat is too low.";
+    case "goldAtLeast":
+      return `You need ${condition.value} gold.`;
     case "all": {
       const failed = condition.conditions.find((entry) => entry.op === "testFailed");
       return failed ? failOnlyReason(testName) : "Not every sample requirement is met.";
@@ -354,4 +356,72 @@ export function lowerWhy(id: "talent" | "vitality" | "gold", label: string): str
 /** P39, Adjust your sheet: why + is muted. */
 export function raiseWhy(label: string, max: number): string {
   return `${label} is at its maximum, ${max}.`;
+}
+
+/** P41: under a choice the player cannot pay for yet: "You have **12** gold and need **20**." */
+export function goldReason(gold: number, need: number): ReasonText {
+  return { lead: "You have ", name: String(gold), tail: " gold and need ", more: [{ name: String(need), tail: "." }] };
+}
+
+/** P41: a signed amount with a real minus sign: "+12", "−12". */
+function signed(by: number): string {
+  return by > 0 ? `+${by}` : `−${Math.abs(by)}`;
+}
+
+/**
+ * P41: the Changed here line, after "Changed here: ", with each name in bold. Gold is summed, then Talent,
+ * then items in the order they changed: "Gold +35, Storm-cutlass added." A charge bigger than the pouch
+ * says what was asked: "Gold −12 (the text asked for 20, you had 12)." A drain at the floor reads "Talent
+ * stays at 2, the lowest it can go." Null when nothing changed.
+ */
+export function changedLine(changed: ChangedHere, talentFloor: number): ReasonText | null {
+  const parts: { name: string; tail: string }[] = [];
+  if (changed.short) parts.push({ name: `Gold ${signed(changed.gold)}`, tail: ` (the text asked for ${changed.short.asked}, you had ${changed.short.had})` });
+  else if (changed.gold !== 0) parts.push({ name: `Gold ${signed(changed.gold)}`, tail: "" });
+  if (changed.talent !== 0) parts.push({ name: `Talent ${signed(changed.talent)}`, tail: "" });
+  else if (changed.talentFloor) parts.push({ name: `Talent stays at ${talentFloor}`, tail: ", the lowest it can go" });
+  for (const item of changed.items) parts.push({ name: item.label, tail: item.added ? " added" : " removed" });
+  const [head, ...more] = parts;
+  if (!head) return null;
+  const last = parts[parts.length - 1];
+  for (const part of parts) part.tail += part === last ? "." : ", ";
+  return { lead: "", name: head.name, tail: head.tail, ...(more.length > 0 ? { more } : {}) };
+}
+
+/** P41: the second sentence of Changed here for an item whose Advantage the app does not apply yet. */
+export const ADVANTAGE_NOT_APPLIED = "Its Advantage in a fight isn't applied yet.";
+
+/** P41: a test result's steps the stakes line can name: gold and Talent. Null for any other step. */
+function stakeWords(effects: readonly Effect[]): string[] | null {
+  const words: string[] = [];
+  for (const effect of effects) {
+    if (effect.op === "adjustGold") words.push(effect.by > 0 ? `you gain ${effect.by} gold` : `you pay ${-effect.by} gold`);
+    else if (effect.op === "adjustStat" && effect.stat === "talent") words.push(effect.by > 0 ? `you gain ${effect.by} Talent` : `you lose ${-effect.by} Talent`);
+    else return null;
+  }
+  return words;
+}
+
+/**
+ * P41: the test card's stakes line for a test whose results both stay here and name a gold or Talent
+ * change. Before the roll: "Pass: you gain 3 gold. Fail: nothing changes. Then choose below." After it:
+ * "The test passed. You gain 3 gold. Choose below." A drain at the floor reads "Talent stays at 2, the
+ * lowest it can go." Empty for any other test, which keeps the P32 lines.
+ */
+export function stakesLine(
+  pass: readonly Effect[] | null,
+  fail: readonly Effect[] | null,
+  roll: { success: boolean } | null,
+  floor: { held: boolean; value: number },
+): string {
+  if (!pass || !fail) return "";
+  const passWords = stakeWords(pass);
+  const failWords = stakeWords(fail);
+  if (!passWords || !failWords || passWords.length + failWords.length === 0) return "";
+  const said = (words: string[]) => (words.length > 0 ? words.join(" and ") : "nothing changes");
+  if (!roll) return `Pass: ${said(passWords)}. Fail: ${said(failWords)}. Then choose below.`;
+  const words = roll.success ? passWords : failWords;
+  const drained = (roll.success ? pass : fail).some((effect) => effect.op === "adjustStat" && effect.stat === "talent" && effect.by < 0);
+  const result = drained && floor.held ? `Talent stays at ${floor.value}, the lowest it can go` : said(words);
+  return `The test ${roll.success ? "passed" : "failed"}. ${capital(result)}. Choose below.`;
 }

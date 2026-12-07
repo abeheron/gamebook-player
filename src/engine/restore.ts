@@ -50,6 +50,7 @@ function isState(value: unknown, book: Book, system: SystemDef): value is GameSt
   if (!isSkipped(value.skipped, value.sectionId as string, book)) return false;
   if (!isLaunched(value.launched, value.sectionId as string, book)) return false;
   if (!isEdits(value.edits, value.sectionId as string, book)) return false;
+  if (!isChanged(value.changed, value.sectionId as string)) return false;
   // P39: a won fight has no round left to play.
   if (isRecord(value.fight) && value.fight.won === true && value.pending !== null) return false;
   // A settled test before a fight cannot also be held as a roll.
@@ -169,6 +170,21 @@ function isEdits(value: unknown, sectionId: string, book: Book): boolean {
   const from = value.from;
   if (!isRecord(from) || Object.keys(from).length !== 3) return false;
   return ["talent", "vitality", "gold"].every((key) => typeof from[key] === "number" && Number.isSafeInteger(from[key]) && (from[key] as number) >= 0);
+}
+
+/** P41: what the app changed on this visit. Older saves have none. */
+function isChanged(value: unknown, sectionId: string): boolean {
+  if (value === null) return true;
+  if (!isRecord(value) || value.sectionId !== sectionId) return false;
+  const allowed = new Set(["sectionId", "gold", "short", "talent", "talentFloor", "items", "notes"]);
+  if (Object.keys(value).some((key) => !allowed.has(key))) return false;
+  const whole = (entry: unknown) => typeof entry === "number" && Number.isSafeInteger(entry);
+  if (!whole(value.gold) || !whole(value.talent)) return false;
+  if ("short" in value && !(isRecord(value.short) && whole(value.short.asked) && whole(value.short.had))) return false;
+  if ("talentFloor" in value && value.talentFloor !== true) return false;
+  if (!Array.isArray(value.items) || value.items.length > 40) return false;
+  if (!value.items.every((item) => isRecord(item) && typeof item.label === "string" && item.label.length <= 80 && typeof item.added === "boolean")) return false;
+  return Array.isArray(value.notes) && value.notes.every((note) => note === "advantageNotApplied");
 }
 
 /** P37: a held enter jump is one of this section's own enter checks. */
