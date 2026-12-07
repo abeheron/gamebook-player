@@ -17,6 +17,8 @@ import {
 import { applyTracked } from "../../src/engine/state";
 import { demoSystem, p42Book } from "../../src/format/demo";
 import { validateBook } from "../../src/format/validate";
+import { arrivalSteps, byHandStep } from "../../src/format/read-gold";
+import { draftToBook, routeDraft, sectionsToCheck, structurePages, type DraftBook } from "../../src/format/structure-book";
 import type { Book, Session } from "../../src/format/types";
 import { migrateSave } from "../../src/storage/migrate";
 import { SAVE_VERSION } from "../../src/storage/types";
@@ -311,5 +313,87 @@ describe("P42 saves", () => {
     const plain = structuredClone(p42Book);
     delete plain.sections.find((entry) => entry.id === "385")!.combat!.onFirstWound;
     expect(canRestore(hit, plain, demoSystem)).toBe(false);
+  });
+});
+
+/** Original sample wording for the converter, shaped like a gamebook's rule sentences. */
+function draftOf(...lines: string[]): DraftBook {
+  return structurePages([{ ref: "Page 1", text: lines.join("\n") }], { title: "Sample", author: "Original sample", source: "pdf" }, demoSystem);
+}
+
+describe("P42 converter reads", () => {
+  const steps = (text: string) => arrivalSteps([text], new Set()).map((step) => [step.kind, step.by]);
+  const byHand = (text: string) => byHandStep([text], new Set());
+
+  it("reads Talent losses on arrival in printed order", () => {
+    expect(steps("The marsh-damp gets into your bones. Lose one Talent.")).toEqual([["talent", -1]]);
+    expect(steps("You are soaked through by the time you reach the hut (lose one Talent).")).toEqual([["talent", -1]]);
+    expect(steps("The gulls mob you, and you must lose one Talent before you drive them off.")).toEqual([["talent", -1]]);
+    expect(steps("You land hard in the ditch; deduct two Talent and two Vitality.")).toEqual([["talent", -2], ["vitality", -2]]);
+    expect(steps("Lose one Talent and one Vitality.")).toEqual([["talent", -1], ["vitality", -1]]);
+    expect(steps("A spike springs from the lid. You must Take a Wound, and also lose one Talent.")).toEqual([["vitality", -1], ["talent", -1]]);
+    // The rest of the sentence is still read once.
+    expect(steps("Deduct one Talent.")).toEqual([["talent", -1]]);
+  });
+
+  it("reads plain restores and leaves paid rests, rations and items alone", () => {
+    expect(steps("You sleep well in the cutters' hut; restore one Talent and one Vitality.")).toEqual([["talent", 1], ["vitality", 1]]);
+    expect(steps("In the morning (restore one Talent if necessary) you set off.")).toEqual([["talent", 1]]);
+    expect(steps("For ten gold pieces the healer can restore two Talent and two Vitality.")).toEqual([]);
+    expect(steps("You can eat a portion of rations (if you have any) and restore one Talent.")).toEqual([]);
+    expect(steps("The salve restores one Talent when used.")).toEqual([]);
+    expect(steps("Restore your Talent and Vitality to their maximum values.")).toEqual([]);
+    expect(steps("If you stay the night, you can rest and restore one Talent.")).toEqual([]);
+  });
+
+  it("a loss that lasts or holds in one case is Not applied yet, never a step", () => {
+    const lasting = "The fog is so thick that you must reduce your Talent by one until you leave the marsh.";
+    expect(steps(lasting)).toEqual([]);
+    expect(byHand(lasting)).toEqual({ kind: "lasting", by: -1 });
+    expect(byHand("The lamp is dim, and you must deduct one Talent while using it.")).toEqual({ kind: "lasting", by: -1 });
+    const die = "On a roll of 1-2, the eel bites you; deduct one Talent.";
+    expect(steps(die)).toEqual([]);
+    expect(byHand(die)).toEqual({ kind: "case", by: -1 });
+    const rations = "You must eat a portion of rations (if you don't have any rations, you lose one Talent).";
+    expect(steps(rations)).toEqual([]);
+    expect(byHand(rations)).toEqual({ kind: "case", by: -1 });
+    // "deduct three from your Talent" is not one of the idioms: quiet, no step and no flag.
+    expect(steps("Deduct three from your Talent.")).toEqual([]);
+    expect(byHand("Deduct three from your Talent.")).toBeNull();
+    expect(byHand("The marsh-damp gets into your bones. Lose one Talent.")).toBeNull();
+  });
+
+  it("wires a poison fight, a move-on result and a Not applied yet section, with no CHECK", () => {
+    const draft = draftOf(
+      "1.",
+      "A marsh-viper rises from the reeds.",
+      "Marsh-viper",
+      "Fight two rounds",
+      "If you Take a Wound, then you have been poisoned and must also lose one Talent.",
+      "If you win, turn to 2.",
+      "2.",
+      "The causeway is slick. Test your Talent. If you succeed, you get over safely, but if you fail, you slip and must lose one Talent. Turn to 3.",
+      "3.",
+      "The cellar is cramped, and you must lose one Talent until you leave by the stair.",
+      "If you want to climb the stair, turn to 4.",
+      "4.",
+      "You come out into the air, and the wind is cold. Lose one Talent.",
+      "Turn to 1.",
+    );
+    const routing = routeDraft(draft, demoSystem);
+    expect(routing.poisonFights).toEqual(["1"]);
+    expect(routing.moveOnTalentResults).toEqual(["2"]);
+    expect(routing.notAppliedYet).toEqual(["3: lasting"]);
+    expect(routing.arrivalTalentLosses).toEqual(["4"]);
+    expect(routing.manual).toEqual([]);
+    expect(sectionsToCheck(draft, demoSystem)).toEqual([]);
+    const built = draftToBook(draft, demoSystem);
+    if (!built.ok) throw new Error(built.error);
+    const sections = new Map(built.book.sections.map((entry) => [entry.id, entry]));
+    expect(sections.get("1")?.combat?.onFirstWound).toEqual({ effects: [{ op: "adjustStat", stat: "talent", by: -1 }] });
+    expect(sections.get("2")?.test?.failure).toEqual({ to: "3", effects: [{ op: "adjustStat", stat: "talent", by: -1 }] });
+    expect(sections.get("3")?.byHand).toEqual({ kind: "lasting", stat: "talent", by: -1 });
+    expect(sections.get("3")?.enter).toBeUndefined();
+    expect(sections.get("4")?.enter?.effects).toEqual([{ op: "adjustStat", stat: "talent", by: -1 }]);
   });
 });

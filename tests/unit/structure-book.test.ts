@@ -1649,6 +1649,12 @@ describe("P39 Manual, fight win to choices, endings", () => {
       goldChanges: [],
       goldGates: [],
       talentChanges: [],
+      arrivalTalentLosses: [],
+      stayTalentTests: [],
+      moveOnTalentResults: [],
+      poisonFights: [],
+      plainRestores: [],
+      notAppliedYet: [],
     });
     expect(section(draft, "5")).toMatchObject({ fightName: "Marsh wolf", enemyFromText: true, flags: [] });
     expect(sectionsToCheck(draft, demoSystem)).toEqual([]);
