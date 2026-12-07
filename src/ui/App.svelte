@@ -593,7 +593,8 @@
     }
     if (test.success?.to !== undefined || test.failure?.to !== undefined) return "";
     const changed = session.state.changed;
-    const floored = Boolean(changed && changed.sectionId === section.id && changed.talentFloor);
+    // P42: a drain the floor stopped reads the same whether or not Talent moved earlier on the visit.
+    const floored = Boolean(changed && changed.sectionId === section.id && (changed.talentFloor || changed.talentAsked !== undefined));
     return stakesLine(test.success?.effects ?? [], test.failure?.effects ?? [], heldRoll, { held: floored, value: talentFloor });
   });
   /** P41: what the app changed on this visit, as a plain line under the passage. */

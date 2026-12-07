@@ -64,7 +64,7 @@ test("records P41: gold paid and charged, a price you cannot pay yet, lost Talen
   await demoClick(page.getByTestId("choice-smokehouse-fever"));
   await nextFaces(page, 6, 6);
   await demoClick(page.getByTestId("roll-test"));
-  await expect(page.getByTestId("changed-here-line")).toHaveText("Changed here: Talent stays at 2, the lowest it can go.");
+  await expect(page.getByTestId("changed-here-line")).toHaveText("Changed here: Talent −7 (the text asked for 8, Talent stops at 2).");
   await page.getByTestId("changed-here-line").hover();
   await demoHold(page, 2600);
   await demoClick(page.getByTestId("undo"));
