@@ -193,7 +193,34 @@
     if (effect.op === "gainKeyword") return `Gain the keyword ${effect.label}`;
     if (effect.op === "tick") return "Tick the box";
     if (effect.op === "addItem") return `Add item ${effect.label}`;
+    // P43: a Wound is its own step.
+    if (effect.op === "wound") return `Take ${effect.count} ${effect.count === 1 ? "Wound" : "Wounds"}${effect.ignoresArmour ? ", ignoring armour" : ""}`;
+    if (effect.op === "lasting") return `Change Talent ${amount(effect.by)} ${effect.label}${Array.isArray(effect.endsAt) ? ` (§${effect.endsAt.join(", §")})` : ""}`;
     return "Remove item";
+  }
+  /** P43: what the converter wired that the review shows read-only: one plain line each. */
+  function moreLines(entry: DraftSection): string[] {
+    const more = entry.more;
+    if (!more) return [];
+    const lines: string[] = [];
+    const statName = (id: string) => system.stats.find((stat) => stat.id === id)?.label ?? id;
+    for (const effect of more.enter ?? []) {
+      if (effect.op === "restoreMax") lines.push(`On arrival: ${statName(effect.stat)} to its maximum.`);
+      else if (effect.op === "armourRepair") lines.push("On arrival: armour repaired.");
+      else if (effect.op === "lasting") lines.push(`On arrival: ${resultStep(effect)}.`);
+    }
+    for (const offer of more.offers ?? []) {
+      const repair = offer.effects.find((effect) => effect.op === "armourRepair");
+      const only = repair?.op === "armourRepair" && repair.only ? ` (${repair.only.map((kind) => kind.charAt(0).toUpperCase() + kind.slice(1)).join(" or ")})` : "";
+      lines.push(`Pay here: ${offer.label}${only}, ${offer.price > 0 ? `${offer.price} gold` : "free"}.`);
+    }
+    const test = more.onWound?.test;
+    if (test) lines.push(`After each Wound in the fight: ${test.label.replace(/ for this Wound$/, "")}; a fail takes ${test.failure.map((effect) => resultStep(effect)).join(", ")}.`);
+    if (more.onWound?.turnTo) lines.push(`The first Wound ends the fight: §${more.onWound.turnTo}.`);
+    if (more.series) lines.push(`${more.series.label}: ${more.series.woundsByFails.join(", ")} Wounds by fails${more.series.ignoresArmour ? ", ignoring armour" : ""}.`);
+    const cast = more.castInstead ?? more.series?.canCast;
+    if (cast) lines.push(`Spell box: ${cast.label}`);
+    return lines;
   }
   const STEP_UNIT: Record<DraftStep["kind"], string> = { talent: "Talent", vitality: "Vitality", gold: "gold", addItem: "", removeItem: "", armour: "" };
 
@@ -471,6 +498,12 @@
         {#if section.byHand && !isManual(section)}
           <!-- P42: read-only. Not a step the app applies, not a CHECK. -->
           <p class="note" data-testid="review-not-applied">{byHandLine(section.byHand, "Talent")}</p>
+        {/if}
+        {#if !isManual(section)}
+          <!-- P43: read-only. Wired, not a CHECK. -->
+          {#each moreLines(section) as line, index (index)}
+            <p class="note" data-testid="review-more-{index}">{line}</p>
+          {/each}
         {/if}
         <p class="field-label">Choices</p>
         {@render fieldFlags(flags.other)}

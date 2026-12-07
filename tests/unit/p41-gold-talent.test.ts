@@ -23,7 +23,6 @@ import {
   routeDraft,
   sectionsToCheck,
   stepAmount,
-  stepDoubtNotice,
   stepDoubts,
   structurePages,
   type DraftBook,

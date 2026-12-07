@@ -1,0 +1,55 @@
+400.
+A squall breaks over the sea wall and throws you hard against the stones. Note that your armour (if any) is damaged and needs repairing before it will protect you again.
+Turn to 414.
+401.
+The ladder down to the cellars is soft with rot. Test your Talent. If you succeed, turn to 402. If you fail, a rung snaps and you Take a Wound. If you are still alive, turn to 402.
+402.
+Brown water fills the cellar to your knees.
+Turn to 414.
+403.
+The Heron's Rest is warm and smells of peat smoke. At the counter you can order a bowl of eel stew for five gold pieces; this restores one Vitality. Beds cost five gold pieces a night. If you take a bed, you can rest and restore one Talent.
+When you have finished here, turn to 404.
+404.
+The smith at the Salt Gate looks up from her anvil. She can repair Light or Medium Armour for thirty gold pieces.
+When you have finished here, turn to 405.
+405.
+The net-menders share their supper and their fire with you. Restore your Talent and Vitality to their maximum values.
+Turn to 414.
+406.
+The pump-house is dark and loud with dripping water, and you must deduct one Talent until you leave by the yard door.
+If you want to leave by the yard door, turn to 407.
+If you want to look at the cistern first, turn to 412.
+407.
+The yard is open to the sky.
+Turn to 414.
+408.
+Something pale stirs in the rafters of the net-shed.
+Lantern-ghost Fight two rounds
+If you Take a Wound, you must successfully Test Occult or also lose one Talent.
+If you win, turn to 409.
+409.
+A gate-keeper in a salt-stained coat bars the stair.
+Gate-keeper Fight two rounds
+If you win, turn to 410.
+If you Take a Wound but have not been reduced to zero Vitality, turn to 411.
+410.
+The top of the stair is quiet.
+Turn to 414.
+411.
+You stumble down to the foot of the steps.
+Turn to 414.
+412.
+The cistern water is black and still.
+Turn to 406.
+413.
+The tide pours into the channel around you. Test Swimming twice. If you succeed on both tests, you only Take one Wound. If you fail one test, you Take two Wounds. If you fail both tests, you Take three Wounds. All these wounds ignore armour. If you have a swim spell and cast it, you automatically succeed on one of these tests.
+Turn to 414.
+414.
+The tide-post leans in the mud.
+If you want to climb onto the sea wall, turn to 400.
+If you want to go down the ladder, turn to 401.
+If you want to follow the road to the inn, turn to 403.
+If you want to duck into the pump-house, turn to 406.
+If you want to climb into the rafters, turn to 408.
+If you want to go to the stair gate, turn to 409.
+If you want to wade along the channel, turn to 413.

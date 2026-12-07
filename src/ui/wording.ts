@@ -639,17 +639,47 @@ export function offerGives(effects: readonly Effect[], statName: (id: string) =>
 export function offerWhy(
   blocks: readonly ({ kind: "gold"; have: number; need: number } | { kind: "noArmour" } | { kind: "armourKind"; worn: string; only: string[] } | { kind: "armourFull" } | { kind: "atMax"; stat: string; max: number } | { kind: "limit"; limit: number })[],
   statName: (id: string) => string,
-): string {
-  const clauses: string[] = [];
-  const sentences: string[] = [];
+): ReasonText {
+  // Text and bold names in turn: numbers, armour kinds and stat names are bold, as in P41's reasons.
+  type Part = string | { b: string };
+  const clauses: Part[][] = [];
+  const sentences: Part[][] = [];
   for (const block of blocks) {
-    if (block.kind === "gold") clauses.push(`You have ${block.have} gold and need ${block.need}`);
-    else if (block.kind === "noArmour") clauses.push("you wear no armour to repair");
-    else if (block.kind === "armourKind") clauses.push(`your armour is ${block.worn}; only ${block.only.join(" or ")} can be repaired here`);
-    else if (block.kind === "armourFull") clauses.push("your armour already has all its protection");
-    else if (block.kind === "limit") clauses.push(`this can be paid for ${block.limit === 1 ? "once" : `${block.limit} times`} here`);
-    else sentences.push(`${statName(block.stat)} is already at its maximum, ${block.max}.`);
+    if (block.kind === "gold") clauses.push(["You have ", { b: String(block.have) }, " gold and need ", { b: String(block.need) }]);
+    else if (block.kind === "noArmour") clauses.push(["you wear no armour to repair"]);
+    else if (block.kind === "armourKind") {
+      const only: Part[] = block.only.flatMap((kind, index) => (index === 0 ? [{ b: kind }] : [" or ", { b: kind }]));
+      clauses.push(["your armour is ", { b: block.worn }, "; only ", ...only, " can be repaired here"]);
+    } else if (block.kind === "armourFull") clauses.push(["your armour already has all its protection"]);
+    else if (block.kind === "limit") clauses.push([`this can be paid for ${block.limit === 1 ? "once" : `${block.limit} times`} here`]);
+    else sentences.push([{ b: statName(block.stat) }, ` is already at its maximum, ${block.max}.`]);
   }
-  const first = clauses.map((clause, index) => (index === 0 ? capital(clause) : clause)).join(", and ");
-  return [first ? `${first}.` : "", ...sentences].filter(Boolean).join(" ");
+  const parts: Part[] = [];
+  clauses.forEach((clause, index) => {
+    const [first, ...rest] = clause;
+    if (index > 0) parts.push(", and ");
+    parts.push(index === 0 && typeof first === "string" ? capital(first) : (first ?? ""), ...rest);
+  });
+  if (parts.length > 0) parts.push(".");
+  for (const sentence of sentences) {
+    if (parts.length > 0) parts.push(" ");
+    parts.push(...sentence);
+  }
+  // Fold into lead, then bold name and the text after it.
+  const reason: ReasonText = { lead: "", name: "", tail: "" };
+  const more: { name: string; tail: string }[] = [];
+  for (const part of parts) {
+    if (typeof part === "string") {
+      if (more.length > 0) more[more.length - 1]!.tail += part;
+      else if (reason.name) reason.tail += part;
+      else reason.lead += part;
+    } else if (!reason.name) reason.name = part.b;
+    else more.push({ name: part.b, tail: "" });
+  }
+  return more.length > 0 ? { ...reason, more } : reason;
 }
+
+/** P43: the win choice after the first Wound ended the fight (`onWound.turnTo`). */
+export const WOUND_ENDED_WHY = "You took a Wound, so this fight ended before you won.";
+/** P43: the Wound choice after a win with no Wound. */
+export const WON_UNHURT_WHY = "You won without taking a Wound.";

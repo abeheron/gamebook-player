@@ -193,7 +193,7 @@ describe("P43 Pay here (§403, §404)", () => {
     expect(fed.state).toMatchObject({ gold: 5, paid: { counts: { stew: 1 } } });
     expect(fed.state.stats.vitality).toBe(3);
     expect(() => payOffer(fed, p43Book, demoSystem, "stew")).toThrow();
-    expect(offerWhy(offerBlocks(demoSystem, fed.state, offers[0]!, 1), (id) => (id === "vitality" ? "Vitality" : "Talent"))).toBe("Vitality is already at its maximum, 3.");
+    expect(reasonString(offerWhy(offerBlocks(demoSystem, fed.state, offers[0]!, 1), (id) => (id === "vitality" ? "Vitality" : "Talent")))).toBe("Vitality is already at its maximum, 3.");
     fed.state.stats.vitality = 1;
     const twice = payOffer(fed, p43Book, demoSystem, "stew");
     expect(twice.state.gold).toBe(0);
@@ -206,7 +206,7 @@ describe("P43 Pay here (§403, §404)", () => {
     const heavy = walk(setArmour(marsh(), "heavy"), "smithy");
     const repair = section("404").offers![0]!;
     const blocks = offerBlocks(demoSystem, heavy.state, repair, 0);
-    expect(offerWhy(blocks, (id) => id)).toBe("You have 10 gold and need 30, and your armour is heavy; only light or medium can be repaired here.");
+    expect(reasonString(offerWhy(blocks, (id) => id))).toBe("You have 10 gold and need 30, and your armour is heavy; only light or medium can be repaired here.");
     const rich = walk(setArmour(marsh(), "light"), "sea-wall", "back", "smithy");
     rich.state.gold = 40;
     const mended = payOffer(rich, p43Book, demoSystem, "repair");

@@ -83,3 +83,13 @@ export const P41_FIXTURE_URL = "/?fixture=p41";
  * Talent and 1 Vitality (after the bramble slope, §394, Vitality is 2). Not linked anywhere.
  */
 export const P42_FIXTURE_URL = "/?fixture=p42";
+
+/**
+ * Opens The Salt Marsh, P43 edition (original sample text), on the tide-post (§414), with a hero who has
+ * Climbing and Swimming, Talent 9, Vitality 3, Fortune 3, 10 gp and no armour (set it on the Full sheet). §400
+ * damages armour on arrival; §401 is a Talent test whose fail is a Wound armour can ignore; §403 is Pay here;
+ * §404 repairs Light or Medium armour for 30 gold; §405 restores to the maximum; §406 takes 1 Talent until you
+ * leave by the yard door (§407); §408 is a fight with a test for each Wound; §409's first Wound ends the fight;
+ * §413 is Test Swimming twice. Not linked anywhere.
+ */
+export const P43_FIXTURE_URL = "/?fixture=p43";

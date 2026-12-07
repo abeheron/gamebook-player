@@ -5,7 +5,7 @@
   import type { ArmourKind, Book, Character, Condition, GameState, Illustration, RollRecord, SheetBase, Session, TestDef } from "../format/types";
   import { fixtureCharacter, gladeCharacter, marshCharacter, p38Character, p41Character, p42Character, p43Character } from "../engine/creation";
   import { ARMOUR_LABEL, effectiveStat } from "../engine/armour";
-  import { arrivalArmourWounds, armourLocked, fightWoundEnded, liveEffects, offerBlocks, payOffer, rerollSeriesDie, resultBranch, rollSeries, rollWoundTest, selectSeriesDie, seriesDone, seriesRollsNeeded, setArmour, setLastingOff, tickCast, toggleArrivalWound, toggleFinalRoundArmour, toggleRoundArmour, toggleTestWound } from "../engine/rules";
+  import { arrivalArmourWounds, armourLocked, fightWoundEnded, liveEffects, offerBlocks, payOffer, rerollSeriesDie, resultBranch, rollSeries, rollWoundTest, selectSeriesDie, seriesDone, seriesRollsNeeded, setArmour, setLastingOff, tickCast, toggleArrivalWound, toggleFinalRoundArmour, toggleRoundArmour, toggleTestWound, woundChoiceOpen } from "../engine/rules";
   import { armourToggles, liveReported, resultBlocks, type LiveBlock, type LiveSheet } from "./live-result";
   import LiveResult from "./LiveResult.svelte";
   import PayHere from "./PayHere.svelte";
@@ -40,7 +40,7 @@
   import Sheet from "./Sheet.svelte";
   import SkillTest from "./SkillTest.svelte";
   import { formatSaveClock, noteKind, readSaveHook, SAVING_DELAY_MS, type SettledSave } from "./save-status";
-  import { formulaText, liveChangeLine, offerGives, offerWhy, paidLine, thenLine, woundLine, type ChangedContext } from "./wording";
+  import { formulaText, liveChangeLine, offerGives, offerWhy, paidLine, thenLine, woundLine, WON_UNHURT_WHY, WOUND_ENDED_WHY, type ChangedContext } from "./wording";
   import { allFailedReason, blockedBecause, FAILED_TEST_WHY, FIGHT_OVER_WHY, formulaTerms, gameOverLine, keywordBonusLine, missingKeywordReason, mustGoReason, PICK_TEST_HINT, plainReason, resultTerms, rolledWithLine, sectionTitle, skippedNote, statLabel, testName, testOptionLabel, ticksOnSection, woundHeldHint, woundOverLine, WOUND_HELD_STAKE, WOUND_OVER_WHY, askLine, ADVANTAGE_NOT_APPLIED, changedLine, changedTerms, DIE_TABLE_LINE, goldReason, stakesLine, moveOnStakesLine, byHandLine, firstWoundStakes, firstWoundLine, lowerWhy, MANUAL_OVER_WHY, raiseWhy, wonLine, type ReasonText } from "./wording";
 
   type ViewName = "read" | "sheet" | "test" | "log" | "rules" | "library";
@@ -422,11 +422,16 @@
         const failed = choice.test !== undefined && failedTests.has(choice.id);
         // P38: the picked option stays as it is while its card holds a result to take.
         const picked = choice.test !== undefined && activeChoice?.id === choice.id;
-        const available = !arrival && !forced && (open || picked) && meets && !failed;
+        // P43: on a fight whose first Wound ends it, the Wound's choice opens only after a Wound, the win's after a win.
+        const turnTo = section.combat?.onWound?.turnTo;
+        const woundShut = turnTo !== undefined && !woundChoiceOpen(section, session.state, choice);
+        const available = !arrival && !forced && (open || picked) && meets && !failed && !woundShut;
         let because: ReasonText | null = null;
         if (forced) because = mustGoReason(forced.because, forced.to);
         else if (arrival) because = plainReason("Take the turn from this roll first.");
         else if (failed) because = plainReason(FAILED_TEST_WHY);
+        else if (woundShut && fightWoundEnded(section, session.state)) because = plainReason(WOUND_ENDED_WHY);
+        else if (woundShut && fightWon(section, session.state)) because = plainReason(WON_UNHURT_WHY);
         // P39: a fight whose win opens the choices keeps them muted until it is won.
         else if (section.combat && section.combat.then === undefined && !fightWon(section, session.state)) because = plainReason(BEFORE_WIN_WHY);
         // A held result that names a section must be taken first (P37: a muted control gives a reason).
@@ -697,7 +702,9 @@
     const due = fight?.hookDue !== undefined;
     const done = (fight?.hooks ?? []).find((entry) => entry.round === roundsDone) ?? null;
     if (!due && !done) return null;
-    const parts = targetParts({ stat: hook.stat, ...(hook.skill ? { skill: hook.skill } : {}), ...(hook.modifier ? { modifier: hook.modifier } : {}) }, combatSource, demoSystem);
+    // Once rolled, the formula is the one the roll was judged against, before its fail took Talent.
+    const judged = done ? { ...combatSource, stats: { ...combatSource.stats, [hook.stat]: done.before } } : combatSource;
+    const parts = targetParts({ stat: hook.stat, ...(hook.skill ? { skill: hook.skill } : {}), ...(hook.modifier ? { modifier: hook.modifier } : {}) }, judged, demoSystem);
     const skill = parts.skill ? { label: skillLabel(parts.skill), bonus: parts.skillBonus } : undefined;
     const formula = formulaText(formulaTerms(hook.dice, statLabel(demoSystem, hook.stat), parts.stat, parts.modifier, skill));
     const asked = hook.failure.reduce((sum, effect) => sum + (effect.op === "adjustStat" ? effect.by : 0), 0);
@@ -732,7 +739,7 @@
         gives: `${gives}.`,
         button: offer.price > 0 ? `Pay ${offer.price} gold` : "Take it, free",
         available: !held && blocks.length === 0,
-        why: held ? "" : offerWhy(blocks.map((block) => (block.kind === "armourKind" ? { ...block, worn: ARMOUR_LABEL[block.worn], only: block.only.map((kind) => ARMOUR_LABEL[kind]) } : block)), name),
+        why: held ? null : offerWhy(blocks.map((block) => (block.kind === "armourKind" ? { ...block, worn: ARMOUR_LABEL[block.worn], only: block.only.map((kind) => ARMOUR_LABEL[kind]) } : block)), name),
         paid: count > 0 ? paidLine(offer.price * count, total) : null,
       };
     });
@@ -749,7 +756,8 @@
     const skill = parts.skill ? { label: skillLabel(parts.skill), bonus: parts.skillBonus } : undefined;
     const armour = parts.armour ? { label: ARMOUR_LABEL[parts.armour.kind], penalty: parts.armour.penalty } : null;
     const formula = formulaText(formulaTerms(series.dice, statLabel(demoSystem, series.stat), parts.stat, parts.modifier, skill, [], armour));
-    const ways = series.woundsByFails.map((count, fails) => `${fails === 0 ? "No fail" : fails === 1 ? "One fail" : `${fails} fails`}: ${count} ${count === 1 ? "Wound" : "Wounds"}`).join(" · ");
+    const failWords = ["No fail", "One fail", "Two fails", "Three fails"];
+    const ways = series.woundsByFails.map((count, fails) => `${failWords[fails] ?? `${fails} fails`}: ${count} ${count === 1 ? "Wound" : "Wounds"}`).join(" · ");
     const rule = `${ways}.${series.ignoresArmour ? " These Wounds ignore armour." : ""} Double 1 always passes · double 6 always fails.`;
     const needed = seriesRollsNeeded(section, session.state);
     const done = seriesDone(section, session.state);
@@ -1582,7 +1590,7 @@
                 {@render fightCard()}
                 {#if winOpensChoices}
                   <!-- P39: a won fight opens these; before the win they are muted with a reason. -->
-                  <Choices rows={choiceRows} {ready} {onChoose} lead={WON_LEAD} footnote={dieLine} />
+                  <Choices rows={choiceRows} {ready} {onChoose} lead={fightWoundEnded(section, session.state) ? "Choose:" : WON_LEAD} footnote={dieLine} />
                 {/if}
               {:else if launchedTests.length > 0}
                 <!-- P38: options that start their own tests; the picked one's card opens under it. -->

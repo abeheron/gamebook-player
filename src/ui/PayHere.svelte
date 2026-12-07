@@ -6,7 +6,7 @@
    * P43, Pay here: what the player can pay for on this section. Each payment is saved as it is made; Undo
    * turn takes back every payment made here. A row that can't be paid for now says why, the whole chain.
    */
-  type Row = { id: string; label: string; gives: string; button: string; available: boolean; why: string; paid: ReasonText | null };
+  type Row = { id: string; label: string; gives: string; button: string; available: boolean; why: ReasonText | null; paid: ReasonText | null };
   let { rows, ready, onPay }: { rows: Row[]; ready: boolean; onPay: (id: string) => void } = $props();
 </script>
 
@@ -23,7 +23,7 @@
             <p class="pay-done" data-testid="offer-{row.id}-paid"><Reason reason={row.paid} /></p>
           {/if}
           {#if !row.available && row.why}
-            <p class="pay-why" data-testid="offer-{row.id}-why">{row.why}</p>
+            <p class="pay-why" data-testid="offer-{row.id}-why"><Reason reason={row.why} /></p>
           {/if}
         </div>
         <button type="button" class="btn" class:ghost={!row.available} data-testid="pay-{row.id}" disabled={!ready || !row.available} onclick={() => onPay(row.id)}>{row.button}</button>

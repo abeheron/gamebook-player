@@ -121,7 +121,7 @@
     onContinue: () => void;
   } = $props();
 
-  const marks = $derived(roundMarks(rolls.map((entry) => entry.success), rounds, held || won));
+  const marks = $derived(roundMarks(rolls.map((entry) => entry.success), rounds, held || won || woundEnded));
   /** P39: a win with no single destination opens the section's choices. */
   const chooseAfter = $derived(combat.then === undefined && !defeated);
   const outcome = $derived(
@@ -131,7 +131,7 @@
   );
   // P43: a Wound ignored with armour is not taken.
   const wounds = $derived(rolls.filter((entry) => !entry.success && !entry.armour).length);
-  const summary = $derived(roundSummary(rolls.length, rounds, wounds, held || won, vitality));
+  const summary = $derived(roundSummary(rolls.length, rounds, wounds, held || won || woundEnded, vitality));
   const last = $derived(rolls[rolls.length - 1]);
   const usedAdvantage = $derived(advantageUsed(last));
   const replaced = $derived(replacedFaces(last));
@@ -250,7 +250,7 @@
       <strong>{summary}</strong>{#if vitality <= 0}<span> · Vitality 0 = defeat</span>{/if}
     </p>
     {/if}
-    {#if held && !muted}
+    {#if (held || woundEnded) && !muted}
       <p class="outcome {defeated ? "lose" : "win"}" role="status" data-testid="combat-outcome">
         {#if woundEnded}A Wound ends the fight · choose a way on{:else if chooseAfter}You win the fight · choose a way on{:else}{defeated ? `Defeat · turn to §${continueTo}` : `You win the fight · turn to §${continueTo}`}{continueTitle.trim() ? ` · ${continueTitle}` : ""}{/if}
       </p>
@@ -357,6 +357,8 @@
       </button>
       <p class="why">The round is saved when you continue. This does not undo earlier rounds.</p>
     </div>
+  {:else if woundEnded}
+    <!-- P43: the first Wound ended the fight; its choice is open below. -->
   {:else}
     <button type="button" class="btn" data-testid="roll-combat" disabled={!ready || rolling || locked || Boolean(woundTest?.due)} onclick={onRoll}>
       Resolve round {round}
