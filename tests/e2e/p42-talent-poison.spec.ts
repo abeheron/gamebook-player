@@ -315,10 +315,10 @@ test.describe("P42 import review", () => {
     await expect(page.getByTestId("review-first-wound")).toHaveText("The first Wound in this fight also takes 1 Talent.");
     await notAControl(page.getByTestId("review-first-wound"));
     await open("387");
-    await expect(page.getByTestId("review-not-applied")).toHaveText(
-      "Not applied yet: the text takes 1 Talent until something in the passage ends it. Take it now with Adjust your sheet, and put it back when it ends.",
-    );
-    await notAControl(page.getByTestId("review-not-applied"));
+    // P43: "until you leave by the stair" ends at the stair's choice, so it is wired, read-only, not Not applied yet.
+    await expect(page.getByTestId("review-not-applied")).toHaveCount(0);
+    await expect(page.getByTestId("review-more-0")).toHaveText("On arrival: Change Talent − 1 until you leave by the stair (§388).");
+    await notAControl(page.getByTestId("review-more-0"));
     await expect(page.getByTestId("review-section-386")).not.toContainText("CHECK");
     await expect(page.getByTestId("review-section-386")).not.toContainText("Manual");
     await open("390");

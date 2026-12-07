@@ -203,18 +203,14 @@ test.describe("P41 desktop", () => {
     await expect(page.getByTestId("sheet-gold")).toHaveText("19 gp");
   });
 
-  test("import review §372: CHECK only on the armour step; gold steps unflagged; Add to library waits until marked checked", async ({ page }) => {
+  test("import review §372: P43 applies the armour step, so there is no CHECK; gold steps unflagged; Add to library is enabled", async ({ page }) => {
     await page.goto("/");
     await page.getByTestId("import-input").setInputFiles(saltMarshP41Pdf);
     await expect(page.getByTestId("review")).toBeVisible();
     await expect(page.getByTestId("review-manual")).toHaveText("0 play manually");
-    await expect(page.getByTestId("review-still")).toHaveText("1 to check");
-    await expect(page.getByTestId("review-flagged").locator(".section-row")).toHaveCount(1);
-    await expect(page.getByTestId("review-unavailable")).toHaveText(
-      "1 section needs a check because the app can't apply armour damage yet. Correct it, or mark it as checked to keep the wiring.",
-    );
-    await expect(page.getByTestId("review-add")).toBeDisabled();
-    await page.getByTestId("review-flagged").locator(".section-row").first().click();
+    await expect(page.getByTestId("review-still")).toHaveText("0 to check");
+    await expect(page.getByTestId("review-add")).toBeEnabled();
+    await page.locator("[data-testid^=\"review-section-\"]", { hasText: "§372 " }).first().click();
     await expect(page.getByTestId("review-number")).toHaveValue("372");
     await expect(page.getByTestId("review-starts").locator("legend")).toHaveText("§372 · How this section starts");
     await expect(page.getByTestId("review-steps-lead")).toHaveText("On arrival");
@@ -226,21 +222,10 @@ test.describe("P41 desktop", () => {
     await expect(page.getByTestId("review-step-label-3")).toHaveValue("Damaged, needs repair");
     await expect(page.getByTestId("review-step-amount-4")).toHaveValue("+ 50");
     await expect(page.getByTestId("review-then-to")).toHaveValue("373");
-    // The flag sits on the armour step only.
-    await expect(page.getByTestId("review-step-reason-3")).toHaveText("The app can't apply armour damage yet. Check this step or mark it checked.");
-    for (const index of [0, 1, 2, 4]) await expect(page.getByTestId(`review-step-reason-${index}`)).toHaveCount(0);
+    for (const index of [0, 1, 2, 3, 4]) await expect(page.getByTestId(`review-step-reason-${index}`)).toHaveCount(0);
     // The passage keeps every sentence.
     await expect(page.getByTestId("review-passage")).toHaveValue(/Reduce your Talent and Vitality by two\./);
-    await page.getByTestId("review-mark").click();
-    await expect(page.getByTestId("review-still")).toHaveText("0 to check");
-    await expect(page.getByTestId("review-step-reason-3")).toHaveCount(0);
-    await expect(page.getByTestId("review-add")).toBeEnabled();
-  });
-
-  test("import review: emptying the armour step corrects §372", async ({ page }) => {
-    await page.goto("/");
-    await page.getByTestId("import-input").setInputFiles(saltMarshP41Pdf);
-    await page.getByTestId("review-flagged").locator(".section-row").first().click();
+    // Emptying the armour step drops it, still with nothing to check.
     await page.getByTestId("review-step-label-3").fill("");
     await expect(page.getByTestId("review-still")).toHaveText("0 to check");
     await expect(page.getByTestId("review-add")).toBeEnabled();
