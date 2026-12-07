@@ -6,7 +6,7 @@ If you want to go back to the lane, turn to 389.
 Mist lies on the reeds.
 Turn to 380.
 382.
-The causeway planks are green with slime. Test your Talent. If you succeed, you get over without a slip, but if you fail, you go in to the knees and must lose one Talent. You reach the far bank.
+The causeway planks are green with slime. Test your Talent. If you succeed, the planks hold, but if you fail, you go in to the knees and lose one Talent. You reach the far bank.
 Turn to 383.
 383.
 The far bank is firm underfoot.
@@ -18,7 +18,7 @@ Turn to 385.
 A marsh-viper uncoils from the root and strikes at your boot.
 Marsh-viper
 Fight two rounds
-If you Take a Wound, then you have been poisoned and must also lose one Talent.
+If you Take a Wound, then the venom is in you and you lose one Talent as well.
 If you win, turn to 386.
 386.
 Mist lies on the reeds.
@@ -35,7 +35,7 @@ Mist lies on the reeds.
 Turn to 380.
 390.
 You are given a cot in the reed-cutters' loft and a bowl of broth. You sleep through until the next morning; restore one Talent and one Vitality.
-When you are ready, go down to the landing; turn to 391.
+Then go down to the landing; turn to 391.
 391.
 Mist lies on the reeds.
 Turn to 382.

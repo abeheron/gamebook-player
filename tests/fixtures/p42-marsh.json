@@ -49,7 +49,7 @@
       "id": "382",
       "title": "The slick causeway",
       "body": [
-        "The causeway planks are green with slime. Test your Talent. If you pass, you cross without a slip. If you fail, you go in to the knees and wade the rest, and you lose one Talent. Either way you reach the far bank; turn to 383."
+        "The causeway planks are green with slime. Test your Talent. On a pass the planks hold. On a fail you go in to the knees, wade the rest and lose one Talent. Either way you reach the far bank; turn to 383."
       ],
       "test": {
         "id": "causeway",
@@ -72,7 +72,7 @@
       "id": "385",
       "title": "The viper's root",
       "body": [
-        "A marsh-viper uncoils from the root and strikes at your boot. Fight two rounds. If you take a Wound, the venom is in you and you must also lose one Talent. If you win, turn to 386."
+        "A marsh-viper uncoils from the root and strikes at your boot. Fight two rounds. If you take a Wound, the venom is in you and costs you one Talent too. If you win, turn to 386."
       ],
       "combat": {
         "id": "marsh-viper",
@@ -119,7 +119,7 @@
       "id": "390",
       "title": "The reed loft",
       "body": [
-        "You are given a cot in the reed-cutters' loft and a bowl of broth. You sleep through until the next morning; restore one Talent and one Vitality. When you are ready, go down to the landing, turn to 391."
+        "You are given a cot in the reed-cutters' loft and a bowl of broth. You sleep through until the next morning; restore one Talent and one Vitality. Then go down to the landing; turn to 391."
       ],
       "enter": {
         "effects": [

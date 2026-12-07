@@ -93,8 +93,8 @@ const WOUND_AND_LOSE = new RegExp(String.raw`\btake a wound\b[^.;]*?\band also l
 const RESTORE = new RegExp(String.raw`\brestore ${AMOUNT} talent(?: and ${AMOUNT} vitality)?\b`, "gi");
 /** P42: a die result ("On a roll of 1-3, …"): a step in it holds in a case the app cannot check. */
 const DIE_CASE = /^(?:on a roll of|if you roll|a roll of)\b/i;
-/** P42: a step that depends on rations ("if you don't have any rations", "(if you have any)"). */
-const RATION_CASE = /\bif you (?:don['’]t|do not) have any rations\b|\brations?\b[^.;]*\(if you have any\)/i;
+/** P42: a step that depends on having rations: an if-clause about rations, or rations followed by "(if you have any)". */
+const RATION_CASE = /\bif you (?:have|hold|carry|don['’]t have|do not have)\b[^.;)]{0,30}\brations?\b|\brations?\b[^.;]*\(if you have any\)/i;
 /** P42: a change that lasts until something ends it. */
 const LASTING = /\b(?:until|while)\b/i;
 const ITEM_ADD = /\b(?:add|note) the ([a-z][a-z' -]{1,40}?) (?:to|on) your equipment list\b/gi;
