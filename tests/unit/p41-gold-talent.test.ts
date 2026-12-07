@@ -330,6 +330,32 @@ describe("P41 converter reads", () => {
     expect(arrivalSteps(["The bridge-keeper will not take less than eleven gold pieces.", "Remove the coins from your Coin Pouch."], new Set()).map((step) => step.by)).toEqual([-11]);
   });
 
+  it("keeps an item crossed off beside a payment, and Talent lost on a stated test result", () => {
+    // A trade: the item handed over is crossed off before the coins arrive, in printed order.
+    expect(
+      arrivalSteps(["The eel-man takes the heron charm. Cross the heron charm off your Equipment List. He gives you six gold pieces (add this to your Coin Pouch)."], new Set()).map(
+        (step) => [step.kind, step.kind === "gold" ? step.by : step.label],
+      ),
+    ).toEqual([
+      ["removeItem", "Heron charm"],
+      ["gold", 6],
+    ]);
+    // A test whose results each name the Talent lost: both stay here and are reported.
+    const draft = draftOf(
+      "1.",
+      "The jetty planks are rotten. Test your Talent. If you succeed, you hop clear but jar your knee; deduct one Talent. If you fail, you go through into the mud; lose one Talent and one Vitality. Either way, you climb onto the bank.",
+      "If you want to follow the bank, turn to 2.",
+      "If you want to wade the channel, turn to 3.",
+      "2.",
+      "Damp spores drift from the reeds. Test your Talent. If you succeed, nothing happens, but if you fail you cough hard; Take a Wound which ignores armour and deduct one Talent. If you are still alive, you can now move on.",
+      "If you want to go north, turn to 3.",
+      "If you want to go back, turn to 1.",
+      "3.",
+      "The end of the jetty.",
+    );
+    expect(routeDraft(draft, demoSystem).talentChanges).toEqual(["1: pass − 1, fail − 1", "2: fail − 1"]);
+  });
+
   it("reads gold checks on options and leaves 'not enough gold' alone", () => {
     expect(goldGate("If you want to feed the gulls (you must have at least fifteen gold pieces), turn to 4.")).toEqual({ amount: 15, charge: false });
     expect(goldGate("If you want the eel-boat and you have nine gold pieces, turn to 4.")).toEqual({ amount: 9, charge: false });
