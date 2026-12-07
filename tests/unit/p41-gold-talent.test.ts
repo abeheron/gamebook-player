@@ -104,7 +104,8 @@ describe("P41 gold and Talent in play (original sample: The Salt Marsh)", () => 
     const rich = walk(marsh(), "reed-cutter", "take-pay", "back", "punt-yard");
     expect(visibleChoices(section("362"), rich.state).map((choice) => choice.id)).toEqual(["hire", "leave"]);
     const hired = walk(rich, "hire");
-    expect(hired.state).toMatchObject({ sectionId: "363", gold: 2, changed: null });
+    // P42: the price the turn paid is reported on the section it lands on.
+    expect(hired.state).toMatchObject({ sectionId: "363", gold: 2, changed: { sectionId: "363", gold: -20 } });
   });
 
   it("a drain above the floor reads Talent −1; at 2 it stays at 2 and says so", () => {
@@ -113,8 +114,9 @@ describe("P41 gold and Talent in play (original sample: The Salt Marsh)", () => 
     expect(line(drained)).toBe("Talent −1.");
     const floored = holdTestRoll(walk(marsh(), "smokehouse-fever"), p41Book, demoSystem, Math.random, [6, 6]);
     expect(floored.state.stats.talent).toBe(2);
-    expect(floored.state.changed).toMatchObject({ talent: 0, talentFloor: true });
-    expect(line(floored)).toBe("Talent stays at 2, the lowest it can go.");
+    // P42: the choice's −7 is reported on arrival, so the drain at the floor reads as what the text asked for.
+    expect(floored.state.changed).toMatchObject({ talent: -7, talentAsked: 8 });
+    expect(line(floored)).toBe("Talent −7 (the text asked for 8, Talent stops at 2).");
     expect(adventureOver(p41Book, floored.state)).toBe(false);
     expect(demoSystem.stats.find((stat) => stat.id === "talent")?.min).toBe(2);
   });
@@ -180,7 +182,8 @@ describe("P41 gold and Talent in play (original sample: The Salt Marsh)", () => 
     expect(at.state.stats.vitality).toBe(0);
     expect(at.state.gold).toBe(10);
     expect(at.state.items.map((item) => item.id)).toContain("ration");
-    expect(line(at)).toBe("Talent −2.");
+    // P42: Vitality is on the line too.
+    expect(line(at)).toBe("Talent −2, Vitality −3.");
     expect(adventureOver(book, at.state)).toBe(true);
     expect(visibleChoices(book.sections[1]!, at.state)).toEqual([]);
   });
@@ -258,9 +261,9 @@ describe("P41 wording", () => {
   });
 
   it("joins several changes with commas, sums gold and omits the line when nothing changed", () => {
-    const changed = { sectionId: "1", gold: 50, talent: -2, items: [{ label: "Rations", added: false }], notes: [] as "advantageNotApplied"[] };
+    const changed = { sectionId: "1", gold: 50, talent: -2, vitality: 0, items: [{ label: "Rations", added: false }], notes: [] as "advantageNotApplied"[] };
     expect(reasonString(changedLine(changed, 2)!)).toBe("Gold +50, Talent −2, Rations removed.");
-    expect(changedLine({ sectionId: "1", gold: 0, talent: 0, items: [], notes: [] }, 2)).toBeNull();
+    expect(changedLine({ sectionId: "1", gold: 0, talent: 0, vitality: 0, items: [], notes: [] }, 2)).toBeNull();
   });
 });
 
@@ -272,8 +275,7 @@ describe("P41 saves", () => {
     older.state.stats.talent = 1;
     for (const entry of older.undo) delete entry.changed;
     const saved = migrateSave({ version: 10, savedAt: "2026-12-07T00:00:00.000Z", session: older, bookmarks: [] }, demoSystem, p41Book);
-    expect(SAVE_VERSION).toBe(11);
-    expect(saved?.version).toBe(11);
+    expect(saved?.version).toBe(SAVE_VERSION);
     expect(saved?.session.state.changed).toBeNull();
     expect(saved?.session.state.stats.talent).toBe(2);
     expect(saved?.session.undo.every((entry) => entry.changed === null)).toBe(true);

@@ -1,4 +1,4 @@
-import type { Character, Condition, Effect, GameState, Section, Session, SystemDef } from "../format/types";
+import type { ChangedHere, Character, Condition, Effect, GameState, Section, Session, SystemDef } from "../format/types";
 import { allChoiceTestsFailed } from "./launched";
 
 const ROLL_LIMIT = 40;
@@ -86,7 +86,8 @@ const TALENT = "talent";
  * P41: applies a visit's steps and notes on `changed` what the app did, for the Changed here line. A
  * charge bigger than the pouch takes what is held and says so; a Talent drain at the floor changes
  * nothing and says so. Once Vitality reaches 0 the later steps do not apply ("if you survive"). The
- * Fortune a re-roll spends is not a step and never goes through here.
+ * Fortune a re-roll spends is not a step and never goes through here. P42: Vitality is noted too; a loss
+ * the floor cuts short notes what the text asked for, and a restore at the maximum says so.
  */
 export function applyTracked(state: GameState, system: SystemDef, effects: readonly Effect[]): GameState {
   const next = cloneState(state);
@@ -104,8 +105,19 @@ export function applyTracked(state: GameState, system: SystemDef, effects: reado
       const had = next.stats[TALENT] ?? 0;
       applyEffect(next, system, effect);
       const moved = (next.stats[TALENT] ?? 0) - had;
+      const before = changed.talent;
       changed.talent += moved;
-      if (effect.by < 0 && moved === 0) changed.talentFloor = true;
+      if (effect.by < 0 && moved > effect.by) {
+        // The floor cut this loss short. With no Talent moved on the visit, the line says it stays at the floor;
+        // P42: otherwise it says what the text asked for, counting earlier changes on the visit as they moved.
+        if (changed.talent < 0) changed.talentAsked = (changed.talentAsked ?? Math.max(0, -before)) + -effect.by;
+        else changed.talentFloor = true;
+      } else if (effect.by < 0 && changed.talentAsked !== undefined) changed.talentAsked += -effect.by;
+      if (effect.by > 0 && moved === 0) changed.talentCeiling = true;
+    } else if (effect.op === "adjustStat" && effect.stat === VITALITY) {
+      const had = next.stats[VITALITY] ?? 0;
+      applyEffect(next, system, effect);
+      changed.vitality += (next.stats[VITALITY] ?? 0) - had;
     } else if (effect.op === "addItem") {
       const held = next.items.some((item) => item.id === effect.id);
       applyEffect(next, system, effect);
@@ -123,14 +135,28 @@ export function applyTracked(state: GameState, system: SystemDef, effects: reado
 }
 
 /** This visit's record, or a fresh one. */
-function changedFor(state: GameState): NonNullable<GameState["changed"]> {
+function changedFor(state: GameState): ChangedHere {
   const current = state.changed;
   if (current && current.sectionId === state.sectionId) return current;
-  return { sectionId: state.sectionId, gold: 0, talent: 0, items: [], notes: [] };
+  return emptyChanged(state.sectionId);
 }
 
-function changedNothing(changed: NonNullable<GameState["changed"]>): boolean {
-  return changed.gold === 0 && !changed.short && changed.talent === 0 && !changed.talentFloor && changed.items.length === 0 && changed.notes.length === 0;
+/** P42: a record with nothing changed yet. */
+export function emptyChanged(sectionId: string): ChangedHere {
+  return { sectionId, gold: 0, talent: 0, vitality: 0, items: [], notes: [] };
+}
+
+export function changedNothing(changed: ChangedHere): boolean {
+  return (
+    changed.gold === 0 &&
+    !changed.short &&
+    changed.talent === 0 &&
+    !changed.talentFloor &&
+    !changed.talentCeiling &&
+    changed.vitality === 0 &&
+    changed.items.length === 0 &&
+    changed.notes.length === 0
+  );
 }
 
 function applyEffect(state: GameState, system: SystemDef, effect: Effect): void {

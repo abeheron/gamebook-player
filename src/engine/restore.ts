@@ -148,7 +148,9 @@ function isFight(value: unknown, sectionId: string, book: Book): boolean {
   const section = sectionMap(book).get(sectionId);
   const combat = section?.combat;
   if (!section || !combat) return false;
-  for (const key of Object.keys(value)) if (!["sectionId", "test", "roll", "ticked", "won"].includes(key)) return false;
+  for (const key of Object.keys(value)) if (!["sectionId", "test", "roll", "ticked", "won", "firstWound"].includes(key)) return false;
+  // P42: only a fight with first-Wound steps marks its first Wound.
+  if (value.firstWound !== undefined && !(combat.onFirstWound && isFirstWound(value.firstWound, sectionId, combat.rounds))) return false;
   // P39: only a fight with no single win destination stays here, marked won.
   if (value.won !== undefined && (value.won !== true || combat.then !== undefined)) return false;
   const ticked = value.ticked;
@@ -162,11 +164,23 @@ function isFight(value: unknown, sectionId: string, book: Book): boolean {
   return isRoll(value.roll) && value.roll.id === test.id && value.roll.success === (value.test === "pass");
 }
 
+/** P42: the round that took a fight's first-Wound steps, the Talent it moved and the record before it. */
+function isFirstWound(value: unknown, sectionId: string, rounds: number): boolean {
+  if (!isRecord(value) || Object.keys(value).length !== 3) return false;
+  const round = value.round;
+  if (typeof round !== "number" || !Number.isInteger(round) || round < 1 || round > rounds) return false;
+  const talent = value.talent;
+  if (typeof talent !== "number" || !Number.isInteger(talent) || talent > 0 || talent < -20) return false;
+  return isChanged(value.before, sectionId);
+}
+
 /** P39: hand changes on this Manual section. Older saves have none. */
 function isEdits(value: unknown, sectionId: string, book: Book): boolean {
   if (value === null) return true;
   if (!isRecord(value) || Object.keys(value).length !== 2 || value.sectionId !== sectionId) return false;
-  if (sectionMap(book).get(sectionId)?.manual !== true) return false;
+  // P42: or on a section whose change is Not applied yet.
+  const section = sectionMap(book).get(sectionId);
+  if (section?.manual !== true && section?.byHand === undefined) return false;
   const from = value.from;
   if (!isRecord(from) || Object.keys(from).length !== 3) return false;
   return ["talent", "vitality", "gold"].every((key) => typeof from[key] === "number" && Number.isSafeInteger(from[key]) && (from[key] as number) >= 0);
@@ -176,15 +190,17 @@ function isEdits(value: unknown, sectionId: string, book: Book): boolean {
 function isChanged(value: unknown, sectionId: string): boolean {
   if (value === null) return true;
   if (!isRecord(value) || value.sectionId !== sectionId) return false;
-  const allowed = new Set(["sectionId", "gold", "short", "talent", "talentFloor", "items", "notes"]);
+  const allowed = new Set(["sectionId", "gold", "short", "talent", "talentFloor", "talentAsked", "talentCeiling", "vitality", "items", "notes"]);
   if (Object.keys(value).some((key) => !allowed.has(key))) return false;
   const whole = (entry: unknown) => typeof entry === "number" && Number.isSafeInteger(entry);
-  if (!whole(value.gold) || !whole(value.talent)) return false;
+  if (!whole(value.gold) || !whole(value.talent) || !whole(value.vitality)) return false;
+  if ("talentAsked" in value && !(whole(value.talentAsked) && (value.talentAsked as number) > 0)) return false;
+  if ("talentCeiling" in value && value.talentCeiling !== true) return false;
   if ("short" in value && !(isRecord(value.short) && whole(value.short.asked) && whole(value.short.had))) return false;
   if ("talentFloor" in value && value.talentFloor !== true) return false;
   if (!Array.isArray(value.items) || value.items.length > 40) return false;
   if (!value.items.every((item) => isRecord(item) && typeof item.label === "string" && item.label.length <= 80 && typeof item.added === "boolean")) return false;
-  return Array.isArray(value.notes) && value.notes.every((note) => note === "advantageNotApplied");
+  return Array.isArray(value.notes) && value.notes.length <= 2 && value.notes.every((note) => note === "advantageNotApplied" || note === "poisonedByFirstWound");
 }
 
 /** P37: a held enter jump is one of this section's own enter checks. */

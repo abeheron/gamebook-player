@@ -2,11 +2,12 @@ import { rollDice, rollDie, rollFaces, parseDice, type Rng } from "./dice";
 import { skillTestSuccess } from "./test-result";
 import { keywordTerms, testTarget as targetFor, usedSkill } from "./target";
 import { choiceTests, failedChoiceTests, heldTestDef } from "./launched";
-import { applyEffects, applyTracked, cloneState, conditionHolds, initialSession, recordRoll } from "./state";
+import { applyEffects, applyTracked, cloneState, conditionHolds, emptyChanged, initialSession, recordRoll } from "./state";
 import { advantageUsed, edgeNow, fightFor, fightLocked, fightTestResult } from "./fight-edge";
 import { sectionMap } from "../format/validate";
 import type {
   Book,
+  ChangedHere,
   Character,
   Choice,
   CombatDef,
@@ -44,22 +45,39 @@ export function startSession(book: Book, system: SystemDef, character: Character
  * that applies holds the player here with `forced` set, and Continue (`takeJump`) is the only way
  * on. With Skip with note, `skipAhead` takes the jump at once and leaves a note on the landing section.
  */
-export function arrive(book: Book, system: SystemDef, state: GameState): GameState {
+export function arrive(book: Book, system: SystemDef, state: GameState, carried: ChangedHere | null = null): GameState {
   const next = cloneState(state);
   next.skipped = [];
-  return enterSection(book, system, next);
+  return enterSection(book, system, next, carried);
+}
+
+/**
+ * P42: the steps of a turn that moves the player on, such as a failed test's lost Talent or a choice's
+ * price, applied and noted on a fresh record, then the arrival. The landing section's Changed here joins
+ * what that turn took with its own arrival steps.
+ */
+function moveOn(book: Book, system: SystemDef, state: GameState, effects: readonly Effect[], to: string): GameState {
+  const fresh = cloneState(state);
+  fresh.changed = null;
+  const taken = applyTracked(fresh, system, effects);
+  const carried = taken.changed;
+  taken.changed = state.changed;
+  taken.sectionId = to;
+  taken.pending = null;
+  return arrive(book, system, taken, carried);
 }
 
 /** The enter hook on a state this module owns. Earlier skip notes are kept. */
-function enterSection(book: Book, system: SystemDef, state: GameState): GameState {
+function enterSection(book: Book, system: SystemDef, state: GameState, carried: ChangedHere | null = null): GameState {
   // A fight set-up belongs to the section it was made on.
   if (state.fight && state.fight.sectionId !== state.sectionId) state.fight = null;
   // P38: failed choice tests belong to the visit. Arriving is a fresh attempt at every test.
   state.launched = null;
   // P39: "Changed here" belongs to the visit on a Manual section.
   if (state.edits && state.edits.sectionId !== state.sectionId) state.edits = null;
-  // P41: "Changed here" is rebuilt for every visit, so coming back pays or charges again.
-  state.changed = null;
+  // P41: "Changed here" is rebuilt for every visit, so coming back pays or charges again. P42: it starts
+  // with what the turn that arrived took, such as a failed test's lost Talent.
+  state.changed = carried ? { ...structuredClone(carried), sectionId: state.sectionId } : null;
   state.forced = null;
   const enter = sectionMap(book).get(state.sectionId)?.enter;
   if (!enter) return state;
@@ -90,7 +108,8 @@ export function skipAhead(book: Book, system: SystemDef, state: GameState): Game
     next.skipped = [...next.skipped, note];
     next.sectionId = note.to;
     next.pending = null;
-    next = enterSection(book, system, next);
+    // P42: a held visit took nothing, so what the arriving turn took lands with the player.
+    next = enterSection(book, system, next, next.changed);
   }
   return next;
 }
@@ -250,7 +269,7 @@ export function adventureWon(book: Book, state: GameState): boolean {
 function fellByHand(section: Section, state: GameState): boolean {
   const vitality = state.stats[VITALITY];
   if (vitality === undefined || vitality > 0) return false;
-  return section.manual === true || (!state.forced && arrivalWounds(section));
+  return section.manual === true || section.byHand !== undefined || (!state.forced && arrivalWounds(section));
 }
 
 function arrivalWounds(section: Section): boolean {
@@ -354,12 +373,11 @@ export function choose(session: Session, book: Book, system: SystemDef, choiceId
   const to = choice.to;
   if (to === undefined) throw new Error("That option starts a test. Roll it instead.");
   const held = session.state.pending?.kind === "test" ? session.state.pending.roll : null;
-  let state = applyEffects(session.state, system, choice.effects ?? []);
+  const state = cloneState(session.state);
   // A held test roll was settled here: its result effects are already on the sheet. Log the roll as it leaves.
   if (held) state.rolls = recordRoll(state, held);
-  state.sectionId = to;
-  state.pending = null;
-  return commit(session, arrive(book, system, state));
+  // P42: a choice's steps, such as an all-failed exit's lost Talent, are noted for the next Changed here.
+  return commit(session, moveOn(book, system, state, choice.effects ?? [], to));
 }
 
 /** The branch a test result takes. Absent means it stays here with nothing to apply. */
@@ -401,18 +419,13 @@ export function rollTest(session: Session, book: Book, system: SystemDef, rng: R
     total: rolled.total,
     success,
   };
-  let state = applyTracked(session.state, system, branch?.effects ?? []);
   if (branch?.to === undefined) {
     // The result stays here: hold the roll so a fail-only choice can open.
+    const state = applyTracked(session.state, system, branch?.effects ?? []);
     state.pending = { kind: "test", sectionId: section.id, roll, selected: null };
     return commit(session, state);
   }
-  state.rolls = recordRoll(state, roll);
-  state.pending = null;
-  // P37: a Wound that took Vitality to 0 ends the adventure here.
-  if (woundedOut(section, state)) return commit(session, state);
-  state.sectionId = branch.to;
-  return commit(session, arrive(book, system, state));
+  return commit(session, takeResult(book, system, section, session.state, roll, branch.effects ?? [], branch.to));
 }
 
 /**
@@ -575,13 +588,7 @@ export function acceptTest(session: Session, book: Book, system: SystemDef): Ses
       return commit(session, settleChoiceTest(session.state, section));
     }
     // P38: a choice test's pass, or a fail that names a section, turns there.
-    const state = applyTracked(session.state, system, branch.effects ?? []);
-    state.rolls = recordRoll(state, pending.roll);
-    state.pending = null;
-    // P37: a Wound that took Vitality to 0 ends the adventure here.
-    if (woundedOut(section, state)) return commit(session, state);
-    state.sectionId = branch.to;
-    return commit(session, arrive(book, system, state));
+    return commit(session, takeResult(book, system, section, session.state, pending.roll, branch.effects ?? [], branch.to));
   }
   if (section.combat?.afterTest && branch?.to === undefined) {
     // P35: the result opens the fight on this section. Its steps, such as a Wound or (P41) a price, apply
@@ -606,13 +613,29 @@ export function acceptTest(session: Session, book: Book, system: SystemDef): Ses
     state.pending = null;
     return commit(session, state);
   }
-  const state = applyTracked(session.state, system, branch.effects ?? []);
-  state.rolls = recordRoll(state, pending.roll);
+  return commit(session, takeResult(book, system, section, session.state, pending.roll, branch.effects ?? [], branch.to));
+}
+
+/**
+ * A result that moves the player on: its steps apply, the roll is logged, and the player turns to `to`.
+ * P37: a Wound that took Vitality to 0 ends the adventure here instead. P42: the steps are noted on
+ * the landing section's Changed here, as "Talent −1".
+ */
+function takeResult(
+  book: Book,
+  system: SystemDef,
+  section: Section,
+  start: GameState,
+  roll: RollRecord,
+  effects: readonly Effect[],
+  to: string,
+): GameState {
+  const state = cloneState(start);
+  state.rolls = recordRoll(state, roll);
   state.pending = null;
-  // P37: a Wound that took Vitality to 0 ends the adventure here.
-  if (woundedOut(section, state)) return commit(session, state);
-  state.sectionId = branch.to;
-  return commit(session, arrive(book, system, state));
+  const wounded = applyTracked(state, system, effects);
+  if (woundedOut(section, wounded)) return wounded;
+  return moveOn(book, system, state, effects, to);
 }
 
 /**
@@ -628,11 +651,8 @@ export function skipTest(session: Session, book: Book, system: SystemDef): Sessi
   if (fightTestResult(section, session.state) !== null) throw new Error("This test is already settled.");
   const branch = test.failure;
   // P41: a skip takes the fail result, so its price is charged, as a fail would be.
+  if (branch?.to !== undefined) return commit(session, moveOn(book, system, session.state, branch.effects ?? [], branch.to));
   const state = applyTracked(session.state, system, branch?.effects ?? []);
-  if (branch?.to !== undefined) {
-    state.sectionId = branch.to;
-    return commit(session, arrive(book, system, state));
-  }
   state.fight = { sectionId: section.id, test: "skipped", ticked: fightFor(session.state, section.id)?.ticked ?? [] };
   return commit(session, beforeRoundOne(book, system, section, state));
 }
@@ -688,8 +708,8 @@ export function rollCombatRound(session: Session, book: Book, system: SystemDef,
   // Scanned after Disadvantage, so a 6 that Disadvantage rolled is the first 6 too.
   if (session.state.weapon === "two-handed") autoReroll(faces, rerolls, (face) => face === 6, "two-handed", parsed.sides, rng);
   const roll = judgeRound(session.state, combat, faces, rerolls);
-  const state = resolveRound(session.state, section, combat, roll, system);
-  return commit(session, state.sectionId === section.id ? state : arrive(book, system, state));
+  const { state, carried } = resolveRound(session.state, section, combat, roll, system);
+  return commit(session, state.sectionId === section.id ? state : arrive(book, system, state, carried));
 }
 
 /** Replaces the first die that `matches`, once, and notes it. The second result must be taken. */
@@ -728,20 +748,49 @@ function judgeRound(start: GameState, combat: CombatDef, faces: readonly number[
 
 /**
  * Applies a round's roll to the state before that round. Every Fortune re-roll noted on the roll is
- * paid here, so a round can be judged again from the same start after another re-roll.
+ * paid here, so a round can be judged again from the same start after another re-roll. P42: `carried`
+ * is what the round's first-Wound steps took, when the round also moves the player on.
  */
-function resolveRound(start: GameState, section: Section, combat: CombatDef, roll: RollRecord, system: SystemDef): GameState {
+function resolveRound(
+  start: GameState,
+  section: Section,
+  combat: CombatDef,
+  roll: RollRecord,
+  system: SystemDef,
+): { state: GameState; carried: ChangedHere | null } {
   const fortunes = (roll.rerolls ?? []).filter((entry) => entry.by === "fortune").length;
   let state = cloneState(start);
   if (fortunes > 0) {
     state = applyEffects(state, system, [{ op: "adjustStat", stat: system.fortuneStat, by: -system.fortuneRerollCost * fortunes }]);
   }
   state.rolls = recordRoll(state, roll);
+  const nextRound = completedRounds(start.pending, section.id) + 1;
+  let carried: ChangedHere | null = null;
   if (!roll.success) {
-    state = applyEffects(state, system, [{ op: "adjustStat", stat: combat.wound.stat, by: -combat.wound.amount }]);
+    const woundStep: Effect = { op: "adjustStat", stat: combat.wound.stat, by: -combat.wound.amount };
+    const wounded = applyEffects(state, system, [woundStep]);
+    const left = wounded.stats[combat.wound.stat];
+    const fight = fightFor(state, section.id);
+    const hook = combat.onFirstWound?.effects ?? [];
+    // P42: the first Wound in a poison fight also takes its steps, after the Wound, and only if the
+    // player survives it. Later Wounds in the same fight take nothing more.
+    if (hook.length > 0 && !fight?.firstWound && left !== undefined && left > combat.wound.defeatAtOrBelow) {
+      const fresh = cloneState(state);
+      fresh.changed = null;
+      const taken = applyTracked(fresh, system, [woundStep, ...hook]);
+      const own = taken.changed ?? emptyChanged(section.id);
+      if (!own.notes.includes("poisonedByFirstWound")) own.notes.push("poisonedByFirstWound");
+      carried = own;
+      const before = state.changed && state.changed.sectionId === section.id ? state.changed : null;
+      taken.changed = joinChanged(before, own);
+      taken.fight = {
+        ...(fight ?? { sectionId: section.id, ticked: [] }),
+        firstWound: { round: nextRound, talent: (taken.stats.talent ?? 0) - (state.stats.talent ?? 0), before },
+      };
+      state = taken;
+    } else state = wounded;
   }
   const wound = state.stats[combat.wound.stat];
-  const nextRound = completedRounds(start.pending, section.id) + 1;
   if (wound !== undefined && wound <= combat.wound.defeatAtOrBelow) {
     // With no defeat section, the player stays here and the adventure is over.
     state.sectionId = combat.defeatSection ?? section.id;
@@ -759,7 +808,24 @@ function resolveRound(start: GameState, section: Section, combat: CombatDef, rol
     const pending: PendingCombat = { kind: "combat", sectionId: section.id, round: nextRound };
     state.pending = pending;
   }
-  return state;
+  return { state, carried: state.sectionId === section.id ? null : carried };
+}
+
+/** P42: two Changed here records on one visit, joined: amounts added, flags and lists kept in order. */
+function joinChanged(first: ChangedHere | null, second: ChangedHere): ChangedHere {
+  if (!first) return structuredClone(second);
+  const joined = structuredClone(first);
+  joined.gold += second.gold;
+  joined.talent += second.talent;
+  joined.vitality += second.vitality;
+  if (second.short) joined.short = second.short;
+  if (second.talentFloor) joined.talentFloor = true;
+  if (second.talentCeiling) joined.talentCeiling = true;
+  if (second.talentAsked !== undefined) joined.talentAsked = Math.max(0, -first.talent) + second.talentAsked;
+  else if (joined.talentAsked !== undefined && second.talent < 0) joined.talentAsked += -second.talent;
+  joined.items.push(...second.items);
+  for (const note of second.notes) if (!joined.notes.includes(note)) joined.notes.push(note);
+  return joined;
 }
 
 /**
@@ -783,6 +849,15 @@ export function combatRoundStart(session: Session, book: Book, system: SystemDef
   if (fortunes > 0) giveBack.push({ op: "adjustStat", stat: system.fortuneStat, by: system.fortuneRerollCost * fortunes });
   if (!last.success) giveBack.push({ op: "adjustStat", stat: combat.wound.stat, by: combat.wound.amount });
   state = applyEffects(state, system, giveBack);
+  // P42: the round took the fight's first-Wound steps: give back the Talent, and the record before them.
+  const fight = fightFor(state, section.id);
+  const first = fight?.firstWound;
+  if (fight && first && first.round === pending.round) {
+    if (first.talent !== 0) state = applyEffects(state, system, [{ op: "adjustStat", stat: "talent", by: -first.talent }]);
+    state.changed = first.before;
+    const { firstWound: _taken, ...rest } = fight;
+    state.fight = rest;
+  }
   state.pending = pending.round > 1 ? { kind: "combat", sectionId: section.id, round: pending.round - 1 } : null;
   return state;
 }
@@ -812,8 +887,8 @@ export function rerollCombatDie(
   if (!last) throw new Error("There is no fight round to reroll.");
   const start = combatRoundStart(session, book, system);
   const roll = rerolledRound(section, combat, start, session.state, last, system, index, rng, face, by);
-  const state = resolveRound(start, section, combat, roll, system);
-  return commit(session, state.sectionId === section.id ? state : arrive(book, system, state));
+  const { state, carried } = resolveRound(start, section, combat, roll, system);
+  return commit(session, state.sectionId === section.id ? state : arrive(book, system, state, carried));
 }
 
 /**
@@ -837,8 +912,8 @@ export function rerollFinalRound(
   const last = held.state.rolls[lastCombatRoll(held.state.rolls, combat.id)];
   if (!last) throw new Error("There is no fight round to reroll.");
   const roll = rerolledRound(section, combat, start, start, last, system, index, rng, face, by);
-  const state = resolveRound(start, section, combat, roll, system);
-  return { bookId: held.bookId, state: state.sectionId === section.id ? state : arrive(book, system, state), undo: held.undo };
+  const { state, carried } = resolveRound(start, section, combat, roll, system);
+  return { bookId: held.bookId, state: state.sectionId === section.id ? state : arrive(book, system, state, carried), undo: held.undo };
 }
 
 /** Checks a Fortune or Advantage re-roll and returns the round's roll with that die replaced. */
@@ -938,7 +1013,8 @@ export function sheetValue(state: GameState, what: SheetValue): number {
  */
 export function adjustSheet(session: Session, book: Book, system: SystemDef, what: SheetValue, by: 1 | -1): Session {
   const section = requireSection(book, session.state.sectionId);
-  if (!section.manual) throw new Error("Only a Manual section changes the sheet by hand.");
+  // P42: so does a section whose change is Not applied yet.
+  if (!section.manual && !section.byHand) throw new Error("Only a Manual section changes the sheet by hand.");
   if (adventureOver(book, session.state)) throw new Error("The adventure is over.");
   const bounds = sheetBounds(system, session.state, what);
   const now = sheetValue(session.state, what);
