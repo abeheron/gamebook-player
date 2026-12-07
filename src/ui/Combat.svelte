@@ -46,6 +46,7 @@
     boxes = [],
     boxesOpen = false,
     keywordLines = [],
+    poison = null,
     won = false,
     onBox,
     onSelect,
@@ -90,6 +91,8 @@
     boxesOpen?: boolean;
     /** P39: one line per keyword bonus under the formula, held (ok colour) or not (muted). */
     keywordLines?: (ReasonText & { held: boolean })[];
+    /** P42, a poison fight: the first Wound's stakes, or what it took. Plain text, not a control. */
+    poison?: ReasonText | null;
     /** P39: a fight with no single win destination was won and the win taken. The card stays as a record. */
     won?: boolean;
     onBox?: (id: string, checked: boolean) => void;
@@ -204,6 +207,9 @@
       >
     {/each}
     <p class="note" data-testid="combat-rounds-note">{roundsNote(combat.rounds)}</p>
+    {#if poison}
+      <p class="note poison-line" data-testid="combat-first-wound"><Reason reason={poison} /></p>
+    {/if}
     {#if heldBecause}
       <p class="note held-reason" data-testid="fight-held-why"><Reason reason={heldBecause} /></p>
     {:else}

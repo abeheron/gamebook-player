@@ -3132,3 +3132,17 @@ button.die {
   width: 6em;
   min-height: 44px;
 }
+
+/* P42: a change the app does not apply yet. A muted line under the passage, not a control. */
+.not-applied {
+  max-width: 64ch;
+  margin: 0 0 14px;
+  font: 13px/1.45 var(--sans);
+  color: var(--muted);
+}
+
+/* P42: the poison line on a fight card; the name it changes is bold, as on Changed here. */
+.poison-line strong {
+  font-weight: 700;
+  color: var(--ink);
+}

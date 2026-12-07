@@ -1,0 +1,163 @@
+{
+  "id": "p42-marsh",
+  "title": "The Salt Marsh",
+  "author": "Gamebook Player sample",
+  "rights": "Original sample text written for this repository. It is not a published gamebook, and this repository has no chosen license for it.",
+  "system": "gnat-demo",
+  "start": "384",
+  "sections": [
+    {
+      "id": "384",
+      "title": "The causeway post",
+      "body": [
+        "A weathered post marks where the dry path splits. Every way from here costs something: thorns to the north, a slick causeway to the east, the root where the marsh-vipers nest, a cellar under a fallen hut, and a reed loft where the cutters sleep. Steam rises off the fever-pools to the south, and a bramble slope drops away to the west."
+      ],
+      "choices": [
+        { "id": "thorn-hedge", "label": "Push through the thorn hedge", "to": "380" },
+        { "id": "fever-pools", "label": "Wade across the fever-pools", "to": "392" },
+        { "id": "causeway", "label": "Cross the slick causeway", "to": "382" },
+        { "id": "viper-root", "label": "Climb down to the viper's root", "to": "385" },
+        { "id": "low-cellar", "label": "Duck into the low cellar", "to": "387" },
+        { "id": "bramble-slope", "label": "Scramble down the bramble slope", "to": "394" },
+        { "id": "reed-loft", "label": "Climb the ladder to the reed loft", "to": "390" }
+      ]
+    },
+    {
+      "id": "380",
+      "title": "The thorn hedge",
+      "body": [
+        "The thorn-fever takes hold before you clear the hedge. Your joints burn and the path swims. Lose two Talent and one Vitality. When the fever eases, you can follow the hedge east, turn to 381, or go back to the lane, turn to 389."
+      ],
+      "enter": {
+        "effects": [
+          { "op": "adjustStat", "stat": "talent", "by": -2 },
+          { "op": "adjustStat", "stat": "vitality", "by": -1 }
+        ]
+      },
+      "choices": [
+        { "id": "hedge-east", "label": "Follow the hedge east", "to": "381" },
+        { "id": "lane", "label": "Go back to the lane", "to": "389" }
+      ]
+    },
+    {
+      "id": "381",
+      "title": "East of the hedge",
+      "body": ["The hedge thins out into a sheep-track that bends back towards the causeway post."],
+      "choices": [{ "id": "back", "label": "Follow the track back to the post", "to": "384" }]
+    },
+    {
+      "id": "382",
+      "title": "The slick causeway",
+      "body": [
+        "The causeway planks are green with slime. Test your Talent. If you pass, you cross without a slip. If you fail, you go in to the knees and wade the rest, and you lose one Talent. Either way you reach the far bank; turn to 383."
+      ],
+      "test": {
+        "id": "causeway",
+        "label": "Test Talent",
+        "dice": "2d6",
+        "stat": "talent",
+        "success": { "to": "383" },
+        "failure": { "to": "383", "effects": [{ "op": "adjustStat", "stat": "talent", "by": -1 }] }
+      }
+    },
+    {
+      "id": "383",
+      "title": "The far bank",
+      "body": [
+        "The far bank is firm underfoot, and the slime is behind you. The path follows the water east. If you want to keep to the bank, turn to 384."
+      ],
+      "choices": [{ "id": "keep-to-bank", "label": "Keep to the bank", "to": "384" }]
+    },
+    {
+      "id": "385",
+      "title": "The viper's root",
+      "body": [
+        "A marsh-viper uncoils from the root and strikes at your boot. Fight two rounds. If you take a Wound, the venom is in you and you must also lose one Talent. If you win, turn to 386."
+      ],
+      "combat": {
+        "id": "marsh-viper",
+        "label": "Marsh-viper",
+        "rounds": 2,
+        "dice": "2d6",
+        "stat": "talent",
+        "wound": { "stat": "vitality", "amount": 1, "defeatAtOrBelow": 0 },
+        "then": "386",
+        "onFirstWound": { "effects": [{ "op": "adjustStat", "stat": "talent", "by": -1 }] }
+      }
+    },
+    {
+      "id": "386",
+      "title": "Past the root",
+      "body": ["The viper slides off into the black water. A plank walk leads back to the causeway post."],
+      "choices": [{ "id": "back", "label": "Take the plank walk back", "to": "384" }]
+    },
+    {
+      "id": "387",
+      "title": "The low cellar",
+      "body": [
+        "The cellar ceiling is so low you have to stoop. Due to the cramped stone and the sour air, you must lose one Talent until you leave by the stair. If you want to leave by the stair, turn to 388. If you want to search the bins first, turn to 393."
+      ],
+      "byHand": { "kind": "lasting", "stat": "talent", "by": -1 },
+      "choices": [
+        { "id": "stair", "label": "Leave by the stair", "to": "388" },
+        { "id": "bins", "label": "Search the bins first", "to": "393" }
+      ]
+    },
+    {
+      "id": "388",
+      "title": "The cellar stair",
+      "body": ["You come up the stair into clean air, blinking at the light, beside the causeway post."],
+      "choices": [{ "id": "back", "label": "Step out to the post", "to": "384" }]
+    },
+    {
+      "id": "389",
+      "title": "The lane",
+      "body": ["The lane runs between two ditches straight back to the causeway post."],
+      "choices": [{ "id": "back", "label": "Walk back to the post", "to": "384" }]
+    },
+    {
+      "id": "390",
+      "title": "The reed loft",
+      "body": [
+        "You are given a cot in the reed-cutters' loft and a bowl of broth. You sleep through until the next morning; restore one Talent and one Vitality. When you are ready, go down to the landing, turn to 391."
+      ],
+      "enter": {
+        "effects": [
+          { "op": "adjustStat", "stat": "talent", "by": 1 },
+          { "op": "adjustStat", "stat": "vitality", "by": 1 }
+        ]
+      },
+      "choices": [{ "id": "landing", "label": "Go down to the landing", "to": "391" }]
+    },
+    {
+      "id": "391",
+      "title": "The loft landing",
+      "body": ["The ladder ends on a mooring where the cutters' punts are tied. The causeway post is a short walk away."],
+      "choices": [{ "id": "back", "label": "Walk to the post", "to": "384" }]
+    },
+    {
+      "id": "392",
+      "title": "The fever-pools",
+      "body": [
+        "The pools are warm and smell of rot, and the steam leaves you dizzy and slow. Lose six Talent. On the far side, a gap in the thorn hedge lets you through to the north."
+      ],
+      "enter": { "effects": [{ "op": "adjustStat", "stat": "talent", "by": -6 }] },
+      "choices": [{ "id": "to-hedge", "label": "Go through the gap to the thorn hedge", "to": "380" }]
+    },
+    {
+      "id": "393",
+      "title": "The bins",
+      "body": ["The bins hold nothing but mouldy sacking and a nest of beetles. The cellar is still around you."],
+      "choices": [{ "id": "back", "label": "Turn back into the cellar", "to": "387" }]
+    },
+    {
+      "id": "394",
+      "title": "The bramble slope",
+      "body": [
+        "You slide most of the way down the slope and leave some skin on the brambles; lose one Vitality. At the bottom, a ladder climbs to the reed loft."
+      ],
+      "enter": { "effects": [{ "op": "adjustStat", "stat": "vitality", "by": -1 }] },
+      "choices": [{ "id": "ladder", "label": "Climb the ladder to the reed loft", "to": "390" }]
+    }
+  ]
+}
