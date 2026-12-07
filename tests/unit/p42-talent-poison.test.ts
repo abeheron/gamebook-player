@@ -398,8 +398,8 @@ describe("P42 converter reads", () => {
     expect(steps("The ferryman's wife binds your scrapes if you took any hurt; restore two Vitality.")).toEqual([["vitality", 2]]);
     expect(steps("You doze in the punt (restore 3 Vitality if necessary) until the tide turns.")).toEqual([["vitality", 3]]);
     expect(steps("You rest by the fire; restore one Talent. At dawn the cutters share their bread. Restore one Vitality.")).toEqual([["talent", 1], ["vitality", 1]]);
-    expect(steps("Supper costs five gold pieces, and this will restore one Vitality.")).toEqual([]);
-    expect(steps("You may eat a ration here (if you have any) to restore one Vitality.")).toEqual([]);
+    expect(steps("For five gold pieces the cook serves you stew; restore one Vitality.")).toEqual([]);
+    expect(steps("Eat a ration now (if you have any), then restore one Vitality.")).toEqual([]);
     expect(steps("On a roll of 5-6, the berries are sweet; restore one Vitality.")).toEqual([]);
     expect(steps("The willow salve restores one Vitality when used.")).toEqual([]);
     expect(steps("Restore your Vitality to its maximum.")).toEqual([]);

@@ -179,8 +179,8 @@
       "id": "396",
       "title": "The eel weir",
       "body": [
-        "If the box above is ticked, turn to 398. Otherwise, read on.",
-        "A long grey eel is caught in the weir, thrashing and snapping. Fight it for one round. If it bites you, its slime stings and costs you one Talent as well. Win, tick the box above, and turn to 397."
+        "If the box above has a tick in it, go to 398 at once. If not, read on.",
+        "A long grey eel is caught in the weir, thrashing and snapping. Fight it for one round. If it bites you, its slime stings and costs you one Talent as well. Beat it, put a tick in the box, and go on to 397."
       ],
       "enter": { "jumps": [{ "when": { "op": "ticked", "id": "eel-weir" }, "to": "398" }] },
       "combat": {
