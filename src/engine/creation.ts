@@ -177,6 +177,18 @@ export function p42Character(system: SystemDef): Character {
  * 10gp), with Search and Linguistics as the free skills. Every other skill is −2, so §120 pre-selects
  * Search (+2) over Larceny (−2).
  */
+/** P43: the P42 hero with Swimming instead of Diplomacy, for the rising channel. */
+export function p43Character(system: SystemDef): Character {
+  const base = fixtureCharacter(system);
+  return {
+    ...base,
+    skills: [
+      { id: "climbing", bonus: system.basicSkillBonus },
+      { id: "swimming", bonus: system.basicSkillBonus },
+    ],
+  };
+}
+
 export function p38Character(system: SystemDef): Character {
   const base = fixtureCharacter(system);
   return {

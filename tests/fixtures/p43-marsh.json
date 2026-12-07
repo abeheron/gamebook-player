@@ -1,0 +1,433 @@
+{
+  "id": "p43-marsh",
+  "title": "The Salt Marsh",
+  "author": "Gamebook Player sample",
+  "rights": "Original sample text written for this repository. It is not a published gamebook, and this repository has no chosen license for it.",
+  "system": "gnat-demo",
+  "start": "414",
+  "sections": [
+    {
+      "id": "414",
+      "title": "The tide-post",
+      "body": [
+        "A post sunk in the shingle marks the edge of the Salt Marsh, its paint long since scoured off by the wind. Paths fan out from here: up onto the sea wall, down a ladder into the old cellars, along the Salt Gate road to the inn and the smithy, into the pump-house, up to the rafters of the net-shed, to the stair gate, and out along the channel that floods at high water."
+      ],
+      "choices": [
+        {
+          "id": "sea-wall",
+          "label": "Climb up onto the sea wall",
+          "to": "400"
+        },
+        {
+          "id": "ladder",
+          "label": "Go down the ladder to the cellars",
+          "to": "401"
+        },
+        {
+          "id": "inn",
+          "label": "Follow the road to the Heron's Rest",
+          "to": "403"
+        },
+        {
+          "id": "smithy",
+          "label": "Visit the smith at the Salt Gate",
+          "to": "404"
+        },
+        {
+          "id": "feast",
+          "label": "Join the net-menders at their supper",
+          "to": "405"
+        },
+        {
+          "id": "pump-house",
+          "label": "Duck into the pump-house",
+          "to": "406"
+        },
+        {
+          "id": "rafters",
+          "label": "Climb into the rafters of the net-shed",
+          "to": "408"
+        },
+        {
+          "id": "stair-gate",
+          "label": "Go to the stair gate",
+          "to": "409"
+        },
+        {
+          "id": "channel",
+          "label": "Wade out along the channel",
+          "to": "413"
+        }
+      ]
+    },
+    {
+      "id": "400",
+      "title": "The storm on the wall",
+      "body": [
+        "You keep to the top of the sea wall while a squall drives in from the grey water. Spray soaks every strap and buckle, and grit works into each joint; note that your armour is damaged and gives no protection until a smith has seen to it. When the squall blows over, you can walk back to the tide-post."
+      ],
+      "enter": {
+        "effects": [
+          {
+            "op": "armourDamage"
+          }
+        ]
+      },
+      "choices": [
+        {
+          "id": "back",
+          "label": "Walk back to the tide-post",
+          "to": "414"
+        }
+      ]
+    },
+    {
+      "id": "401",
+      "title": "The rotten ladder",
+      "body": [
+        "The cellar ladder is green with weed and one rung looks soft. Test your Talent. If you pass, you climb down without trouble. If you fail, the rung snaps and you land hard at the bottom; Take a Wound. Either way, you end up in the cellar, so turn to 402."
+      ],
+      "test": {
+        "id": "ladder",
+        "label": "Test Talent",
+        "dice": "2d6",
+        "stat": "talent",
+        "success": {
+          "to": "402"
+        },
+        "failure": {
+          "to": "402",
+          "effects": [
+            {
+              "op": "wound",
+              "count": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "402",
+      "title": "The flooded cellar",
+      "body": [
+        "Brine stands ankle-deep across the cellar floor and the walls drip. A second ladder, dry and sound, leads back up to the tide-post."
+      ],
+      "choices": [
+        {
+          "id": "up",
+          "label": "Climb the dry ladder back to the tide-post",
+          "to": "414"
+        }
+      ]
+    },
+    {
+      "id": "403",
+      "title": "The Heron's Rest",
+      "body": [
+        "The Heron's Rest keeps a peat fire and one long table. A bowl of eel stew costs five gold pieces and restores one Vitality. A bed under the eaves costs five gold pieces for the night and restores one Talent; the landlady lets it once a night. When you have finished here, turn to 404."
+      ],
+      "offers": [
+        {
+          "id": "stew",
+          "label": "Eel stew",
+          "price": 5,
+          "effects": [
+            {
+              "op": "adjustStat",
+              "stat": "vitality",
+              "by": 1
+            }
+          ]
+        },
+        {
+          "id": "bed",
+          "label": "A bed for the night",
+          "price": 5,
+          "effects": [
+            {
+              "op": "adjustStat",
+              "stat": "talent",
+              "by": 1
+            }
+          ],
+          "limit": 1
+        }
+      ],
+      "choices": [
+        {
+          "id": "finished",
+          "label": "When you have finished here",
+          "to": "404"
+        }
+      ]
+    },
+    {
+      "id": "404",
+      "title": "The smith at the Salt Gate",
+      "body": [
+        "The smith at the Salt Gate taps a dent out of a breastplate and looks you over. She mends Light or Medium armour for thirty gold pieces, she says, but nothing heavier will fit on her anvil. When you have finished here, turn to 405."
+      ],
+      "offers": [
+        {
+          "id": "repair",
+          "label": "Repair armour",
+          "price": 30,
+          "effects": [
+            {
+              "op": "armourRepair",
+              "only": [
+                "light",
+                "medium"
+              ]
+            }
+          ]
+        }
+      ],
+      "choices": [
+        {
+          "id": "finished",
+          "label": "When you have finished here",
+          "to": "405"
+        }
+      ]
+    },
+    {
+      "id": "405",
+      "title": "Supper with the net-menders",
+      "body": [
+        "The net-menders make room for you at their fire and share smoked mullet and hot barley. You eat until you can eat no more; restore your Talent and Vitality to their maximum. Afterwards you walk back to the tide-post."
+      ],
+      "enter": {
+        "effects": [
+          {
+            "op": "restoreMax",
+            "stat": "talent"
+          },
+          {
+            "op": "restoreMax",
+            "stat": "vitality"
+          }
+        ]
+      },
+      "choices": [
+        {
+          "id": "back",
+          "label": "Walk back to the tide-post",
+          "to": "414"
+        }
+      ]
+    },
+    {
+      "id": "406",
+      "title": "The pump-house",
+      "body": [
+        "You duck into the pump-house. The roof is so low that you must lose one Talent until you leave by the yard door. If you want to leave by the yard door, turn to 407. If you want to look at the cistern first, turn to 412."
+      ],
+      "enter": {
+        "effects": [
+          {
+            "op": "lasting",
+            "id": "pump-house",
+            "stat": "talent",
+            "by": -1,
+            "endsAt": [
+              "407"
+            ],
+            "label": "until you leave by the yard door"
+          }
+        ]
+      },
+      "choices": [
+        {
+          "id": "yard",
+          "label": "Leave by the yard door",
+          "to": "407"
+        },
+        {
+          "id": "cistern",
+          "label": "Look at the cistern first",
+          "to": "412"
+        }
+      ]
+    },
+    {
+      "id": "407",
+      "title": "The yard",
+      "body": [
+        "The yard is open to the sky and you can stand up straight again. If you want to go back to the tide-post, turn to 414."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Go back to the tide-post",
+          "to": "414"
+        }
+      ]
+    },
+    {
+      "id": "408",
+      "title": "The rafters",
+      "body": [
+        "A lantern-ghost drifts down from the rafters of the net-shed in a swirl of cold light. Fight two rounds. If you take a Wound, you must pass a Test Occult or also lose one Talent. If you win, turn to 409."
+      ],
+      "combat": {
+        "id": "lantern-ghost",
+        "label": "Lantern-ghost",
+        "rounds": 2,
+        "dice": "2d6",
+        "stat": "talent",
+        "wound": {
+          "stat": "vitality",
+          "amount": 1,
+          "defeatAtOrBelow": 0
+        },
+        "then": "409",
+        "onWound": {
+          "test": {
+            "label": "Test Occult for this Wound",
+            "stat": "talent",
+            "skill": "occult",
+            "dice": "2d6",
+            "failure": [
+              {
+                "op": "adjustStat",
+                "stat": "talent",
+                "by": -1
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "409",
+      "title": "The stair gate",
+      "body": [
+        "A gate-keeper bars the stair with a boathook. Fight two rounds. If you win, turn to 410. If you take a Wound and are still alive, the gate-keeper shoves you back down the steps; turn to 411."
+      ],
+      "combat": {
+        "id": "gate-keeper",
+        "label": "Gate-keeper",
+        "rounds": 2,
+        "dice": "2d6",
+        "stat": "talent",
+        "wound": {
+          "stat": "vitality",
+          "amount": 1,
+          "defeatAtOrBelow": 0
+        },
+        "onWound": {
+          "turnTo": "411"
+        }
+      },
+      "choices": [
+        {
+          "id": "win",
+          "label": "If you win, climb the stair",
+          "to": "410"
+        },
+        {
+          "id": "wounded",
+          "label": "If you take a Wound and are still alive",
+          "to": "411"
+        }
+      ]
+    },
+    {
+      "id": "410",
+      "title": "The top of the stair",
+      "body": [
+        "From the top of the stair you can see the whole marsh laid out in silver channels. A path leads back down to the tide-post."
+      ],
+      "choices": [
+        {
+          "id": "back",
+          "label": "Take the path back to the tide-post",
+          "to": "414"
+        }
+      ]
+    },
+    {
+      "id": "411",
+      "title": "The foot of the steps",
+      "body": [
+        "You sit at the foot of the steps until your head stops ringing, and the long wait in the wet wind wears you down; lose seven Talent. Then you limp back to the tide-post."
+      ],
+      "enter": {
+        "effects": [
+          {
+            "op": "adjustStat",
+            "stat": "talent",
+            "by": -7
+          }
+        ]
+      },
+      "choices": [
+        {
+          "id": "back",
+          "label": "Walk back to the tide-post",
+          "to": "414"
+        }
+      ]
+    },
+    {
+      "id": "412",
+      "title": "The cistern",
+      "body": [
+        "A marsh-lamp hangs over the cistern, glowing a sickly green. You take it down; it lights the dark corners, but its glare makes you lose one Talent while you use it. If you want to go back into the pump-house, turn to 406."
+      ],
+      "enter": {
+        "effects": [
+          {
+            "op": "lasting",
+            "id": "marsh-lamp",
+            "stat": "talent",
+            "by": -1,
+            "endsAt": "manual",
+            "label": "while you use the marsh-lamp",
+            "item": "marsh-lamp"
+          }
+        ]
+      },
+      "choices": [
+        {
+          "id": "pump",
+          "label": "Go back into the pump-house",
+          "to": "406"
+        }
+      ]
+    },
+    {
+      "id": "413",
+      "title": "The rising channel",
+      "body": [
+        "The tide turns while you are halfway along the channel. Test Swimming twice: two passes cost you one Wound, one failure costs two Wounds, and two failures cost three Wounds. The water ignores any armour you wear. A swim spell, if you can cast one, counts as one passed test. If you are still alive, you drag yourself out at the tide-post; turn to 414."
+      ],
+      "seriesTest": {
+        "id": "channel",
+        "label": "Test Swimming twice",
+        "stat": "talent",
+        "skill": "swimming",
+        "dice": "2d6",
+        "times": 2,
+        "woundsByFails": [
+          1,
+          2,
+          3
+        ],
+        "ignoresArmour": true,
+        "canCast": {
+          "spell": "swim",
+          "label": "I can cast a swim spell."
+        }
+      },
+      "choices": [
+        {
+          "id": "out",
+          "label": "Drag yourself out at the tide-post",
+          "to": "414"
+        }
+      ]
+    }
+  ]
+}

@@ -8,6 +8,7 @@ import rawP39 from "../../tests/fixtures/p39-marsh.json";
 import rawP40 from "../../tests/fixtures/p40-marsh.json";
 import rawP41 from "../../tests/fixtures/p41-marsh.json";
 import rawP42 from "../../tests/fixtures/p42-marsh.json";
+import rawP43 from "../../tests/fixtures/p43-marsh.json";
 import { gnatDemoSystem } from "../systems/gnat";
 import { validateBook } from "./validate";
 
@@ -66,6 +67,15 @@ export const p41Book = validateBook(rawP41, demoSystem);
  * slope §394). The causeway post (§384) links to each.
  */
 export const p42Book = validateBook(rawP42, demoSystem);
+/**
+ * Hidden P43 test fixture: original sample text (The Salt Marsh, P43 edition). Armour damaged on arrival
+ * (§400), a test whose fail is a Wound armour can ignore (§401 → §402), Pay here with a limit (§403), a repair
+ * only for Light or Medium (§404), a restore to the maximum (§405), a lasting change that ends at the yard
+ * door (§406 → §407) and one that ends by hand (§412), a test for each Wound in a fight (§408), a fight whose
+ * first Wound ends it (§409 → §410 or §411), and a series test with a spell box (§413). The tide-post (§414)
+ * links to each.
+ */
+export const p43Book = validateBook(rawP43, demoSystem);
 
 /**
  * Opens The Salt Marsh, P37 edition (original sample text), with the P32 hero (Climbing and Naturalist +2,
