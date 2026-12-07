@@ -43,6 +43,7 @@ const lines: [string, string[]][] = [
   ["move-on talent results, reported", routing.moveOnTalentResults],
   ["poison fights, wired", routing.poisonFights],
   ["plain restores, wired", routing.plainRestores],
+  ["plain vitality restores, wired", routing.plainVitalityRestores],
   ["not applied yet", routing.notAppliedYet],
   ["CHECK", routing.blocksImport],
 ];

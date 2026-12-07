@@ -393,6 +393,37 @@ describe("P42 converter reads", () => {
     expect(steps("If you take a bed for the night, restore one Talent.")).toEqual([]);
   });
 
+  it("reads a plain Vitality restore, in digits or words, and leaves paid, ration, die, item and full heals alone", () => {
+    expect(steps("The broth is hot and salty. Restore one Vitality.")).toEqual([["vitality", 1]]);
+    expect(steps("The ferryman's wife binds your scrapes if you took any hurt; restore two Vitality.")).toEqual([["vitality", 2]]);
+    expect(steps("You doze in the punt (restore 3 Vitality if necessary) until the tide turns.")).toEqual([["vitality", 3]]);
+    expect(steps("You rest by the fire; restore one Talent. At dawn the cutters share their bread. Restore one Vitality.")).toEqual([["talent", 1], ["vitality", 1]]);
+    expect(steps("Supper costs five gold pieces, and this will restore one Vitality.")).toEqual([]);
+    expect(steps("You may eat a ration here (if you have any) to restore one Vitality.")).toEqual([]);
+    expect(steps("On a roll of 5-6, the berries are sweet; restore one Vitality.")).toEqual([]);
+    expect(steps("The willow salve restores one Vitality when used.")).toEqual([]);
+    expect(steps("Restore your Vitality to its maximum.")).toEqual([]);
+    expect(steps("If you drink from the flask, restore one Vitality.")).toEqual([]);
+  });
+
+  it("reports a plain Vitality restore on its own line and builds it as an arrival step", () => {
+    const draft = draftOf(
+      "1.",
+      "The ferryman's wife binds your scrapes if you took any hurt; restore two Vitality. Her willow salve restores one Vitality when used.",
+      "Turn to 2.",
+      "2.",
+      "You sleep well in the cutters' hut; restore one Talent and one Vitality.",
+      "Turn to 1.",
+    );
+    const routing = routeDraft(draft, demoSystem);
+    expect(routing.plainVitalityRestores).toEqual(["1"]);
+    expect(routing.plainRestores).toEqual(["2"]);
+    expect(sectionsToCheck(draft, demoSystem)).toEqual([]);
+    const built = draftToBook(draft, demoSystem);
+    if (!built.ok) throw new Error(built.error);
+    expect(built.book.sections.find((entry) => entry.id === "1")?.enter?.effects).toEqual([{ op: "adjustStat", stat: "vitality", by: 2 }]);
+  });
+
   it("a loss that lasts or holds in one case is Not applied yet, never a step", () => {
     const lasting = "The fog is so thick that you reduce your Talent by one until it lifts.";
     expect(steps(lasting)).toEqual([]);

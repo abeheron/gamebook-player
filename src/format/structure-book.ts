@@ -154,6 +154,8 @@ export interface DraftSection {
   fightBonuses: DraftKeywordBonus[];
   /** P39: the fight line named no enemy; the name was taken from the passage or the section leading in. */
   enemyFromText: boolean;
+  /** P42: a plain "restore N Vitality" was read on arrival. For the converter report only. */
+  plainVitality?: true;
   /** P39: an ending ("won") or back matter ("back"). Only for a section with no way on. */
   ending: DraftEnding;
   /**
@@ -520,6 +522,8 @@ export interface DraftRouting {
   poisonFights: string[];
   /** P42: "restore N Talent [and N Vitality]" on arrival. */
   plainRestores: string[];
+  /** P42: "restore N Vitality" on arrival, stopping at the maximum. */
+  plainVitalityRestores: string[];
   /** P42: a Talent change Not applied yet, as "235: lasting". */
   notAppliedYet: string[];
 }
@@ -541,6 +545,7 @@ export function routeDraft(draft: DraftBook, system: SystemDef): DraftRouting {
     moveOnTalentResults: [],
     poisonFights: [],
     plainRestores: [],
+    plainVitalityRestores: [],
     notAppliedYet: [],
   };
   const blocked = new Set(sectionsToCheck(draft, system));
@@ -562,6 +567,7 @@ export function routeDraft(draft: DraftBook, system: SystemDef): DraftRouting {
       const arrival = section.enterSteps.filter((step) => step.kind === "talent").map((step) => stepAmount(step.amount) ?? 0);
       if (arrival.some((by) => by < 0)) routing.arrivalTalentLosses.push(number);
       if (arrival.some((by) => by > 0)) routing.plainRestores.push(number);
+      if (section.plainVitality && section.enterSteps.some((step) => step.kind === "vitality" && (stepAmount(step.amount) ?? 0) > 0)) routing.plainVitalityRestores.push(number);
       const talentIn = (effects: readonly Effect[] | undefined) => (effects ?? []).some((effect) => effect.op === "adjustStat" && effect.stat === "talent");
       const results: [string, readonly Effect[]][] = [
         [section.passTo, section.passEffects],
@@ -1262,7 +1268,8 @@ function parseSection(
     else if (/\bif you (?:are successful|succeed|fail)\b/i.test(unit)) skip.add(index);
     else if (sawFight && fightIndex >= 0 && index >= fightIndex) skip.add(index);
   });
-  const enterSteps: DraftStep[] = arrivalSteps(units, skip).map((step) => ({
+  const read = arrivalSteps(units, skip);
+  const enterSteps: DraftStep[] = read.map((step) => ({
     kind: step.kind,
     amount: step.kind === "talent" || step.kind === "vitality" || step.kind === "gold" ? signedAmount(step.by) : "",
     label: step.label,
@@ -1322,6 +1329,7 @@ function parseSection(
     fightBonuses: sawFight ? fightKeywordBonuses(units, fightPenalty) : [],
     enemyFromText: sawFight && !fightName && Boolean(named),
     ending: "",
+    ...(read.some((step) => step.plainVitality) ? { plainVitality: true as const } : {}),
     ...(Number.isFinite(firstWound) && firstWound < 0 ? { firstWound } : {}),
     ...(byHand && Number.isFinite(byHand.by) ? { byHand } : {}),
     pageIndex: raw.pageIndex,

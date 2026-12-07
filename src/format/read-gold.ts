@@ -55,6 +55,8 @@ export interface ReadStep {
   advantage?: true;
   /** Why the app is not sure of this step, such as two amounts in one sentence that disagree. */
   unsure?: string;
+  /** P42: read from a plain "restore N Vitality", for the converter report. */
+  plainVitality?: true;
 }
 
 const GOLD_IN = [
@@ -91,6 +93,11 @@ const LOSE = new RegExp(String.raw`\b(?:lose|deduct) ${AMOUNT} talent(?: and ${A
 const WOUND_AND_LOSE = new RegExp(String.raw`\btake a wound\b[^.;]*?\band also lose ${AMOUNT} talent\b`, "gi");
 /** P42: "restore N Talent [and N Vitality]". Not "restores", which describes an item. */
 const RESTORE = new RegExp(String.raw`\brestore ${AMOUNT} talent(?: and ${AMOUNT} vitality)?\b`, "gi");
+/**
+ * P42: a plain "restore N Vitality" that stops at the maximum. Not "restores", which describes an item, and
+ * not "restore your Vitality to its maximum", which names no amount.
+ */
+const RESTORE_VITALITY = new RegExp(String.raw`\brestore ${AMOUNT} vitality\b`, "gi");
 /** P42: a die result ("On a roll of 1-3, …"): a step in it holds in a case the app cannot check. */
 const DIE_CASE = /^(?:on a roll of|if you roll|a roll of)\b/i;
 /** P42: a step that depends on having rations: an if-clause about rations, or rations followed by "(if you have any)". */
@@ -191,7 +198,8 @@ export function byHandStep(units: readonly string[], skip: ReadonlySet<number>):
  * P41: the steps a section takes as the player arrives, read from the sentences that are not part of a
  * test, a result or a choice, in printed order. Items are read only beside a gold step, so a section that
  * only mentions an item keeps today's wiring. P42: also "lose N Talent" and "deduct N Talent [and N
- * Vitality]", "Take a Wound, and also lose N Talent", and "restore N Talent [and N Vitality]". A loss that
+ * Vitality]", "Take a Wound, and also lose N Talent", "restore N Talent [and N Vitality]" and "restore N
+ * Vitality". A loss that
  * lasts, or sits in a die result or a rations case, is Not applied yet (`byHandStep`); a restore that costs
  * gold or needs rations is a paid rest, later work.
  */
@@ -265,6 +273,7 @@ export function arrivalSteps(units: readonly string[], skip: ReadonlySet<number>
         add(at, { kind: "talent", by: amountValue(match[1] ?? ""), label: "" });
         if (match[2]) add(at + 1, { kind: "vitality", by: amountValue(match[2]), label: "" });
       }
+      for (const match of text.matchAll(RESTORE_VITALITY)) add(match.index ?? 0, { kind: "vitality", by: amountValue(match[1] ?? ""), label: "", plainVitality: true });
     }
     for (const match of text.matchAll(ITEM_ADD)) add(match.index ?? 0, { kind: "addItem", by: 0, label: itemLabel(match[1] ?? "") }, items);
     for (const match of text.matchAll(ITEM_FOUND)) {

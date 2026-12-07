@@ -38,4 +38,7 @@ You are given a cot in the reed-cutters' loft and a bowl of broth. You sleep thr
 Then go down to the landing; turn to 391.
 391.
 Mist lies on the reeds.
+Turn to 392.
+392.
+The ferryman's wife binds your scrapes with clean linen if you took any hurt; restore two Vitality. She has a jar of willow salve too, which restores one Vitality when used, but she will not part with it.
 Turn to 382.
