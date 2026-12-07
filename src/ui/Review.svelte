@@ -22,7 +22,8 @@
     type DraftEnterCheck,
     type DraftSection,
   } from "../format/structure-book";
-  import type { SystemDef } from "../format/types";
+  import type { Effect, SystemDef } from "../format/types";
+  import { byHandLine, firstWoundStakes } from "./wording";
 
   let {
     draft,
@@ -180,6 +181,19 @@
     const pays = /^\s*[−-]/.test(step.amount);
     if (step.ifSurvive) return pays ? "If you survive, pay gold" : "If you survive, add gold";
     return pays ? "Pay gold" : "Add gold";
+  }
+  /** P42: a test result's step as one read-only line, as an arrival step reads: "Change Talent − 1". */
+  function resultStep(effect: Effect): string {
+    const amount = (by: number) => (by < 0 ? `− ${Math.abs(by)}` : `+ ${by}`);
+    if (effect.op === "adjustStat") {
+      const label = system.stats.find((stat) => stat.id === effect.stat)?.label ?? effect.stat;
+      return `Change ${label} ${amount(effect.by)}`;
+    }
+    if (effect.op === "adjustGold") return effect.by < 0 ? `Pay gold ${Math.abs(effect.by)}` : `Add gold ${effect.by}`;
+    if (effect.op === "gainKeyword") return `Gain the keyword ${effect.label}`;
+    if (effect.op === "tick") return "Tick the box";
+    if (effect.op === "addItem") return `Add item ${effect.label}`;
+    return "Remove item";
   }
   const STEP_UNIT: Record<DraftStep["kind"], string> = { talent: "Talent", vitality: "Vitality", gold: "gold", addItem: "", removeItem: "", armour: "" };
 
@@ -454,6 +468,10 @@
             {/if}
           </fieldset>
         {/if}
+        {#if section.byHand && !isManual(section)}
+          <!-- P42: read-only. Not a step the app applies, not a CHECK. -->
+          <p class="note" data-testid="review-not-applied">{byHandLine(section.byHand, "Talent")}</p>
+        {/if}
         <p class="field-label">Choices</p>
         {@render fieldFlags(flags.other)}
         {#each section.choices as choice, index (index)}
@@ -559,6 +577,17 @@
               />
             </div>
             {@render fieldFlags(flags.fail)}
+            {#each [{ head: "If you pass", effects: section.passEffects, key: "pass" }, { head: "If you fail", effects: section.failEffects, key: "fail" }] as result (result.key)}
+              {#if result.effects.length > 0}
+                <!-- P42: a result's steps, read-only, also when the result turns away. -->
+                <p class="start-group" data-testid="review-{result.key}-lead">{result.head}</p>
+                <ol class="start-checks result-steps" data-testid="review-{result.key}-steps">
+                  {#each result.effects as effect, index (index)}
+                    <li><span class="n" aria-hidden="true">{index + 1}</span><span class="if">{resultStep(effect)}</span></li>
+                  {/each}
+                </ol>
+              {/if}
+            {/each}
           {:else}
             <p data-testid="review-test-none">None on this section.</p>
             <button type="button" class="btn ghost" data-testid="review-add-test" onclick={() => (testOpened = true)}>Add a test</button>
@@ -591,6 +620,10 @@
               />
             </div>
             {@render fieldFlags(flags.lose)}
+            {#if section.firstWound !== undefined && section.firstWound < 0}
+              <!-- P42: read-only, as on the fight card before any Wound. -->
+              <p class="note" data-testid="review-first-wound">{firstWoundStakes(section.firstWound)}</p>
+            {/if}
           {:else}
             <p data-testid="review-fight-none">None on this section.</p>
             <button type="button" class="btn ghost" data-testid="review-add-fight" onclick={() => (fightOpened = true)}>Add a fight</button>

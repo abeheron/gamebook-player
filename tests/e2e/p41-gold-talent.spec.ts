@@ -144,9 +144,11 @@ test.describe("P41 desktop", () => {
     await page.getByTestId("undo").click();
     await go(page, "smokehouse-fever", "The old smokehouse");
     await expect(page.getByTestId("sheet-stat-talent")).toHaveText("2");
+    // P42: the option's −7 is reported on arrival, so the drain at the floor reads as what the text asked for.
+    await expect(changed(page)).toHaveText("Changed here: Talent −7.");
     await roll(page, 6, 6);
-    await expect(changed(page)).toHaveText("Changed here: Talent stays at 2, the lowest it can go.");
-    await expect(changed(page).locator("strong")).toHaveText(["Talent stays at 2"]);
+    await expect(changed(page)).toHaveText("Changed here: Talent −7 (the text asked for 8, Talent stops at 2).");
+    await expect(changed(page).locator("strong")).toHaveText(["Talent −7"]);
     await expect(page.getByTestId("test-hint")).toHaveText("The test failed. Talent stays at 2, the lowest it can go. Choose below.");
     await expect(page.getByTestId("sheet-stat-talent")).toHaveText("2");
     // Talent never ends the adventure.

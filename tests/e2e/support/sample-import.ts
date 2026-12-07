@@ -75,3 +75,14 @@ export const saltMarshP41Pdf = {
   mimeType: "application/pdf",
   buffer: readFileSync(new URL("../../fixtures/convert/salt-marsh-p41.pdf", import.meta.url)),
 };
+
+/**
+ * P42: an original draft with Talent lost on arrival (§380), a test whose fail takes Talent and turns on
+ * (§382), a fight whose first Wound also takes Talent (§385), a loss Not applied yet (§387) and a restore
+ * (§390). Not published book text.
+ */
+export const saltMarshP42Pdf = {
+  name: "salt-marsh-p42.pdf",
+  mimeType: "application/pdf",
+  buffer: readFileSync(new URL("../../fixtures/convert/salt-marsh-p42.pdf", import.meta.url)),
+};

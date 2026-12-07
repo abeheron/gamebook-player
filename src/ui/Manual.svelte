@@ -16,16 +16,20 @@
     changed,
     ready,
     onAdjust,
+    note = true,
   }: {
     rows: Row[];
     /** The changes made on this visit, such as "Talent −1, Vitality −2". Empty for none. */
     changed: string;
     ready: boolean;
     onAdjust: (what: SheetValue, by: 1 | -1) => void;
+    /** P42: false on a section whose one change is Not applied yet: only Adjust your sheet shows. */
+    note?: boolean;
   } = $props();
 </script>
 
 <!-- P39: a section the importer could not wire is played by hand. -->
+{#if note}
 <section class="manual-note" aria-label="Manual" data-testid="manual-note">
   <h2>This section is played manually.</h2>
   <p>
@@ -33,6 +37,7 @@
     section the text mentions is open.
   </p>
 </section>
+{/if}
 <section class="adjust" aria-labelledby="adjust-heading" data-testid="adjust">
   <h2 id="adjust-heading">Adjust your sheet</h2>
   <p class="sub">Saved as you go. Undo turn takes back every change made here.</p>

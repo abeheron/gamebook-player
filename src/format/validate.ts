@@ -1,6 +1,7 @@
 import { isSampleArtId } from "./sample-art";
 import type {
   Book,
+  ByHand,
   Choice,
   CombatDef,
   Condition,
@@ -213,7 +214,8 @@ function validateStat(input: unknown, path: string): StatDef {
 
 function validateSection(input: unknown, path: string, system: SystemDef): Section {
   const root = record(input, path);
-  requireKeys(root, ["id", "title", "body", "enter", "choices", "test", "combat", "illustration", "manual", "dieTable", "ending", "backMatter"], path, [
+  requireKeys(root, ["id", "title", "body", "enter", "choices", "test", "combat", "illustration", "manual", "dieTable", "ending", "backMatter", "byHand"], path, [
+    "byHand",
     "enter",
     "choices",
     "test",
@@ -247,6 +249,7 @@ function validateSection(input: unknown, path: string, system: SystemDef): Secti
     if (root.backMatter !== true) fail(`${path}.backMatter`, "expected true");
     section.backMatter = true;
   }
+  if ("byHand" in root) section.byHand = validateByHand(root.byHand, `${path}.byHand`, system);
   if ("enter" in root) section.enter = validateEnter(root.enter, `${path}.enter`, system);
   // P35: a test beside a combat comes before the fight, and may change it or skip it.
   if ("test" in root) section.test = validateTest(root.test, `${path}.test`, system, "combat" in root);
@@ -278,13 +281,15 @@ function validateExits(section: Section, path: string): void {
     // P39: an ending and back matter have no way on, and are not played by hand.
     if (section.ending && section.backMatter) fail(path, "a section is an ending or back matter, not both");
     if (choices || test || combat || section.enter) fail(path, "an ending or back matter has no exit");
-    if (section.manual || section.dieTable) fail(path, "an ending or back matter is not played by hand");
+    if (section.manual || section.dieTable || section.byHand) fail(path, "an ending or back matter is not played by hand");
     return;
   }
   if (section.dieTable && !choices) fail(`${path}.dieTable`, "a die table needs choices");
   if (section.manual) {
     // P39: the whole section is played by hand. Every option is an open turn; it may have none.
     if (test || combat || section.enter) fail(path, "a Manual section has no test, fight or enter hook");
+    // P42: a Manual section already has Adjust your sheet.
+    if (section.byHand) fail(`${path}.byHand`, "a Manual section has no Not applied yet step");
     (choices ?? []).forEach((choice, index) => {
       if (choice.to === undefined || choice.when || choice.effects) fail(`${path}.choices[${index}]`, "a Manual option is a plain turn, always open");
     });
@@ -509,9 +514,9 @@ function validateCombat(input: unknown, path: string, system: SystemDef): Combat
   const root = record(input, path);
   requireKeys(
     root,
-    ["id", "label", "rounds", "dice", "stat", "modifier", "wound", "defeatSection", "then", "afterTest", "edge", "unless", "win", "keywordBonuses"],
+    ["id", "label", "rounds", "dice", "stat", "modifier", "wound", "defeatSection", "then", "afterTest", "edge", "unless", "win", "keywordBonuses", "onFirstWound"],
     path,
-    ["modifier", "defeatSection", "then", "afterTest", "edge", "unless", "win", "keywordBonuses"],
+    ["modifier", "defeatSection", "then", "afterTest", "edge", "unless", "win", "keywordBonuses", "onFirstWound"],
   );
   const wound = record(root.wound, `${path}.wound`);
   requireKeys(wound, ["stat", "amount", "defeatAtOrBelow"], `${path}.wound`);
@@ -554,7 +559,30 @@ function validateCombat(input: unknown, path: string, system: SystemDef): Combat
       ),
     };
   }
+  if ("onFirstWound" in root) {
+    // P42: "If you Take a Wound, then … lose one Talent": only Talent losses, taken once per fight.
+    const hook = record(root.onFirstWound, `${path}.onFirstWound`);
+    requireKeys(hook, ["effects"], `${path}.onFirstWound`);
+    combat.onFirstWound = {
+      effects: arrayOf(hook.effects, `${path}.onFirstWound.effects`, 1, 2).map((entry, index) => {
+        const at = `${path}.onFirstWound.effects[${index}]`;
+        const effect = validateEffect(entry, at, system);
+        if (effect.op !== "adjustStat" || effect.stat !== "talent" || effect.by >= 0) fail(at, "expected a Talent loss");
+        return effect;
+      }),
+    };
+  }
   return combat;
+}
+
+/** P42: a change Not applied yet. The amount is a whole number other than 0, as on a step. */
+function validateByHand(input: unknown, path: string, system: SystemDef): ByHand {
+  const root = record(input, path);
+  requireKeys(root, ["kind", "stat", "by"], path);
+  if (root.kind !== "lasting" && root.kind !== "case") fail(`${path}.kind`, "expected lasting or case");
+  const by = integer(root.by, `${path}.by`, -20, 20);
+  if (by === 0) fail(`${path}.by`, "expected a change");
+  return { kind: root.kind, stat: knownStat(root.stat, `${path}.stat`, system), by };
 }
 
 function validateFightCondition(input: unknown, path: string): FightCondition {

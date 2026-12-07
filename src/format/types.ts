@@ -192,6 +192,12 @@ export interface CombatDef {
    * won, before the player continues to `then`, and Undo turn takes them back with the win.
    */
   win?: { effects: Effect[] };
+  /**
+   * P42: steps the first Wound in this fight also takes, as in "If you Take a Wound, then … lose one Talent".
+   * The Wound comes first; a Wound that takes Vitality to 0 takes nothing more. Later Wounds in the same
+   * fight take nothing more. Only Talent losses.
+   */
+  onFirstWound?: { effects: Effect[] };
 }
 
 /** A section picture. The id names a bundled sample drawing. */
@@ -250,6 +256,19 @@ export interface Section {
   ending?: "won";
   /** P39: an index or acknowledgments after the story. Kept, never offered as a choice, never played. */
   backMatter?: true;
+  /**
+   * P42: a change the text makes that the app cannot apply yet: one that lasts ("until you leave the
+   * house") or one that holds in a case the app cannot check (a die result, having no rations). The
+   * section shows a Not applied yet line and Adjust your sheet. Never on a Manual section.
+   */
+  byHand?: ByHand;
+}
+
+/** P42: see `Section.byHand`. `by` is the change the text asks for, such as −1 Talent. */
+export interface ByHand {
+  kind: "lasting" | "case";
+  stat: string;
+  by: number;
 }
 
 export interface Book {
@@ -344,6 +363,19 @@ export interface FightState {
   ticked: string[];
   /** P39: a fight with no `then` was won and the win taken. Its choices are open. */
   won?: true;
+  /**
+   * P42: the fight's first-Wound steps have been taken (`CombatDef.onFirstWound`). `round` is the round
+   * that took them, `talent` the Talent that actually moved (0 at the floor), and `before` this visit's
+   * Changed here record before them, so a Fortune re-roll of that round can take them back.
+   */
+  firstWound?: FirstWound;
+}
+
+/** P42: see `FightState.firstWound`. */
+export interface FirstWound {
+  round: number;
+  talent: number;
+  before: ChangedHere | null;
 }
 
 /**
@@ -369,11 +401,28 @@ export interface ChangedHere {
   talent: number;
   /** A Talent drain met the floor and changed nothing. */
   talentFloor?: true;
+  /** P42: the floor cut a Talent loss short: the Talent the text asked for in all. */
+  talentAsked?: number;
+  /** P42: a Talent restore met the maximum and changed nothing. */
+  talentCeiling?: true;
+  /** P42: the maximum cut a Talent restore short: the Talent the text gave in all. */
+  talentGiven?: number;
+  /** P42: net Vitality actually moved. */
+  vitality: number;
+  /** P42: a Vitality restore met the maximum and changed nothing. */
+  vitalityCeiling?: true;
+  /** P42: the maximum cut a Vitality restore short: the Vitality the text gave in all. */
+  vitalityGiven?: number;
   /** Items in the order they changed. */
   items: { label: string; added: boolean }[];
-  /** "advantageNotApplied": an item that grants Advantage in a fight was added, and that is not applied yet. */
-  notes: "advantageNotApplied"[];
+  /**
+   * "advantageNotApplied": an item that grants Advantage in a fight was added, and that is not applied yet.
+   * P42, "poisonedByFirstWound": a fight's first Wound took its Talent too.
+   */
+  notes: ChangedNote[];
 }
+
+export type ChangedNote = "advantageNotApplied" | "poisonedByFirstWound";
 
 /** The starting weapon is stored by type only. It has no name or bonus. */
 export type WeaponType = "one-handed" | "long" | "two-handed";

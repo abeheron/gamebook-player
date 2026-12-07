@@ -37,6 +37,14 @@ const lines: [string, string[]][] = [
   ["gold changes, wired", routing.goldChanges],
   ["gold gates, wired", routing.goldGates],
   ["talent changes, wired", routing.talentChanges],
+  // P42: section numbers only.
+  ["arrival talent losses, wired", routing.arrivalTalentLosses],
+  ["stay-here talent tests, wired", routing.stayTalentTests],
+  ["move-on talent results, reported", routing.moveOnTalentResults],
+  ["poison fights, wired", routing.poisonFights],
+  ["plain restores, wired", routing.plainRestores],
+  ["plain vitality restores, wired", routing.plainVitalityRestores],
+  ["not applied yet", routing.notAppliedYet],
   ["CHECK", routing.blocksImport],
 ];
 for (const [label, list] of lines) process.stdout.write(`${label}: ${list.length}${list.length > 0 ? ` (${list.join(list.some((entry) => entry.includes(":")) ? "; " : ", ")})` : ""}\n`);

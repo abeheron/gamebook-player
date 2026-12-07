@@ -1,6 +1,6 @@
 import type { Book, Choice, CombatDef, Condition, Effect, FightEdge, KeywordBonus, Section, SectionEnter, SystemDef, TestBranch, TestDef } from "./types";
 import { BookValidationError, sectionDestinations, validateBook } from "./validate";
-import { amountValue, arrivalSteps, goldGate, INSTEAD_PRICE, itemId, RESULT_DRAIN, RESULT_GOLD } from "./read-gold";
+import { AMOUNT, amountValue, arrivalSteps, byHandStep, goldGate, INSTEAD_PRICE, itemId, RESULT_DRAIN, RESULT_GOLD } from "./read-gold";
 
 export interface SourcePage {
   ref: string;
@@ -154,8 +154,21 @@ export interface DraftSection {
   fightBonuses: DraftKeywordBonus[];
   /** P39: the fight line named no enemy; the name was taken from the passage or the section leading in. */
   enemyFromText: boolean;
+  /** P42: a plain "restore N Vitality" was read on arrival. For the converter report only. */
+  plainVitality?: true;
   /** P39: an ending ("won") or back matter ("back"). Only for a section with no way on. */
   ending: DraftEnding;
+  /**
+   * P42: "If you Take a Wound, then … lose one Talent" under the fight: the Talent the fight's first Wound
+   * also takes, as a negative number. Read-only in the review.
+   */
+  firstWound?: number;
+  /**
+   * P42: a Talent change the app does not apply yet: one that lasts ("until you leave the house"), or one in
+   * a case it cannot check (a die result, having no rations). Shown read-only in the review; in play, a Not
+   * applied yet line and Adjust your sheet.
+   */
+  byHand?: { kind: "lasting" | "case"; by: number };
   pageIndex: number;
   flags: string[];
   checked: boolean;
@@ -350,6 +363,8 @@ const FIGHT_KEYWORD = /\bif you have the keyword ([A-Z][A-Za-z-]{0,40}),?[^.;]*?
 const ENEMY_SUBJECT =
   /\b[Tt]he ((?:[a-z]+[ -]){0,2}[a-z]+) (?:roars|snarls|growls|hisses|charges|attacks|lunges|leaps|springs|bounds|rushes|snaps|bellows|howls|shrieks|screeches|swoops|strikes)\b/g;
 const GENERIC_ENEMY = /^(?:creature|monster|thing|animal|enemy|foe|attacker)$/i;
+/** P42: the rule line under a fight: "If you Take a Wound, then … lose one Talent." */
+const FIRST_WOUND = new RegExp(String.raw`^if you take a wound,?\s*then\b[^.;]*?\blose ${AMOUNT} talent\b`, "i");
 const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 
 /** Turn extracted pages into a draft. Uncertain structure is flagged, not guessed. */
@@ -497,6 +512,20 @@ export interface DraftRouting {
   goldGates: string[];
   /** P41: Talent lost on arrival, or on a test result that stays here. */
   talentChanges: string[];
+  /** P42: Talent lost on arrival. */
+  arrivalTalentLosses: string[];
+  /** P42: a test result that stays here and changes Talent. */
+  stayTalentTests: string[];
+  /** P42: a result or an option that moves on and changes Talent, reported on the next section. */
+  moveOnTalentResults: string[];
+  /** P42: fights whose first Wound also takes Talent. */
+  poisonFights: string[];
+  /** P42: "restore N Talent [and N Vitality]" on arrival. */
+  plainRestores: string[];
+  /** P42: "restore N Vitality" on arrival, stopping at the maximum. */
+  plainVitalityRestores: string[];
+  /** P42: a Talent change Not applied yet, as "235: lasting". */
+  notAppliedYet: string[];
 }
 
 export function routeDraft(draft: DraftBook, system: SystemDef): DraftRouting {
@@ -511,6 +540,13 @@ export function routeDraft(draft: DraftBook, system: SystemDef): DraftRouting {
     goldChanges: [],
     goldGates: [],
     talentChanges: [],
+    arrivalTalentLosses: [],
+    stayTalentTests: [],
+    moveOnTalentResults: [],
+    poisonFights: [],
+    plainRestores: [],
+    plainVitalityRestores: [],
+    notAppliedYet: [],
   };
   const blocked = new Set(sectionsToCheck(draft, system));
   for (const section of draft.sections) {
@@ -528,6 +564,21 @@ export function routeDraft(draft: DraftBook, system: SystemDef): DraftRouting {
       for (const choice of section.choices) if (choice.gold !== undefined) routing.goldGates.push(`${number}: ${choice.gold || "?"} → §${choice.to}`);
       const talent = talentSummary(section);
       if (talent) routing.talentChanges.push(`${number}: ${talent}`);
+      const arrival = section.enterSteps.filter((step) => step.kind === "talent").map((step) => stepAmount(step.amount) ?? 0);
+      if (arrival.some((by) => by < 0)) routing.arrivalTalentLosses.push(number);
+      if (arrival.some((by) => by > 0)) routing.plainRestores.push(number);
+      if (section.plainVitality && section.enterSteps.some((step) => step.kind === "vitality" && (stepAmount(step.amount) ?? 0) > 0)) routing.plainVitalityRestores.push(number);
+      const talentIn = (effects: readonly Effect[] | undefined) => (effects ?? []).some((effect) => effect.op === "adjustStat" && effect.stat === "talent");
+      const results: [string, readonly Effect[]][] = [
+        [section.passTo, section.passEffects],
+        [section.failTo, section.failEffects],
+      ];
+      if (results.some(([to, effects]) => !to.trim() && talentIn(effects))) routing.stayTalentTests.push(number);
+      if (results.some(([to, effects]) => to.trim() && talentIn(effects)) || section.choices.some((choice) => talentIn(choice.effects))) {
+        routing.moveOnTalentResults.push(number);
+      }
+      if (section.sawFight && section.firstWound !== undefined) routing.poisonFights.push(number);
+      if (section.byHand) routing.notAppliedYet.push(`${number}: ${section.byHand.kind}`);
     }
   }
   return routing;
@@ -1217,7 +1268,8 @@ function parseSection(
     else if (/\bif you (?:are successful|succeed|fail)\b/i.test(unit)) skip.add(index);
     else if (sawFight && fightIndex >= 0 && index >= fightIndex) skip.add(index);
   });
-  const enterSteps: DraftStep[] = arrivalSteps(units, skip).map((step) => ({
+  const read = arrivalSteps(units, skip);
+  const enterSteps: DraftStep[] = read.map((step) => ({
     kind: step.kind,
     amount: step.kind === "talent" || step.kind === "vitality" || step.kind === "gold" ? signedAmount(step.by) : "",
     label: step.label,
@@ -1225,6 +1277,10 @@ function parseSection(
     ...(step.advantage ? { advantage: true } : {}),
     ...(step.unsure ? { unsure: step.unsure } : {}),
   }));
+  // P42: a Talent loss Not applied yet, and the line under a single fight that its first Wound takes Talent.
+  const byHand = byHandStep(units, skip);
+  const poison = sawFight && fights === 1 && fightIndex >= 0 ? units.slice(fightIndex).map((unit) => FIRST_WOUND.exec(unit.trim())).find(Boolean) : null;
+  const firstWound = poison?.[1] ? -amountValue(poison[1]) : 0;
   if (winChoices) {
     // P39: a won fight opens the section's choices; each choice keeps its own sentence.
     for (const flag of [FLAG.noWin, FLAG.winExtra, FLAG.mixedExits]) {
@@ -1273,6 +1329,9 @@ function parseSection(
     fightBonuses: sawFight ? fightKeywordBonuses(units, fightPenalty) : [],
     enemyFromText: sawFight && !fightName && Boolean(named),
     ending: "",
+    ...(read.some((step) => step.plainVitality) ? { plainVitality: true as const } : {}),
+    ...(Number.isFinite(firstWound) && firstWound < 0 ? { firstWound } : {}),
+    ...(byHand && Number.isFinite(byHand.by) ? { byHand } : {}),
     pageIndex: raw.pageIndex,
     flags,
     checked: false,
@@ -2006,11 +2065,13 @@ function buildSection(section: DraftSection, system: SystemDef): { ok: true; sec
   if (effects.length > 8) return { ok: false, step: 5, error: `Section ${number} has more steps on arrival than this format can store.` };
   const enter: SectionEnter | undefined =
     jumps.length > 0 || effects.length > 0 ? { ...(jumps.length > 0 ? { jumps } : {}), ...(effects.length > 0 ? { effects } : {}) } : undefined;
+  const byHand = section.byHand && section.byHand.by !== 0 ? { kind: section.byHand.kind, stat: "talent", by: Math.max(-20, Math.min(20, section.byHand.by)) } : undefined;
   const base = {
     id: number,
     title: clip(section.title.trim(), 120),
     body,
     ...(enter ? { enter } : {}),
+    ...(byHand ? { byHand } : {}),
   };
   let combat: CombatDef | undefined;
   if (fightOn) {
@@ -2035,6 +2096,9 @@ function buildSection(section: DraftSection, system: SystemDef): { ok: true; sec
       ...(section.fightEdge ? { edge: section.fightEdge } : {}),
       ...(boxes.length > 0 ? { unless: boxes.slice(0, 4).map((label, index) => ({ id: `unless-${index + 1}`, label })) } : {}),
       ...(section.winEffects.length > 0 ? { win: { effects: boxed(section.winEffects.slice(0, 8)) } } : {}),
+      ...(section.firstWound !== undefined && section.firstWound < 0
+        ? { onFirstWound: { effects: [{ op: "adjustStat" as const, stat: "talent", by: Math.max(-20, section.firstWound) }] } }
+        : {}),
     };
     if (!testOn && !section.winTo.trim()) {
       // P39: the win opens the section's choices, each with its own sentence.

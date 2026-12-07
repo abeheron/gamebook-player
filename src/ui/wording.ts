@@ -370,22 +370,66 @@ function signed(by: number): string {
 
 /**
  * P41: the Changed here line, after "Changed here: ", with each name in bold. Gold is summed, then Talent,
- * then items in the order they changed: "Gold +35, Storm-cutlass added." A charge bigger than the pouch
- * says what was asked: "Gold −12 (the text asked for 20, you had 12)." A drain at the floor reads "Talent
- * stays at 2, the lowest it can go." Null when nothing changed.
+ * then (P42) Vitality, then items in the order they changed: "Gold +35, Storm-cutlass added." A charge
+ * bigger than the pouch says what was asked: "Gold −12 (the text asked for 20, you had 12)." A drain at
+ * the floor reads "Talent stays at 2, the lowest it can go." P42: a loss the floor cut short reads "Talent
+ * −1 (the text asked for 2, Talent stops at 2)", a restore at the maximum "Talent stays at 9, its
+ * maximum" (or "Vitality stays at 3, its maximum"), a restore the maximum cut short "Talent +1 (the text
+ * gave 2, Talent stops at 9)", and a fight's first Wound adds ", poisoned by the first Wound" as plain words. Null when
+ * nothing changed.
  */
-export function changedLine(changed: ChangedHere, talentFloor: number): ReasonText | null {
+export function changedLine(changed: ChangedHere, talentFloor: number, talentMax = 0, vitalityMax = 0): ReasonText | null {
   const parts: { name: string; tail: string }[] = [];
   if (changed.short) parts.push({ name: `Gold ${signed(changed.gold)}`, tail: ` (the text asked for ${changed.short.asked}, you had ${changed.short.had})` });
   else if (changed.gold !== 0) parts.push({ name: `Gold ${signed(changed.gold)}`, tail: "" });
-  if (changed.talent !== 0) parts.push({ name: `Talent ${signed(changed.talent)}`, tail: "" });
+  if (changed.talent < 0 && changed.talentAsked !== undefined && changed.talentAsked > -changed.talent) {
+    parts.push({ name: `Talent ${signed(changed.talent)}`, tail: ` (the text asked for ${changed.talentAsked}, Talent stops at ${talentFloor})` });
+  } else if (changed.talent > 0 && changed.talentGiven !== undefined && changed.talentGiven > changed.talent) {
+    parts.push({ name: `Talent ${signed(changed.talent)}`, tail: ` (the text gave ${changed.talentGiven}, Talent stops at ${talentMax})` });
+  } else if (changed.talent !== 0) parts.push({ name: `Talent ${signed(changed.talent)}`, tail: "" });
   else if (changed.talentFloor) parts.push({ name: `Talent stays at ${talentFloor}`, tail: ", the lowest it can go" });
+  else if (changed.talentCeiling) parts.push({ name: `Talent stays at ${talentMax}`, tail: ", its maximum" });
+  if (changed.vitality > 0 && changed.vitalityGiven !== undefined && changed.vitalityGiven > changed.vitality) {
+    parts.push({ name: `Vitality ${signed(changed.vitality)}`, tail: ` (the text gave ${changed.vitalityGiven}, Vitality stops at ${vitalityMax})` });
+  } else if (changed.vitality !== 0) parts.push({ name: `Vitality ${signed(changed.vitality)}`, tail: "" });
+  else if (changed.vitalityCeiling) parts.push({ name: `Vitality stays at ${vitalityMax}`, tail: ", its maximum" });
   for (const item of changed.items) parts.push({ name: item.label, tail: item.added ? " added" : " removed" });
   const [head, ...more] = parts;
   if (!head) return null;
   const last = parts[parts.length - 1];
+  if (last && changed.notes.includes("poisonedByFirstWound")) last.tail += `, ${POISONED_NOTE}`;
   for (const part of parts) part.tail += part === last ? "." : ", ";
   return { lead: "", name: head.name, tail: head.tail, ...(more.length > 0 ? { more } : {}) };
+}
+
+/** P42: the plain clause Changed here ends with when a fight's first Wound took Talent. */
+export const POISONED_NOTE = "poisoned by the first Wound";
+
+/** P42, the fight card before any Wound: "The first Wound in this fight also takes 1 Talent." */
+export function firstWoundStakes(by: number): string {
+  return `The first Wound in this fight also takes ${Math.abs(by)} Talent.`;
+}
+
+/**
+ * P42, the fight card once the first Wound has taken its Talent: "Poisoned by the first Wound: **Talent −1**."
+ * At the floor: "Poisoned by the first Wound: **Talent stays at 2**, the lowest it can go."
+ */
+export function firstWoundLine(moved: number, floor: number): ReasonText {
+  return moved !== 0
+    ? { lead: "Poisoned by the first Wound: ", name: `Talent ${signed(moved)}`, tail: "." }
+    : { lead: "Poisoned by the first Wound: ", name: `Talent stays at ${floor}`, tail: ", the lowest it can go." };
+}
+
+/**
+ * P42: the muted line under a passage whose change the app does not apply yet, built from its kind and
+ * amount. Adjust your sheet sits under it.
+ */
+export function byHandLine(byHand: { kind: "lasting" | "case"; by: number }, statName: string): string {
+  const change = `the text ${byHand.by < 0 ? "takes" : "gives"} ${Math.abs(byHand.by)} ${statName}`;
+  if (byHand.kind === "lasting") {
+    return `Not applied yet: ${change} until something in the passage ends it. Take it now with Adjust your sheet, and put it back when it ends.`;
+  }
+  return `Not applied yet: ${change} in one case the app can't check. Use Adjust your sheet if it applies to you.`;
 }
 
 /** P41: the second sentence of Changed here for an item whose Advantage the app does not apply yet. */
@@ -424,4 +468,32 @@ export function stakesLine(
   const drained = (roll.success ? pass : fail).some((effect) => effect.op === "adjustStat" && effect.stat === "talent" && effect.by < 0);
   const result = drained && floor.held ? `Talent stays at ${floor.value}, the lowest it can go` : said(words);
   return `The test ${roll.success ? "passed" : "failed"}. ${capital(result)}. Choose below.`;
+}
+
+/**
+ * P42: the test card's stakes line for a section's test whose results both move on and name a gold or
+ * Talent change. The change is taken as the player takes the turn. Before the roll: "Pass: nothing
+ * changes. Fail: you lose 1 Talent. Then take the turn below." After a fail: "The test failed. You lose 1
+ * Talent when you take the turn below." With Talent at the floor: "The test failed. Talent stays at 2, the
+ * lowest it can go. Take the turn below." Empty for any other test, which keeps the earlier lines.
+ */
+export function moveOnStakesLine(
+  pass: readonly Effect[] | null,
+  fail: readonly Effect[] | null,
+  roll: { success: boolean } | null,
+  floor: { at: boolean; value: number },
+): string {
+  if (!pass || !fail) return "";
+  const passWords = stakeWords(pass);
+  const failWords = stakeWords(fail);
+  if (!passWords || !failWords || passWords.length + failWords.length === 0) return "";
+  const said = (words: string[]) => (words.length > 0 ? words.join(" and ") : "nothing changes");
+  if (!roll) return `Pass: ${said(passWords)}. Fail: ${said(failWords)}. Then take the turn below.`;
+  const effects = roll.success ? pass : fail;
+  const words = roll.success ? passWords : failWords;
+  const head = `The test ${roll.success ? "passed" : "failed"}.`;
+  const drainsOnly = effects.length > 0 && effects.every((effect) => effect.op === "adjustStat" && effect.stat === "talent" && effect.by < 0);
+  if (drainsOnly && floor.at) return `${head} Talent stays at ${floor.value}, the lowest it can go. Take the turn below.`;
+  if (words.length === 0) return `${head} Nothing changes. Take the turn below.`;
+  return `${head} ${capital(words.join(" and "))} when you take the turn below.`;
 }

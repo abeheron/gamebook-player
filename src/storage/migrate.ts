@@ -3,7 +3,7 @@ import { TALENT } from "../engine/creation";
 import { SAVE_VERSION, type SaveRecord } from "./types";
 
 /**
- * Turns a version 1 to 10 save into version 11. A version 11 save is returned unchanged.
+ * Turns a version 1 to 11 save into version 12. A version 12 save is returned unchanged.
  * Saves before version 5 were the ready-made demo character: no trades and no chosen weapon.
  * They gain a Talent maximum at the starting Talent, a one-handed weapon, and no shield.
  * Saves before version 6 had no fight set-up (P35): every state gains `fight: null`. Their fight
@@ -20,6 +20,9 @@ import { SAVE_VERSION, type SaveRecord } from "./types";
  * Saves before version 11 had no Changed here record (P41): every state gains `changed: null`, so an older
  * save shows no Changed here line until the next arrival, and a stat below the system's floor (Talent 1 from a
  * P39 hand change) is raised to it.
+ * Saves before version 12 had no Vitality on the Changed here record (P42): a record gains `vitality: 0`, so it
+ * reads as before. A fight set-up keeps its shape; its first Wound has not been marked, so a poison fight in
+ * progress can still take its Talent once.
  */
 export function migrateSave(value: unknown, system: SystemDef, book: Book): SaveRecord | null {
   if (!isRecord(value) || typeof value.savedAt !== "string") return null;
@@ -30,7 +33,7 @@ export function migrateSave(value: unknown, system: SystemDef, book: Book): Save
     if (!bookmarks) return null;
     return { version: SAVE_VERSION, savedAt: value.savedAt, session: value.session, bookmarks };
   }
-  if (typeof version !== "number" || !Number.isInteger(version) || version < 1 || version > 10) return null;
+  if (typeof version !== "number" || !Number.isInteger(version) || version < 1 || version > 11) return null;
   if (!isSession(value.session)) return null;
   const bookmarks = version >= 3 ? parseBookmarks(value.bookmarks, book) : [];
   if (!bookmarks) return null;
@@ -67,13 +70,20 @@ export function migrateSave(value: unknown, system: SystemDef, book: Book): Save
         raw.skipped = Array.isArray(raw.skipped) ? raw.skipped.map((note: unknown) => (isRecord(note) ? listReason(note) : note)) : raw.skipped;
       });
   if (!listed) return null;
-  const session = eachState(listed, (state) => {
-    state.changed = null;
-    // P41: Talent never goes below the system's floor (2); a hand change in P39 could leave it at 1.
-    for (const stat of system.stats) {
-      const value = state.stats?.[stat.id];
-      if (typeof value === "number" && value < stat.min) state.stats[stat.id] = stat.min;
-    }
+  const tracked = version >= 11
+    ? listed
+    : eachState(listed, (state) => {
+        state.changed = null;
+        // P41: Talent never goes below the system's floor (2); a hand change in P39 could leave it at 1.
+        for (const stat of system.stats) {
+          const value = state.stats?.[stat.id];
+          if (typeof value === "number" && value < stat.min) state.stats[stat.id] = stat.min;
+        }
+      });
+  if (!tracked) return null;
+  const session = eachState(tracked, (state) => {
+    const changed = state.changed as unknown;
+    if (isRecord(changed) && typeof changed.vitality !== "number") changed.vitality = 0;
   });
   if (!session) return null;
   return { version: SAVE_VERSION, savedAt: value.savedAt, session, bookmarks };

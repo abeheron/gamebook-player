@@ -55,6 +55,8 @@ export interface ReadStep {
   advantage?: true;
   /** Why the app is not sure of this step, such as two amounts in one sentence that disagree. */
   unsure?: string;
+  /** P42: read from a plain "restore N Vitality", for the converter report. */
+  plainVitality?: true;
 }
 
 const GOLD_IN = [
@@ -82,11 +84,26 @@ const NOT_FIXED = /\b(?:up to|as many|as much|maximum|bet|bets|wager|stake|stake
 const TALENT_IN = [
   // "drains you of N Talent"
   new RegExp(String.raw`\bdrains you of ${AMOUNT} talent\b`, "gi"),
-  // "(deduct N Talent)"
-  new RegExp(String.raw`\(deduct ${AMOUNT} talent\)`, "gi"),
 ];
-/** "Reduce your Talent [and Vitality] by N". A drain that lasts only "until" or "while" something is later work. */
+/** "Reduce your Talent [and Vitality] by N". P42: a drain that lasts "until" or "while" something is Not applied yet. */
 const REDUCE = new RegExp(String.raw`\breduce your talent( and (?:your )?vitality)? by ${AMOUNT}\b`, "gi");
+/** P42: "Lose N Talent", "(lose N Talent)", "must lose", "deduct N Talent [and N Vitality]". */
+const LOSE = new RegExp(String.raw`\b(?:lose|deduct) ${AMOUNT} talent(?: and ${AMOUNT} vitality)?\b`, "gi");
+/** P42: "Take a Wound …, and also lose N Talent": the Wound, then the Talent. */
+const WOUND_AND_LOSE = new RegExp(String.raw`\btake a wound\b[^.;]*?\band also lose ${AMOUNT} talent\b`, "gi");
+/** P42: "restore N Talent [and N Vitality]". Not "restores", which describes an item. */
+const RESTORE = new RegExp(String.raw`\brestore ${AMOUNT} talent(?: and ${AMOUNT} vitality)?\b`, "gi");
+/**
+ * P42: a plain "restore N Vitality" that stops at the maximum. Not "restores", which describes an item, and
+ * not "restore your Vitality to its maximum", which names no amount.
+ */
+const RESTORE_VITALITY = new RegExp(String.raw`\brestore ${AMOUNT} vitality\b`, "gi");
+/** P42: a die result ("On a roll of 1-3, …"): a step in it holds in a case the app cannot check. */
+const DIE_CASE = /^(?:on a roll of|if you roll|a roll of)\b/i;
+/** P42: a step that depends on having rations: an if-clause about rations, or rations followed by "(if you have any)". */
+const RATION_CASE = /\bif you (?:have|hold|carry|don['’]t have|do not have)\b[^.;)]{0,30}\brations?\b|\brations?\b[^.;]*\(if you have any\)/i;
+/** P42: a change that lasts until something ends it. */
+const LASTING = /\b(?:until|while)\b/i;
 const ITEM_ADD = /\b(?:add|note) the ([a-z][a-z' -]{1,40}?) (?:to|on) your equipment list\b/gi;
 const ITEM_FOUND = /\byou have found the ([a-z][a-z' -]{1,40}?), which is\b/gi;
 const ITEM_CROSS = /\bcross (?:off )?the ([^.;()]{2,160}?) (?:off|from) your equipment list\b/gi;
@@ -129,16 +146,70 @@ function goldAmounts(text: string): number[] {
   return [...text.matchAll(new RegExp(String.raw`\b${GOLD}`, "gi"))].map((match) => amountValue(match[1] ?? "")).filter((value) => Number.isFinite(value));
 }
 
+/** P42: a Talent change the app does not apply yet: one that lasts, or one in a case it cannot check. */
+export interface ByHandStep {
+  kind: "lasting" | "case";
+  by: number;
+}
+
+/** P42: the Talent losses a sentence names, in printed order: amount and where it sits. */
+function talentLosses(text: string): { at: number; end: number; by: number; vitality?: number; wound?: true }[] {
+  const found: { at: number; end: number; by: number; vitality?: number; wound?: true }[] = [];
+  for (const match of text.matchAll(WOUND_AND_LOSE)) {
+    const at = match.index ?? 0;
+    found.push({ at, end: at + match[0].length, by: -amountValue(match[1] ?? ""), vitality: -1, wound: true });
+  }
+  const patterns: [RegExp, (match: RegExpMatchArray) => { by: number; vitality?: number }][] = [
+    [LOSE, (match) => ({ by: -amountValue(match[1] ?? ""), ...(match[2] ? { vitality: -amountValue(match[2]) } : {}) })],
+    [REDUCE, (match) => ({ by: -amountValue(match[2] ?? ""), ...(match[1] ? { vitality: -amountValue(match[2] ?? "") } : {}) })],
+    [TALENT_IN[0]!, (match) => ({ by: -amountValue(match[1] ?? "") })],
+  ];
+  for (const [pattern, read] of patterns) {
+    for (const match of text.matchAll(pattern)) {
+      const at = match.index ?? 0;
+      const end = at + match[0].length;
+      // One step per amount: "Take a Wound, and also lose one Talent" is read once.
+      if (found.some((other) => at < other.end && other.at < end)) continue;
+      found.push({ at, end, ...read(match) });
+    }
+  }
+  return found.sort((a, b) => a.at - b.at);
+}
+
+/**
+ * P42: the first Talent change in a section that the app does not apply yet: a loss that lasts ("until you
+ * leave", "while using it"), or one in a die result or a rations case. Read from the same sentences as the
+ * arrival steps. Null when there is none.
+ */
+export function byHandStep(units: readonly string[], skip: ReadonlySet<number>): ByHandStep | null {
+  for (const [index, raw] of units.entries()) {
+    if (skip.has(index) || !raw.trim()) continue;
+    const losses = talentLosses(raw).filter((loss) => Number.isFinite(loss.by) && loss.by < 0);
+    const first = losses[0];
+    if (!first) continue;
+    if (DIE_CASE.test(raw.trim()) || RATION_CASE.test(raw)) return { kind: "case", by: first.by };
+    if (/^if\b/i.test(raw.trim()) && !SURVIVE_LEAD.test(raw)) continue;
+    if (LASTING.test(raw)) return { kind: "lasting", by: first.by };
+  }
+  return null;
+}
+
 /**
  * P41: the steps a section takes as the player arrives, read from the sentences that are not part of a
- * test, a result or a choice, in printed order. Items are read only beside a gold or Talent step, so a
- * section that only mentions an item keeps today's wiring.
+ * test, a result or a choice, in printed order. Items are read only beside a gold step, so a section that
+ * only mentions an item keeps today's wiring. P42: also "lose N Talent" and "deduct N Talent [and N
+ * Vitality]", "Take a Wound, and also lose N Talent", "restore N Talent [and N Vitality]" and "restore N
+ * Vitality". A loss that
+ * lasts, or sits in a die result or a rations case, is Not applied yet (`byHandStep`); a restore that costs
+ * gold or needs rations is a paid rest, later work.
  */
 export function arrivalSteps(units: readonly string[], skip: ReadonlySet<number>): ReadStep[] {
   const found: { unit: number; at: number; step: ReadStep }[] = [];
   const items: { unit: number; at: number; step: ReadStep }[] = [];
+  let golden = false;
   units.forEach((raw, index) => {
     if (skip.has(index) || !raw.trim()) return;
+    if (DIE_CASE.test(raw.trim()) || RATION_CASE.test(raw)) return;
     const survive = SURVIVE_LEAD.exec(raw);
     // Any other condition ("if you have no lamp, …") is later work.
     if (!survive && /^if\b/i.test(raw)) return;
@@ -181,16 +252,28 @@ export function arrivalSteps(units: readonly string[], skip: ReadonlySet<number>
       const others = amounts.filter((value) => value !== Math.abs(entry.by));
       const unsure = kept.length === 1 && others.length > 0 ? { unsure: "Two gold amounts in this sentence disagree." } : {};
       add(entry.place ?? entry.at, { kind: "gold", by: entry.by, label: "", ...ifSurvive, ...unsure });
+      golden = true;
     }
-    for (const pattern of TALENT_IN) {
-      for (const match of text.matchAll(pattern)) add(match.index ?? 0, { kind: "talent", by: -amountValue(match[1] ?? ""), label: "" });
-    }
-    if (!/\b(?:until|while)\b/i.test(text)) {
-      for (const match of text.matchAll(REDUCE)) {
-        const by = -amountValue(match[2] ?? "");
-        add(match.index ?? 0, { kind: "talent", by, label: "" });
-        if (match[1]) add((match.index ?? 0) + 1, { kind: "vitality", by, label: "" });
+    if (!LASTING.test(text)) {
+      for (const loss of talentLosses(text)) {
+        // "Take a Wound, and also lose one Talent": the Wound comes first.
+        if (loss.wound && loss.vitality !== undefined) {
+          add(loss.at, { kind: "vitality", by: loss.vitality, label: "" });
+          add(loss.at + 1, { kind: "talent", by: loss.by, label: "" });
+        } else {
+          add(loss.at, { kind: "talent", by: loss.by, label: "" });
+          if (loss.vitality !== undefined) add(loss.at + 1, { kind: "vitality", by: loss.vitality, label: "" });
+        }
       }
+    }
+    // P42: a rest that costs gold is a paid rest, later work.
+    if (goldAmounts(text).length === 0) {
+      for (const match of text.matchAll(RESTORE)) {
+        const at = match.index ?? 0;
+        add(at, { kind: "talent", by: amountValue(match[1] ?? ""), label: "" });
+        if (match[2]) add(at + 1, { kind: "vitality", by: amountValue(match[2]), label: "" });
+      }
+      for (const match of text.matchAll(RESTORE_VITALITY)) add(match.index ?? 0, { kind: "vitality", by: amountValue(match[1] ?? ""), label: "", plainVitality: true });
     }
     for (const match of text.matchAll(ITEM_ADD)) add(match.index ?? 0, { kind: "addItem", by: 0, label: itemLabel(match[1] ?? "") }, items);
     for (const match of text.matchAll(ITEM_FOUND)) {
@@ -205,7 +288,7 @@ export function arrivalSteps(units: readonly string[], skip: ReadonlySet<number>
   });
   const valid = found.filter((entry) => entry.step.kind === "gold" || Number.isFinite(entry.step.by));
   if (valid.length === 0) return [];
-  return [...valid, ...items].sort((a, b) => a.unit - b.unit || a.at - b.at).map((entry) => entry.step);
+  return [...valid, ...(golden ? items : [])].sort((a, b) => a.unit - b.unit || a.at - b.at).map((entry) => entry.step);
 }
 
 /**

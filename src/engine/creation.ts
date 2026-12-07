@@ -158,6 +158,21 @@ export function p41Character(system: SystemDef): Character {
 }
 
 /**
+ * The ready-made hero for the hidden P42 fixture: the starting kit (Talent 9, Vitality 3, Fortune 3, a ration
+ * and 10gp), with Climbing and Diplomacy as the free skills.
+ */
+export function p42Character(system: SystemDef): Character {
+  const base = fixtureCharacter(system);
+  return {
+    ...base,
+    skills: [
+      { id: "climbing", bonus: system.basicSkillBonus },
+      { id: "diplomacy", bonus: system.basicSkillBonus },
+    ],
+  };
+}
+
+/**
  * The ready-made hero for the hidden P38 fixture: the starting kit (Talent 9, Fortune 3, a ration and
  * 10gp), with Search and Linguistics as the free skills. Every other skill is −2, so §120 pre-selects
  * Search (+2) over Larceny (−2).

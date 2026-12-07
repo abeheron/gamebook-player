@@ -46,6 +46,7 @@
     boxes = [],
     boxesOpen = false,
     keywordLines = [],
+    poison = null,
     won = false,
     onBox,
     onSelect,
@@ -90,6 +91,8 @@
     boxesOpen?: boolean;
     /** P39: one line per keyword bonus under the formula, held (ok colour) or not (muted). */
     keywordLines?: (ReasonText & { held: boolean })[];
+    /** P42, a poison fight: the first Wound's stakes, or what it took. Plain text, not a control. */
+    poison?: ReasonText | null;
     /** P39: a fight with no single win destination was won and the win taken. The card stays as a record. */
     won?: boolean;
     onBox?: (id: string, checked: boolean) => void;
@@ -119,7 +122,8 @@
   const canReroll = $derived(ready && !rolling && rolls.length > 0 && selected !== null && !usedAdvantage);
   /**
    * P40: on a visit whose enter check sends the player on, the fight is shown muted: its name, edge,
-   * formula and rounds, with the reason, and no round tracker or Roll control.
+   * formula and rounds, with the reason, and no round tracker or Roll control. P42: a poison fight's
+   * stakes line is hidden too, since that fight is not fought on this visit.
    */
   const muted = $derived(Boolean(heldBecause));
 
@@ -204,6 +208,9 @@
       >
     {/each}
     <p class="note" data-testid="combat-rounds-note">{roundsNote(combat.rounds)}</p>
+    {#if poison && !muted}
+      <p class="note poison-line" data-testid="combat-first-wound"><Reason reason={poison} /></p>
+    {/if}
     {#if heldBecause}
       <p class="note held-reason" data-testid="fight-held-why"><Reason reason={heldBecause} /></p>
     {:else}

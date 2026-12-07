@@ -73,3 +73,13 @@ export const P40_FIXTURE_URL = "/?fixture=p40";
  * Not linked anywhere.
  */
 export const P41_FIXTURE_URL = "/?fixture=p41";
+
+/**
+ * Opens The Salt Marsh, P42 edition (original sample text), on the causeway post (§384), with a hero who has
+ * Climbing and Diplomacy +2, Talent 9, Vitality 3, Fortune 3 and 10 gp (P42). §380 takes 2 Talent and 1
+ * Vitality on arrival (after the fever-pools, §392, Talent 3 meets the floor); §382 is a Talent test whose
+ * fail takes 1 Talent as the player turns to §383; §385 is a two-round fight whose first Wound also takes 1
+ * Talent (win → §386); §387 takes 1 Talent until you leave by the stair, Not applied yet; §390 restores 1
+ * Talent and 1 Vitality (after the bramble slope, §394, Vitality is 2). Not linked anywhere.
+ */
+export const P42_FIXTURE_URL = "/?fixture=p42";

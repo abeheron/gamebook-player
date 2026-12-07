@@ -7,6 +7,7 @@ import rawP38 from "../../tests/fixtures/p38-marsh.json";
 import rawP39 from "../../tests/fixtures/p39-marsh.json";
 import rawP40 from "../../tests/fixtures/p40-marsh.json";
 import rawP41 from "../../tests/fixtures/p41-marsh.json";
+import rawP42 from "../../tests/fixtures/p42-marsh.json";
 import { gnatDemoSystem } from "../systems/gnat";
 import { validateBook } from "./validate";
 
@@ -57,6 +58,14 @@ export const p40Book = validateBook(rawP40, demoSystem);
  * (§365) and a small wage (§356). The landing (§355) links to each.
  */
 export const p41Book = validateBook(rawP41, demoSystem);
+/**
+ * Hidden P42 test fixture: original sample text (The Salt Marsh, P42 edition). A Talent and Vitality loss on
+ * arrival that the floor cuts short (§380, after the fever-pools §392), a Talent test whose fail costs Talent
+ * as the player takes the turn (§382 → §383), a fight whose first Wound also takes Talent (§385), a lasting
+ * loss Not applied yet with Adjust your sheet (§387), and a restore at the maximum (§390, after the bramble
+ * slope §394). The causeway post (§384) links to each.
+ */
+export const p42Book = validateBook(rawP42, demoSystem);
 
 /**
  * Opens The Salt Marsh, P37 edition (original sample text), with the P32 hero (Climbing and Naturalist +2,
