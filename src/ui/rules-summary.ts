@@ -143,7 +143,9 @@ export const rulesSummary: readonly RuleSection[] = [
       {
         text: "Light, Medium, and Heavy armour have protection 1, 2, and 3. You may ignore that many individual wounds in an adventure. It is not subtracted every round.",
         page: "p. 11",
-        status: "not-yet",
+        // P43: set on the Full sheet; each Wound armour can ignore has Ignore this Wound with armour, and a
+        // repair restores the protection.
+        status: "in-app",
       },
     ],
   },
