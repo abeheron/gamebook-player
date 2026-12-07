@@ -18,16 +18,16 @@ describe("P43 converter reads", () => {
   it("armour damaged, repaired, and repair offers; restores to the maximum", () => {
     const draft = draftOf(
       "1.",
-      "The gale throws you against the parapet. Note that your armour (if any) is damaged and needs repairing.",
+      "The gale throws you against the parapet. Note that your armour is damaged.",
       "Turn to 2.",
       "2.",
-      "The net-menders feed you well. Restore your Talent and Vitality to their maximum values. While you sleep, you find that your armour has been repaired.",
+      "The net-menders feed you well. Restore your Talent and Vitality to their maximum. By morning your armour has been repaired.",
       "Turn to 3.",
       "3.",
-      "The smith at the gate can repair Light or Medium Armour for thirty gold pieces.",
+      "The smith at the gate can repair Light or Medium Armour, for 30 gold pieces.",
       "When you have finished here, turn to 4.",
       "4.",
-      "The guild's armourer can repair any armour you have.",
+      "The guild armourer can repair any armour, free.",
       "Turn to 1.",
     );
     const routing = routeDraft(draft, demoSystem);
@@ -49,7 +49,7 @@ describe("P43 converter reads", () => {
       "A shutter slams into you; Take a Wound. You shake it off.",
       "Turn to 2.",
       "2.",
-      "The eel-pit is foul. Test your Talent. If you fail, you Take a Wound which ignores armour. If you are still alive, turn to 3.",
+      "The eel-pit is foul. Test your Talent. If you fail, the eels bite: Take a Wound which ignores armour. Alive or not, if you are still alive, turn to 3.",
       "If you succeed, turn to 3.",
       "3.",
       "Mist lies on the reeds.",
@@ -66,10 +66,10 @@ describe("P43 converter reads", () => {
   it("Pay here: a meal and a room beside their prices; a blessing only beside a rest", () => {
     const draft = draftOf(
       "1.",
-      "At the counter you can order a bowl of eel stew for five gold pieces; this restores one Vitality. Beds cost five gold pieces a night. If you take a bed, you can rest and restore one Talent. A shrine-keeper offers a blessing for twenty gold pieces, in which case restore one Fortune.",
+      "At the counter a bowl of eel stew costs five gold pieces, and it restores one Vitality. Beds cost five gold pieces a night. If you take a bed, you sleep well and restore one Talent. A shrine-keeper offers a blessing for twenty gold pieces; it will restore one Fortune.",
       "When you have finished here, turn to 2.",
       "2.",
-      "A wandering monk offers a blessing for twenty gold pieces, in which case restore one Fortune.",
+      "A wandering monk offers a blessing for twenty gold pieces; it will restore one Fortune.",
       "Turn to 1.",
     );
     const routing = routeDraft(draft, demoSystem);
@@ -86,14 +86,14 @@ describe("P43 converter reads", () => {
   it("lasting losses: until you leave by a named way, and while using an item", () => {
     const draft = draftOf(
       "1.",
-      "The pump-house reeks of brine, and you must deduct one Talent until you leave by the yard door.",
+      "The pump-house reeks of brine; deduct one Talent until you leave by the yard door.",
       "If you want to leave by the yard door, turn to 2.",
       "If you want to look at the cistern, turn to 3.",
       "2.",
       "Mist lies on the reeds.",
       "Turn to 1.",
       "3.",
-      "You have found a marsh-lamp which gives a weak light, and you must deduct one Talent while using it.",
+      "You have found a marsh-lamp which gives a weak light; deduct one Talent while using it.",
       "Turn to 1.",
     );
     const routing = routeDraft(draft, demoSystem);
@@ -112,7 +112,7 @@ describe("P43 converter reads", () => {
   it("a test whose fail starts a lasting loss, with a spell box", () => {
     const draft = draftOf(
       "1.",
-      "The idol's eyes follow you, and unless you can either successfully Test Occult or cast a dispel spell, you must deduct one Talent until you go back down the ramp.",
+      "The idol stares, and unless you Test Occult or cast a ward spell, lose one Talent until you go back down the ramp.",
       "If you want to go back down the ramp, turn to 2.",
       "If you want to go on, turn to 3.",
       "2.",
@@ -127,7 +127,7 @@ describe("P43 converter reads", () => {
     expect(routing.lastingUntil).toEqual([]);
     const second = draftOf(
       "1.",
-      "The idol's eyes follow you, and unless you can either successfully Test Occult or cast a dispel spell, you must deduct one Talent until you return down the ramp.",
+      "The idol stares, and unless you Test Occult or cast a ward spell, lose one Talent until you return down the ramp.",
       "If you want to go down the ramp, turn to 2.",
       "If you want to go on, turn to 3.",
       "2.",
@@ -142,7 +142,7 @@ describe("P43 converter reads", () => {
     const idol = built(second).get("1");
     expect(idol?.test).toMatchObject({ label: "Test Occult", skill: "occult", failure: { effects: [{ op: "lasting", endsAt: ["2"] }] } });
     expect(idol?.test?.success).toBeUndefined();
-    expect(idol?.castInstead).toEqual({ spell: "dispel", label: "I can cast dispel." });
+    expect(idol?.castInstead).toEqual({ spell: "ward", label: "I can cast ward." });
   });
 
   it("fights: a test for each Wound, a Wound that ends the fight, and a test before it with a spell box", () => {
@@ -150,17 +150,17 @@ describe("P43 converter reads", () => {
       "1.",
       "A lantern-ghost drifts down.",
       "Lantern-ghost Fight two rounds",
-      "If you Take a Wound, you must successfully Test Occult or also lose one Talent.",
+      "If you Take a Wound, Test Occult or lose one Talent.",
       "If you win, turn to 2.",
       "2.",
       "The gate-keeper bars the stair.",
       "Gate-keeper Fight two rounds",
       "If you win, turn to 3.",
-      "If you Take a Wound but have not been reduced to zero Vitality, turn to 4.",
+      "If you Take a Wound and are still standing, turn to 4.",
       "3.",
       "The bell-ringer turns on you.",
       "Bell-ringer Fight two rounds",
-      "While you are fighting, the bells drone and you fight with Disadvantage unless you can cast dispel or successfully Test Occult.",
+      "The bells drone: you fight with Disadvantage unless you can cast ward or Test Occult.",
       "If you defeat the bell-ringer, turn to 4.",
       "4.",
       "Mist lies on the reeds.",
@@ -180,13 +180,13 @@ describe("P43 converter reads", () => {
     expect(sections.get("2")?.choices?.map((choice) => choice.to)).toEqual(["3", "4"]);
     expect(sections.get("3")?.test).toMatchObject({ skill: "occult", failure: { edge: "disadvantage" } });
     expect(sections.get("3")?.combat?.afterTest).toBe(true);
-    expect(sections.get("3")?.castInstead).toEqual({ spell: "dispel", label: "I can cast dispel." });
+    expect(sections.get("3")?.castInstead).toEqual({ spell: "ward", label: "I can cast ward." });
   });
 
   it("a test taken twice, with Wounds by how many failed", () => {
     const draft = draftOf(
       "1.",
-      "The channel floods around you. Test Swimming twice. If you succeed on both tests, you only Take one Wound. If you fail one test, you Take two Wounds. If you fail both tests, you Take three Wounds. All these wounds ignore armour. If you have a swim spell and cast it, you automatically succeed on one of these tests.",
+      "The channel floods around you. Test Swimming twice. Even if you succeed on both tests, the current still lets you Take one Wound. And if you fail one test, the cold makes you Take two Wounds. And if you fail both tests, the rocks make you Take three Wounds. A swim spell helps: if you have a swim spell, cast it and you automatically succeed on one test. These Wounds ignore armour.",
       "Turn to 2.",
       "2.",
       "Mist lies on the reeds.",

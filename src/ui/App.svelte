@@ -652,14 +652,15 @@
     const effects = liveEffects(section, test, held.roll.success);
     if (!liveReported(effects)) return [];
     const moves = resultBranch(test, held.roll.success)?.to !== undefined;
-    const then = heldWound ? woundHeldHint(fortuneNow >= demoSystem.fortuneRerollCost) : activeChoice && !moves ? "Then choose another option." : thenLine(moves);
+    // P37: a Wound to 0 keeps its own hint line under the card (no "Then …").
+    const then = heldWound ? "" : activeChoice && !moves ? "Then choose another option." : thenLine(moves);
     return resultBlocks(`The test ${held.roll.success ? "passed" : "failed"}.`, effects, sheetOf(held.base as SheetBase), sheetOf(session.state), held.ignored ?? [], liveContext, then, Boolean(arrival));
   });
   /** P35: the settled card keeps its result and buttons; only a skip adds a muted line. */
   const testHint = $derived(
     preFight
       ? fightResult === "skipped" ? skippedLine(failStakeWords) : ""
-      : testLive.length > 0 ? ""
+      : testLive.length > 0 && !heldWound ? ""
       : heldWound ? woundHeldHint(fortuneNow >= demoSystem.fortuneRerollCost)
       : activeTest ? testStakes || stayHint(activeTest, heldRoll, Boolean(activeChoice)) : "",
   );

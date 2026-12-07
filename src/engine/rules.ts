@@ -1038,8 +1038,8 @@ function armourRoll(last: RollRecord, start: GameState, on: boolean): RollRecord
 }
 
 /**
- * P43: the test a fight asks for after a Wound ("If you Take a Wound, you must successfully Test Occult or
- * also lose one Talent"). A fail takes its steps now. After the last round, the fight is then won.
+ * P43: the test a fight asks for after a Wound (a Wound asks for a test, and a fail takes Talent). A fail
+ * takes its steps now. After the last round, the fight is then won.
  */
 export function rollWoundTest(session: Session, book: Book, system: SystemDef, rng: Rng, faces?: readonly number[]): Session {
   const section = requireSection(book, session.state.sectionId);

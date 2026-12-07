@@ -1225,8 +1225,8 @@ describe("P35: a test before a fight, and Advantage / Disadvantage", () => {
       "If you get past the lookout, turn to 8.",
       ...tail,
     );
-    // P43: "you fight with Disadvantage unless you can cast a ward or successfully Test Occult" is a test
-    // before the fight whose fail sets Disadvantage, with a spell box that counts as a pass.
+    // P43: the fight's Disadvantage unless a spell or a test is a test before the fight whose fail sets
+    // Disadvantage, with a spell box that counts as a pass.
     expect(section(draft, "1").flags).toEqual([]);
     expect(section(draft, "1").failEdge).toBe("disadvantage");
     expect(section(draft, "1").more?.castInstead).toEqual({ spell: "ward", label: "I can cast ward." });

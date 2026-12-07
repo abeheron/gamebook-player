@@ -223,5 +223,9 @@ test("a test Wound that takes Vitality to 0 shows the game-over card, and Undo t
   await page.getByTestId("undo").click();
   await expect(page.getByTestId("game-over")).toHaveCount(0);
   await expect(page.getByTestId("section-title")).toHaveText("The sucking mire");
+  // P43: the result's Wound is live while it is held, so Undo turn first returns to the held roll at 0;
+  // Undo again takes back the roll.
+  await expect(page.getByTestId("sheet-stat-vitality")).toHaveText("0");
+  await page.getByTestId("undo").click();
   await expect(page.getByTestId("sheet-stat-vitality")).toHaveText("3");
 });

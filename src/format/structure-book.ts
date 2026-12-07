@@ -1462,7 +1462,7 @@ function readMore(section: DraftSection, units: readonly string[], skip: Readonl
   if (enter.length > 0) more.enter = enter;
   // §28's shape: one test, nothing on a pass, a lasting loss on a fail, with the choices beside it.
   if (section.sawTest && !section.sawFight && !section.passTo && !section.failTo && section.choices.length > 0) {
-    const unit = units.find((entry) => /\bunless you can\b/i.test(entry)) ?? "";
+    const unit = units.find((entry) => /\bunless you\b/i.test(entry)) ?? "";
     const shape = unlessTestLasting(section.number, unit, section.choices);
     if (shape && known(shape.skill)) {
       section.skill = shape.skill === "talent" ? "" : shape.skill;

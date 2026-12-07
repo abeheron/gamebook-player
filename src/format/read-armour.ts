@@ -15,25 +15,25 @@ const REPAIRED = /\byour armou?r (?:has been |is )?repaired\b/i;
 const REPAIR_OFFER = /\bcan (?:also )?repair (light or medium|light|medium|heavy|any) armou?r\b/i;
 /** "restore your Talent and Vitality to their maximum". */
 const RESTORE_MAX = /\brestore your (talent|vitality) and (?:your )?(talent|vitality) to their maximum\b/i;
-/** "this restores one Vitality", "restore two Talent and two Vitality", "in which case restore one Fortune". */
+/** "restores one Vitality", "restore two Talent and two Vitality", "restore one Fortune", beside a price. */
 const OFFER_RESTORE = new RegExp(String.raw`\brestores? ${AMOUNT} (${STATS})(?: and ${AMOUNT} (${STATS}))?\b`, "i");
-/** An item described by what it does ("a healing potion, which restores three Vitality") is not an offer. */
+/** An item described by what it does ("…, which restores N Vitality") is not an offer. */
 const ITEM_RESTORE = /\bwhich restores\b/i;
-/** "until you leave the house", "until you return back up the stairs". */
+/** "until you leave …", "until you return …". */
 const UNTIL = /\buntil you (leave|return)\b([^.;,:]*)/i;
 /** "while using it". */
 const WHILE_USING = /\bwhile using (?:it|this)\b/i;
 const FOUND = /\byou have found (?:a|an|the) ([a-z][a-z-]{1,30})\b/i;
-/** §28's shape: "unless you can (either) successfully Test X or cast a Y spell, you must deduct N Talent until …". */
+/** §28's shape: unless a test (or a spell), a Talent loss that lasts until you leave or return. */
 const UNLESS_TEST_LASTING = new RegExp(
-  String.raw`\bunless you can (?:either )?successfully test (\w+)(?: or cast (?:a |an )?([a-z-]+?)(?: spell)?)?, you must (?:deduct|lose) ${AMOUNT} talent (until you (?:leave|return)\b[^.;,:]*)`,
+  String.raw`\bunless you (?:can )?(?:either )?(?:successfully )?test (\w+)(?: or cast (?:a |an )?([a-z-]+?)(?: spell)?)?, (?:you must )?(?:deduct|lose) ${AMOUNT} talent (until you (?:leave|return)\b[^.;,:]*)`,
   "i",
 );
-/** §229's shape: "If you Take a Wound, you must successfully Test X or also lose N Talent." */
-const WOUND_TEST = new RegExp(String.raw`^if you take a wound, you must (?:successfully )?test (\w+) or (?:also )?lose ${AMOUNT} talent\b`, "i");
-/** §322's shape: "If you Take a Wound but have not been reduced to zero Vitality, turn to N." */
+/** §229's shape: after a Wound, a test whose fail loses N Talent. */
+const WOUND_TEST = new RegExp(String.raw`^if you take a wound, (?:you must )?(?:successfully )?test (\w+) or (?:also )?lose ${AMOUNT} talent\b`, "i");
+/** §322's shape: "If you Take a Wound …, turn to N." */
 export const WOUND_TURN = /^if you take a wound\b[^,]*, turn to (\d+)/i;
-/** §354's shape: "you fight with Disadvantage unless you can cast dispel or successfully Test Occult". */
+/** §354's shape: the fight's Disadvantage unless a spell or a test. */
 const EDGE_UNLESS_TEST = /\byou (?:fight|will fight) with (advantage|disadvantage) unless you can cast (?:a |an )?([a-z-]+?)(?: spell)? or (?:successfully )?test (\w+)/i;
 /** "Test Swimming twice." */
 const TEST_TIMES = /^test (?:your )?(\w+) (twice|three times)\.?$/i;
@@ -77,13 +77,12 @@ export function arrivalExtras(units: readonly string[], skip: ReadonlySet<number
 }
 
 /**
- * P43, Pay here: "a meal … for five gold pieces; this restores one Vitality", "rooms … at a cost of five gold
- * pieces per night. If you stay a night …, restore one Talent", "can repair Light or Medium Armour for thirty
- * gold pieces". A price is in the sentence, or alone in the sentence before. A repair with no price is free.
+ * P43, Pay here: a restore beside a price ("… for N gold pieces …, restores one Vitality"), the price either in
+ * the sentence or alone in the sentence before, and "can repair Light or Medium Armour" with or without a
+ * price (free). A restore that is only Fortune is a row only beside a Talent or Vitality rest.
  */
 export function offersIn(units: readonly string[], chargedOnArrival = false): Offer[] {
-  // A stay the passage already charges for on arrival ("the room costs five gold pieces (remove this …)") is
-  // told, not offered.
+  // A stay the passage already charges for on arrival is told, not offered.
   if (chargedOnArrival) return [];
   const offers: Offer[] = [];
   const fortune: { price: number; effects: Effect[] }[] = [];

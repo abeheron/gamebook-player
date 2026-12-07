@@ -165,7 +165,7 @@
       "id": "404",
       "title": "The smith at the Salt Gate",
       "body": [
-        "The smith at the Salt Gate taps a dent out of a breastplate and looks you over. She mends Light or Medium armour for thirty gold pieces, she says, but nothing heavier will fit on her anvil. When you have finished here, turn to 405."
+        "The smith at the Salt Gate taps a dent out of a breastplate and looks you over. She mends Light or Medium armour; her price is thirty gold pieces, she says, but nothing heavier will fit on her anvil. When you have finished here, turn to 405."
       ],
       "offers": [
         {
@@ -268,7 +268,7 @@
       "id": "408",
       "title": "The rafters",
       "body": [
-        "A lantern-ghost drifts down from the rafters of the net-shed in a swirl of cold light. Fight two rounds. If you take a Wound, you must pass a Test Occult or also lose one Talent. If you win, turn to 409."
+        "A lantern-ghost drifts down from the rafters of the net-shed in a swirl of cold light. Fight two rounds; if you win, turn to 409. Each time you take a Wound, pass a Test Occult or lose one more Talent."
       ],
       "combat": {
         "id": "lantern-ghost",
