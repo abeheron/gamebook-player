@@ -57,6 +57,9 @@ export interface ReadStep {
   unsure?: string;
   /** P42: read from a plain "restore N Vitality", for the converter report. */
   plainVitality?: true;
+  /** P43: a Vitality loss printed as a Wound; armour can ignore it unless `ignoresArmour`. */
+  wound?: true;
+  ignoresArmour?: true;
 }
 
 const GOLD_IN = [
@@ -91,6 +94,9 @@ const REDUCE = new RegExp(String.raw`\breduce your talent( and (?:your )?vitalit
 const LOSE = new RegExp(String.raw`\b(?:lose|deduct) ${AMOUNT} talent(?: and ${AMOUNT} vitality)?\b`, "gi");
 /** P42: "Take a Wound …, and also lose N Talent": the Wound, then the Talent. */
 const WOUND_AND_LOSE = new RegExp(String.raw`\btake a wound\b[^.;]*?\band also lose ${AMOUNT} talent\b`, "gi");
+/** P43: "Take a Wound", "Take two Wounds", "which ignores armour". */
+const WOUND = new RegExp(String.raw`\btake (a|${AMOUNT}) wounds?\b(,?\s+(?:which ignores|ignoring) armou?r\b)?`, "gi");
+const IGNORES_ARMOUR = /\b(?:which ignores|ignoring) armou?r\b/i;
 /** P42: "restore N Talent [and N Vitality]". Not "restores", which describes an item. */
 const RESTORE = new RegExp(String.raw`\brestore ${AMOUNT} talent(?: and ${AMOUNT} vitality)?\b`, "gi");
 /**
@@ -258,12 +264,22 @@ export function arrivalSteps(units: readonly string[], skip: ReadonlySet<number>
       for (const loss of talentLosses(text)) {
         // "Take a Wound, and also lose one Talent": the Wound comes first.
         if (loss.wound && loss.vitality !== undefined) {
-          add(loss.at, { kind: "vitality", by: loss.vitality, label: "" });
+          const ignores = IGNORES_ARMOUR.test(text.slice(loss.at, loss.end)) ? { ignoresArmour: true as const } : {};
+          add(loss.at, { kind: "vitality", by: loss.vitality, label: "", wound: true, ...ignores });
           add(loss.at + 1, { kind: "talent", by: loss.by, label: "" });
         } else {
           add(loss.at, { kind: "talent", by: loss.by, label: "" });
           if (loss.vitality !== undefined) add(loss.at + 1, { kind: "vitality", by: loss.vitality, label: "" });
         }
+      }
+    }
+    // P43: "Take a Wound" on arrival, unless "and also lose N Talent" read it above.
+    if (!LASTING.test(text)) {
+      for (const match of text.matchAll(WOUND)) {
+        const at = match.index ?? 0;
+        if (found.some((entry) => entry.unit === index && entry.step.wound && entry.at >= at && entry.at < at + match[0].length + 40)) continue;
+        const by = (match[1] ?? "").toLowerCase() === "a" ? 1 : amountValue(match[2] ?? match[1] ?? "");
+        if (Number.isFinite(by) && by > 0) add(at, { kind: "vitality", by: -by, label: "", wound: true, ...(match[3] ? { ignoresArmour: true as const } : {}) });
       }
     }
     // P42: a rest that costs gold is a paid rest, later work.
@@ -284,7 +300,8 @@ export function arrivalSteps(units: readonly string[], skip: ReadonlySet<number>
       for (const [offset, name] of itemList(match[1] ?? "").entries()) add((match.index ?? 0) + offset, { kind: "removeItem", by: 0, label: itemLabel(name) }, items);
     }
     for (const match of text.matchAll(ITEM_REMOVE_ANY)) add(match.index ?? 0, { kind: "removeItem", by: 0, label: itemLabel(match[1] ?? "") }, items);
-    for (const match of text.matchAll(ARMOUR)) add(match.index ?? 0, { kind: "armour", by: 0, label: "Damaged, needs repair" }, items);
+    // P43: armour damage is a step of its own, read with or without gold beside it.
+    for (const match of text.matchAll(ARMOUR)) add(match.index ?? 0, { kind: "armour", by: 0, label: "Damaged, needs repair" });
   });
   const valid = found.filter((entry) => entry.step.kind === "gold" || Number.isFinite(entry.step.by));
   if (valid.length === 0) return [];

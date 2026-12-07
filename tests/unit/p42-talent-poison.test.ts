@@ -444,7 +444,7 @@ describe("P42 converter reads", () => {
     expect(byHand("The marsh-damp gets into your bones. Lose one Talent.")).toBeNull();
   });
 
-  it("wires a poison fight, a move-on result and a Not applied yet section, with no CHECK", () => {
+  it("wires a poison fight, a move-on result, a lasting loss (P43) and a Not applied yet section, with no CHECK", () => {
     const draft = draftOf(
       "1.",
       "A marsh-viper rises from the reeds.",
@@ -459,12 +459,18 @@ describe("P42 converter reads", () => {
       "If you want to climb the stair, turn to 4.",
       "4.",
       "You come out into the air, and the wind is cold. Lose one Talent.",
+      "If you want to go on, turn to 5.",
+      "5.",
+      "The fog is thick, and you must lose one Talent until you leave the marsh.",
       "Turn to 1.",
     );
     const routing = routeDraft(draft, demoSystem);
     expect(routing.poisonFights).toEqual(["1"]);
     expect(routing.moveOnTalentResults).toEqual(["2"]);
-    expect(routing.notAppliedYet).toEqual(["3: lasting"]);
+    // P43: "until you leave by the stair" ends at the choice that climbs the stair. With no choice that
+    // leaves the marsh, §5 stays Not applied yet.
+    expect(routing.lastingUntil).toEqual(["3"]);
+    expect(routing.notAppliedYet).toEqual(["5: lasting"]);
     expect(routing.arrivalTalentLosses).toEqual(["4"]);
     expect(routing.manual).toEqual([]);
     expect(sectionsToCheck(draft, demoSystem)).toEqual([]);
@@ -473,8 +479,11 @@ describe("P42 converter reads", () => {
     const sections = new Map(built.book.sections.map((entry) => [entry.id, entry]));
     expect(sections.get("1")?.combat?.onFirstWound).toEqual({ effects: [{ op: "adjustStat", stat: "talent", by: -1 }] });
     expect(sections.get("2")?.test?.failure).toEqual({ to: "3", effects: [{ op: "adjustStat", stat: "talent", by: -1 }] });
-    expect(sections.get("3")?.byHand).toEqual({ kind: "lasting", stat: "talent", by: -1 });
-    expect(sections.get("3")?.enter).toBeUndefined();
+    expect(sections.get("3")?.byHand).toBeUndefined();
+    expect(sections.get("3")?.enter?.effects).toEqual([
+      { op: "lasting", id: "lasting-3", stat: "talent", by: -1, endsAt: ["4"], label: "until you leave by the stair" },
+    ]);
+    expect(sections.get("5")?.byHand).toEqual({ kind: "lasting", stat: "talent", by: -1 });
     expect(sections.get("4")?.enter?.effects).toEqual([{ op: "adjustStat", stat: "talent", by: -1 }]);
   });
 });

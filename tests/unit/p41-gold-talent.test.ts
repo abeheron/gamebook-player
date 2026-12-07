@@ -389,7 +389,7 @@ describe("P41 converter reads", () => {
     expect(routeDraft(draft, demoSystem).goldGates).toEqual(["1: 9 → §2", "3: ? → §1"]);
   });
 
-  it("the original §372 draft: steps in printed order, a CHECK only on armour, cleared by marking it checked", () => {
+  it("the original §372 draft: steps in printed order; P43 applies the armour damage, so there is no CHECK", () => {
     const text = readFileSync(new URL("../fixtures/convert/salt-marsh-p41.txt", import.meta.url), "utf8");
     // Padded as the fixture build pads it: every other number up to §373 is a one-line stub.
     const present = new Set([...text.matchAll(/^\f?(\d+)\.$/gm)].map((match) => Number(match[1])));
@@ -409,11 +409,10 @@ describe("P41 converter reads", () => {
       ["gold", "+ 50"],
     ]);
     expect(errand.enterSteps[4]?.ifSurvive).toBe(true);
-    expect(stepDoubts(errand).steps).toEqual([[], [], [], ["The app can't apply armour damage yet. Check this step or mark it checked."], []]);
-    expect(stepDoubtNotice(1)).toBe("1 section needs a check because the app can't apply armour damage yet. Correct it, or mark it as checked to keep the wiring.");
+    expect(stepDoubts(errand).steps).toEqual([[], [], [], [], []]);
     expect(errand.passage).toContain("Reduce your Talent and Vitality by two.");
     // The other sections are wired with no flag.
-    expect(sectionsToCheck(draft, demoSystem)).toEqual(["372"]);
+    expect(sectionsToCheck(draft, demoSystem)).toEqual([]);
     expect(draftSection(draft, "362").choices[0]).toMatchObject({ gold: "20", effects: [{ op: "adjustGold", by: -20 }] });
     expect(draftSection(draft, "366").failEffects).toEqual([{ op: "adjustStat", stat: "talent", by: -1 }]);
     expect(draftSection(draft, "370").enterSteps.map((step) => step.kind)).toEqual(["gold", "addItem", "gold"]);
@@ -421,9 +420,7 @@ describe("P41 converter reads", () => {
     // The offered haggle keeps its way on as a choice, with the keyword on it.
     expect(draftSection(draft, "360")).toMatchObject({ passTo: "", failTo: "", passEffects: [{ op: "adjustGold", by: 3 }], failEffects: [] });
     expect(draftSection(draft, "360").choices[0]?.effects).toEqual([{ op: "gainKeyword", id: "well-paid", label: "Well-paid" }]);
-    // Marked as checked, the book builds: the armour step is not applied, the rest are, in order.
-    errand.checked = true;
-    expect(sectionsToCheck(draft, demoSystem)).toEqual([]);
+    // The book builds with every step, in order, the armour damage included.
     const built = draftToBook(draft, demoSystem);
     if (!built.ok) throw new Error(built.error);
     const get = (id: string) => built.book.sections.find((entry) => entry.id === id);
@@ -431,14 +428,14 @@ describe("P41 converter reads", () => {
       { op: "adjustStat", stat: "talent", by: -2 },
       { op: "adjustStat", stat: "vitality", by: -2 },
       { op: "removeItem", id: "ration" },
+      { op: "armourDamage" },
       { op: "adjustGold", by: 50 },
     ]);
     expect(get("362")?.choices?.[0]).toMatchObject({ when: { op: "goldAtLeast", value: 20 }, effects: [{ op: "adjustGold", by: -20 }] });
     expect(get("370")?.enter?.effects?.[1]).toEqual({ op: "addItem", id: "storm-cutlass", label: "Storm-cutlass", advantage: true });
     expect(get("360")?.test).toMatchObject({ success: { effects: [{ op: "adjustGold", by: 3 }] } });
     expect(get("360")?.test?.failure).toBeUndefined();
-    // Emptying the armour step corrects the section instead.
-    errand.checked = false;
+    // Emptying the armour step drops it.
     errand.enterSteps[3]!.label = "";
     expect(sectionsToCheck(draft, demoSystem)).toEqual([]);
   });

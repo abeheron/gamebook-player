@@ -1259,7 +1259,7 @@
   /** P43: a stand-in spell box. */
   function onCast(spell: string, checked: boolean): void {
     if (diceRolling) return;
-    session = tickCast(plainSession(), book, spell, checked);
+    session = tickCast(plainSession(), book, spell, checked, demoSystem);
   }
 
   /** P43: test taken more than once. */

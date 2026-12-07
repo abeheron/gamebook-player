@@ -645,8 +645,8 @@ describe("a test told in the section, then one shared destination", () => {
       testModifier: "−3",
       passTo: "2",
       failTo: "2",
-      passEffects: [{ op: "adjustStat", stat: "vitality", by: -1 }],
-      failEffects: [{ op: "adjustStat", stat: "vitality", by: -2 }],
+      passEffects: [{ op: "wound", count: 1 }],
+      failEffects: [{ op: "wound", count: 2 }],
     });
     // The words of the shared link stay readable in the passage.
     expect(hail.passage).toContain("you shelter in the porch");
@@ -672,7 +672,7 @@ describe("a test told in the section, then one shared destination", () => {
       { op: "tick", id: "box-1", label: "§1 box" },
     ];
     expect(ferry.passEffects).toEqual(shared);
-    expect(ferry.failEffects).toEqual([{ op: "adjustStat", stat: "vitality", by: -1 }, ...shared]);
+    expect(ferry.failEffects).toEqual([{ op: "wound", count: 1 }, ...shared]);
     expect(draftToBook(draft, demoSystem).ok).toBe(true);
   });
 
@@ -704,7 +704,7 @@ describe("a test told in the section, then one shared destination", () => {
       "Turn to 1.",
     );
     expect(section(draft, "1").flags).toEqual([]);
-    expect(section(draft, "1").failEffects).toEqual([{ op: "adjustStat", stat: "vitality", by: -1 }]);
+    expect(section(draft, "1").failEffects).toEqual([{ op: "wound", count: 1 }]);
     expect(section(draft, "2").flags).toEqual(expect.arrayContaining([FLAG.mixedExits]));
     expect(section(draft, "2").passTo).toBe("");
     expect(section(draft, "3").flags).toEqual([]);
@@ -821,7 +821,7 @@ describe("a test with plain choices beside it (P32)", () => {
       testModifier: "−1",
       passEffects: [],
       failEffects: [
-        { op: "adjustStat", stat: "vitality", by: -1 },
+        { op: "wound", count: 1 },
         { op: "adjustStat", stat: "talent", by: -1 },
       ],
     });
@@ -1106,10 +1106,10 @@ describe("P35: a test before a fight, and Advantage / Disadvantage", () => {
     );
     for (const number of ["1", "2"]) {
       expect(section(draft, number).flags).toEqual([]);
-      expect(section(draft, number).failEffects).toEqual([{ op: "adjustStat", stat: "vitality", by: -1 }]);
+      expect(section(draft, number).failEffects).toEqual([{ op: "wound", count: 1 }]);
       expect(section(draft, number).passEffects).toEqual([]);
     }
-    expect(built(draft, "1").test?.failure).toEqual({ effects: [{ op: "adjustStat", stat: "vitality", by: -1 }] });
+    expect(built(draft, "1").test?.failure).toEqual({ effects: [{ op: "wound", count: 1 }] });
     expect(built(draft, "1").combat?.modifier).toBe(-2);
   });
 
@@ -1207,7 +1207,7 @@ describe("P35: a test before a fight, and Advantage / Disadvantage", () => {
     expect(fight.failEffects).toEqual([{ op: "adjustGold", by: -5 }]);
   });
 
-  it("keeps a test during the fight, an assault-value edge, and a conditional test flagged", () => {
+  it("keeps an assault-value edge and a conditional test flagged; P43 wires the edge-unless-test shape", () => {
     const draft = draftOf(
       "1.",
       "The idol glows.",
@@ -1225,8 +1225,11 @@ describe("P35: a test before a fight, and Advantage / Disadvantage", () => {
       "If you get past the lookout, turn to 8.",
       ...tail,
     );
-    expect(section(draft, "1").flags).toEqual(expect.arrayContaining([FLAG.midFight]));
-    expect(section(draft, "1").flags).not.toContain(FLAG.edgeUnstored);
+    // P43: "you fight with Disadvantage unless you can cast a ward or successfully Test Occult" is a test
+    // before the fight whose fail sets Disadvantage, with a spell box that counts as a pass.
+    expect(section(draft, "1").flags).toEqual([]);
+    expect(section(draft, "1").failEdge).toBe("disadvantage");
+    expect(section(draft, "1").more?.castInstead).toEqual({ spell: "ward", label: "I can cast ward." });
     expect(section(draft, "2").flags).toContain(FLAG.edgeUnstored);
     expect(section(draft, "2").fightEdge).toBe("");
     expect(section(draft, "3").flags.length).toBeGreaterThan(0);
@@ -1638,7 +1641,7 @@ describe("P39 Manual, fight win to choices, endings", () => {
 
   it("routes the original draft: a Manual section, a die-table fight, an unnamed enemy, an ending and back matter", () => {
     const draft = p39Draft();
-    expect(routeDraft(draft, demoSystem)).toEqual({
+    expect(routeDraft(draft, demoSystem)).toMatchObject({
       fightWinChoices: ["3"],
       enterJumps: [],
       enemyFromText: ["5"],

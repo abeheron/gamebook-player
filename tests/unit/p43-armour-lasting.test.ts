@@ -314,7 +314,7 @@ describe("P43 series test (§413)", () => {
     expect(two.state.armour).toEqual({ kind: "medium", left: 2 });
     expect(visibleChoices(section("413"), two.state).map((choice) => choice.id)).toEqual(["out"]);
     expect(canRestore(two, p43Book, demoSystem)).toBe(true);
-    const cast = tickCast(at, p43Book, "swim", true);
+    const cast = tickCast(at, p43Book, "swim", true, demoSystem);
     const once = rollSeries(cast, p43Book, demoSystem, Math.random, [1, 2]);
     expect(seriesDone(section("413"), once.state)).toBe(true);
     expect(once.state.stats.vitality).toBe(2);

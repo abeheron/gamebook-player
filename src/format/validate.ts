@@ -287,7 +287,7 @@ function validateSection(input: unknown, path: string, system: SystemDef): Secti
     // P43: a spell box that counts as a pass, so only on a test whose pass stays here.
     const cast = record(root.castInstead, `${path}.castInstead`);
     requireKeys(cast, ["spell", "label"], `${path}.castInstead`);
-    if (!section.test || section.test.success?.to !== undefined || section.combat) fail(`${path}.castInstead`, "a spell box needs a test whose pass stays here");
+    if (!section.test || section.test.success?.to !== undefined || (section.combat && !section.combat.afterTest)) fail(`${path}.castInstead`, "a spell box needs a test whose pass stays here");
     section.castInstead = { spell: identifier(cast.spell, `${path}.castInstead.spell`), label: text(cast.label, `${path}.castInstead.label`, 1, 80) };
   }
   validateExits(section, path);
@@ -351,7 +351,8 @@ function validateExits(section: Section, path: string): void {
   if (section.ending || section.backMatter) {
     // P39: an ending and back matter have no way on, and are not played by hand.
     if (section.ending && section.backMatter) fail(path, "a section is an ending or back matter, not both");
-    if (choices || test || combat || section.enter) fail(path, "an ending or back matter has no exit");
+    // P43: an ending may restore or repair on arrival, but jumps nowhere.
+    if (choices || test || combat || section.enter?.jumps || (section.backMatter && section.enter)) fail(path, "an ending or back matter has no exit");
     if (section.manual || section.dieTable || section.byHand) fail(path, "an ending or back matter is not played by hand");
     return;
   }

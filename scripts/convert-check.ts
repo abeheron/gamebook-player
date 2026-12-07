@@ -45,6 +45,21 @@ const lines: [string, string[]][] = [
   ["plain restores, wired", routing.plainRestores],
   ["plain vitality restores, wired", routing.plainVitalityRestores],
   ["not applied yet", routing.notAppliedYet],
+  // P43: one line per printed wording, section numbers only.
+  ["armour damaged (note that your armour … is damaged), wired", routing.armourDamage],
+  ["armour repaired on arrival (your armour has been repaired), wired", routing.armourRepaired],
+  ["armour repair offers (can repair … armour), wired", routing.armourRepairOffers],
+  ["wounds armour can ignore (Take a Wound), wired", routing.woundsArmourCanIgnore],
+  ["wounds that ignore armour (which ignores armour), wired", routing.woundsIgnoringArmour],
+  ["armour skill tests (penalty while worn)", routing.armourSkillTests],
+  ["restores to the maximum (restore your Talent and Vitality to their maximum), wired", routing.restoresToMax],
+  ["pay here rests (restore … beside a price), wired", routing.payHere],
+  ["lasting until (until you leave / until you return), wired", routing.lastingUntil],
+  ["lasting by hand (while using it), wired", routing.lastingWhileUsing],
+  ["test for each wound (If you Take a Wound, … Test X), wired", routing.woundTests],
+  ["wound ends the fight (If you Take a Wound … turn to N), wired", routing.woundEndsFight],
+  ["test before the fight with a spell box, wired", routing.edgeTests],
+  ["test taken twice (Test X twice), wired", routing.testTwice],
   ["CHECK", routing.blocksImport],
 ];
 for (const [label, list] of lines) process.stdout.write(`${label}: ${list.length}${list.length > 0 ? ` (${list.join(list.some((entry) => entry.includes(":")) ? "; " : ", ")})` : ""}\n`);

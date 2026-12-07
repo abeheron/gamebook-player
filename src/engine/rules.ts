@@ -1321,7 +1321,7 @@ export function rerollSeriesDie(session: Session, book: Book, system: SystemDef,
  * P43: ticks or clears a stand-in spell box on this section ("I can cast a swim spell."). Only before the
  * section's series test or test is rolled. Not an undo step.
  */
-export function tickCast(session: Session, book: Book, spell: string, ticked: boolean): Session {
+export function tickCast(session: Session, book: Book, spell: string, ticked: boolean, system: SystemDef): Session {
   const section = requireSection(book, session.state.sectionId);
   const known = section.seriesTest?.canCast?.spell === spell || section.castInstead?.spell === spell;
   if (!known || session.state.pending) return session;
@@ -1329,8 +1329,22 @@ export function tickCast(session: Session, book: Book, spell: string, ticked: bo
   const now = session.state.cast?.sectionId === section.id ? session.state.cast.spells : [];
   const spells = now.filter((entry) => entry !== spell);
   if (ticked) spells.push(spell);
-  const state = cloneState(session.state);
+  let state = cloneState(session.state);
   state.cast = spells.length > 0 ? { sectionId: section.id, spells } : null;
+  // P43, §354's shape: before a fight the box settles the test as a pass, with no roll; cleared, the test is
+  // open again, until round 1 is rolled.
+  const combat = section.combat;
+  if (combat?.afterTest && section.test && section.castInstead?.spell === spell) {
+    const fight = fightFor(session.state, section.id);
+    if (ticked) {
+      if (fightTestResult(section, session.state) !== null) return session;
+      state = applyLive(state, system, withIgnored(section.test.success?.effects ?? [], []));
+      state.fight = { sectionId: section.id, test: "pass", ticked: fight?.ticked ?? [] };
+    } else {
+      if (fight?.test !== "pass" || fight.roll || fight.hooks?.length || lastCombatRoll(state.rolls, combat.id) >= 0) return session;
+      state.fight = { sectionId: section.id, ticked: fight.ticked };
+    }
+  }
   return { bookId: session.bookId, state, undo: session.undo };
 }
 
