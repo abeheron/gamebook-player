@@ -19,7 +19,9 @@
         { "id": "viper-root", "label": "Climb down to the viper's root", "to": "385" },
         { "id": "low-cellar", "label": "Duck into the low cellar", "to": "387" },
         { "id": "bramble-slope", "label": "Scramble down the bramble slope", "to": "394" },
-        { "id": "reed-loft", "label": "Climb the ladder to the reed loft", "to": "390" }
+        { "id": "reed-loft", "label": "Climb the ladder to the reed loft", "to": "390" },
+        { "id": "herb-garden", "label": "Follow the smell of mint to the herb garden", "to": "395" },
+        { "id": "eel-weir", "label": "Wade out to the eel weir", "to": "396" }
       ]
     },
     {
@@ -158,6 +160,52 @@
       ],
       "enter": { "effects": [{ "op": "adjustStat", "stat": "vitality", "by": -1 }] },
       "choices": [{ "id": "ladder", "label": "Climb the ladder to the reed loft", "to": "390" }]
+    },
+    {
+      "id": "395",
+      "title": "The herb garden",
+      "body": [
+        "An old woman tends a walled patch of mint and marsh-sage. She presses a sprig of each into your hand and tells you to chew them slowly. Restore two Talent and two Vitality. A gate in the wall opens back onto the causeway post."
+      ],
+      "enter": {
+        "effects": [
+          { "op": "adjustStat", "stat": "talent", "by": 2 },
+          { "op": "adjustStat", "stat": "vitality", "by": 2 }
+        ]
+      },
+      "choices": [{ "id": "back", "label": "Go out through the gate", "to": "384" }]
+    },
+    {
+      "id": "396",
+      "title": "The eel weir",
+      "body": [
+        "If the box above is ticked, turn to 398. Otherwise, read on.",
+        "A long grey eel is caught in the weir, thrashing and snapping. Fight it for one round. If it bites you, its slime stings and costs you one Talent as well. Win, tick the box above, and turn to 397."
+      ],
+      "enter": { "jumps": [{ "when": { "op": "ticked", "id": "eel-weir" }, "to": "398" }] },
+      "combat": {
+        "id": "weir-eel",
+        "label": "Weir-eel",
+        "rounds": 1,
+        "dice": "2d6",
+        "stat": "talent",
+        "wound": { "stat": "vitality", "amount": 1, "defeatAtOrBelow": 0 },
+        "then": "397",
+        "win": { "effects": [{ "op": "tick", "id": "eel-weir", "label": "Eel weir" }] },
+        "onFirstWound": { "effects": [{ "op": "adjustStat", "stat": "talent", "by": -1 }] }
+      }
+    },
+    {
+      "id": "397",
+      "title": "The quiet weir",
+      "body": ["The eel slips free and is gone downstream. The plank back to the causeway post is still dry."],
+      "choices": [{ "id": "back", "label": "Cross the plank back", "to": "384" }]
+    },
+    {
+      "id": "398",
+      "title": "The empty weir",
+      "body": ["The weir is empty now, and the water runs clear through the stakes."],
+      "choices": [{ "id": "back", "label": "Cross the plank back", "to": "384" }]
     }
   ]
 }

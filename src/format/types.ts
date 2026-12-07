@@ -405,8 +405,14 @@ export interface ChangedHere {
   talentAsked?: number;
   /** P42: a Talent restore met the maximum and changed nothing. */
   talentCeiling?: true;
+  /** P42: the maximum cut a Talent restore short: the Talent the text gave in all. */
+  talentGiven?: number;
   /** P42: net Vitality actually moved. */
   vitality: number;
+  /** P42: a Vitality restore met the maximum and changed nothing. */
+  vitalityCeiling?: true;
+  /** P42: the maximum cut a Vitality restore short: the Vitality the text gave in all. */
+  vitalityGiven?: number;
   /** Items in the order they changed. */
   items: { label: string; added: boolean }[];
   /**

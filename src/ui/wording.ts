@@ -374,19 +374,25 @@ function signed(by: number): string {
  * bigger than the pouch says what was asked: "Gold −12 (the text asked for 20, you had 12)." A drain at
  * the floor reads "Talent stays at 2, the lowest it can go." P42: a loss the floor cut short reads "Talent
  * −1 (the text asked for 2, Talent stops at 2)", a restore at the maximum "Talent stays at 9, its
- * maximum", and a fight's first Wound adds ", poisoned by the first Wound" as plain words. Null when
+ * maximum" (or "Vitality stays at 3, its maximum"), a restore the maximum cut short "Talent +1 (the text
+ * gave 2, Talent stops at 9)", and a fight's first Wound adds ", poisoned by the first Wound" as plain words. Null when
  * nothing changed.
  */
-export function changedLine(changed: ChangedHere, talentFloor: number, talentMax = 0): ReasonText | null {
+export function changedLine(changed: ChangedHere, talentFloor: number, talentMax = 0, vitalityMax = 0): ReasonText | null {
   const parts: { name: string; tail: string }[] = [];
   if (changed.short) parts.push({ name: `Gold ${signed(changed.gold)}`, tail: ` (the text asked for ${changed.short.asked}, you had ${changed.short.had})` });
   else if (changed.gold !== 0) parts.push({ name: `Gold ${signed(changed.gold)}`, tail: "" });
   if (changed.talent < 0 && changed.talentAsked !== undefined && changed.talentAsked > -changed.talent) {
     parts.push({ name: `Talent ${signed(changed.talent)}`, tail: ` (the text asked for ${changed.talentAsked}, Talent stops at ${talentFloor})` });
+  } else if (changed.talent > 0 && changed.talentGiven !== undefined && changed.talentGiven > changed.talent) {
+    parts.push({ name: `Talent ${signed(changed.talent)}`, tail: ` (the text gave ${changed.talentGiven}, Talent stops at ${talentMax})` });
   } else if (changed.talent !== 0) parts.push({ name: `Talent ${signed(changed.talent)}`, tail: "" });
   else if (changed.talentFloor) parts.push({ name: `Talent stays at ${talentFloor}`, tail: ", the lowest it can go" });
   else if (changed.talentCeiling) parts.push({ name: `Talent stays at ${talentMax}`, tail: ", its maximum" });
-  if (changed.vitality !== 0) parts.push({ name: `Vitality ${signed(changed.vitality)}`, tail: "" });
+  if (changed.vitality > 0 && changed.vitalityGiven !== undefined && changed.vitalityGiven > changed.vitality) {
+    parts.push({ name: `Vitality ${signed(changed.vitality)}`, tail: ` (the text gave ${changed.vitalityGiven}, Vitality stops at ${vitalityMax})` });
+  } else if (changed.vitality !== 0) parts.push({ name: `Vitality ${signed(changed.vitality)}`, tail: "" });
+  else if (changed.vitalityCeiling) parts.push({ name: `Vitality stays at ${vitalityMax}`, tail: ", its maximum" });
   for (const item of changed.items) parts.push({ name: item.label, tail: item.added ? " added" : " removed" });
   const [head, ...more] = parts;
   if (!head) return null;

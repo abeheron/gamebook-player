@@ -563,6 +563,7 @@
   const talentFloor = $derived(demoSystem.stats.find((stat) => stat.id === "talent")?.min ?? 0);
   /** P42: the Talent ceiling now: "Talent stays at 9, its maximum." */
   const talentMax = $derived(sheetBounds(demoSystem, session.state, "talent").max);
+  const vitalityMax = $derived(sheetBounds(demoSystem, session.state, "vitality").max);
   /** P42: a change the text makes that the app does not apply yet. Adjust your sheet sits under the line. */
   const byHand = $derived(section.byHand && !section.manual ? byHandLine(section.byHand, statLabel(demoSystem, section.byHand.stat)) : "");
   /**
@@ -601,7 +602,7 @@
   const changedNow = $derived.by(() => {
     const changed = session.state.changed;
     if (!changed || changed.sectionId !== section.id) return null;
-    return { line: changedLine(changed, talentFloor, talentMax), advantage: changed.notes.includes("advantageNotApplied") };
+    return { line: changedLine(changed, talentFloor, talentMax, vitalityMax), advantage: changed.notes.includes("advantageNotApplied") };
   });
   /** P35: the settled card keeps its result and buttons; only a skip adds a muted line. */
   const testHint = $derived(

@@ -190,12 +190,14 @@ function isEdits(value: unknown, sectionId: string, book: Book): boolean {
 function isChanged(value: unknown, sectionId: string): boolean {
   if (value === null) return true;
   if (!isRecord(value) || value.sectionId !== sectionId) return false;
-  const allowed = new Set(["sectionId", "gold", "short", "talent", "talentFloor", "talentAsked", "talentCeiling", "vitality", "items", "notes"]);
+  const allowed = new Set(["sectionId", "gold", "short", "talent", "talentFloor", "talentAsked", "talentCeiling", "talentGiven", "vitality", "vitalityCeiling", "vitalityGiven", "items", "notes"]);
   if (Object.keys(value).some((key) => !allowed.has(key))) return false;
   const whole = (entry: unknown) => typeof entry === "number" && Number.isSafeInteger(entry);
   if (!whole(value.gold) || !whole(value.talent) || !whole(value.vitality)) return false;
   if ("talentAsked" in value && !(whole(value.talentAsked) && (value.talentAsked as number) > 0)) return false;
   if ("talentCeiling" in value && value.talentCeiling !== true) return false;
+  if ("vitalityCeiling" in value && value.vitalityCeiling !== true) return false;
+  for (const key of ["talentGiven", "vitalityGiven"]) if (key in value && !(whole(value[key]) && (value[key] as number) > 0)) return false;
   if ("short" in value && !(isRecord(value.short) && whole(value.short.asked) && whole(value.short.had))) return false;
   if ("talentFloor" in value && value.talentFloor !== true) return false;
   if (!Array.isArray(value.items) || value.items.length > 40) return false;

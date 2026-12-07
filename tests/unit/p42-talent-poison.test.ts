@@ -49,7 +49,7 @@ function walk(session: Session, ...choices: string[]): Session {
 
 const FLOOR = 2;
 const line = (session: Session, max = 9) =>
-  session.state.changed ? reasonString(changedLine(session.state.changed, FLOOR, max) ?? { lead: "", name: "", tail: "" }) : "";
+  session.state.changed ? reasonString(changedLine(session.state.changed, FLOOR, max, 3) ?? { lead: "", name: "", tail: "" }) : "";
 /** One fight round with fixed faces: 1+1 holds, 6+6 is a Wound. */
 const round = (session: Session, a: number, b: number) => rollCombatRound(session, p42Book, demoSystem, fixed(a, b));
 
@@ -85,19 +85,19 @@ describe("P42 Talent on arrival (original sample: The Salt Marsh)", () => {
     expect(line(back)).toBe("Vitality −1.");
   });
 
-  it("a restore below the maximum reads Talent +1; one at both maxima reads only Talent", () => {
+  it("a restore below the maximum reads Talent +1; one at both maxima names both, Talent first", () => {
     const low = walk(marsh(), "thorn-hedge", "lane", "back", "reed-loft");
     expect(low.state.stats).toMatchObject({ talent: 8, vitality: 3 });
     expect(line(low)).toBe("Talent +1, Vitality +1.");
     const full = walk(marsh(), "reed-loft");
-    expect(line(full)).toBe("Talent stays at 9, its maximum.");
+    expect(line(full)).toBe("Talent stays at 9, its maximum, Vitality stays at 3, its maximum.");
   });
 
   it("a restore stops at a lowered maximum and names it", () => {
     const traded = startSession(p42Book, demoSystem, { ...p42Character(demoSystem), stats: { ...p42Character(demoSystem).stats, talent: 8 }, maxima: { talent: 8 } });
     const loft = walk(traded, "reed-loft");
     expect(loft.state.stats.talent).toBe(8);
-    expect(line(loft, 8)).toBe("Talent stays at 8, its maximum.");
+    expect(line(loft, 8)).toBe("Talent stays at 8, its maximum, Vitality stays at 3, its maximum.");
   });
 });
 
@@ -288,6 +288,53 @@ describe("P42 Changed here", () => {
     expect(reasonString(changedLine(state.changed!, FLOOR, 9)!)).toBe("Gold +3, Talent stays at 9, its maximum, Vitality −1, Rope added.");
     const priced = walk(marsh(), "thorn-hedge");
     expect(priced.state.changed?.sectionId).toBe("380");
+  });
+
+  it("§395: a restore the maximum stops says what the text gave, or that the stat stays at its maximum", () => {
+    const full = walk(marsh(), "herb-garden");
+    expect(full.state.stats).toMatchObject({ talent: 9, vitality: 3 });
+    expect(reasonString(changedLine(full.state.changed!, FLOOR, 9, 3)!)).toBe("Talent stays at 9, its maximum, Vitality stays at 3, its maximum.");
+    const hurt = walk(marsh(), "thorn-hedge", "hedge-east", "back", "herb-garden");
+    expect(hurt.state.stats).toMatchObject({ talent: 9, vitality: 3 });
+    const said = changedLine(hurt.state.changed!, FLOOR, 9, 3)!;
+    expect(reasonString(said)).toBe("Talent +2, Vitality +1 (the text gave 2, Vitality stops at 3).");
+    expect([said.name, ...(said.more ?? []).map((part) => part.name)]).toEqual(["Talent +2", "Vitality +1"]);
+    expect(canRestore(hurt, p42Book, demoSystem)).toBe(true);
+  });
+
+  it("a Talent restore the maximum cut short says what the text gave, counting earlier rises on the visit", () => {
+    const start = marsh().state;
+    start.stats.talent = 8;
+    const once = applyTracked(start, demoSystem, [{ op: "adjustStat", stat: "talent", by: 2 }]);
+    expect(reasonString(changedLine(once.changed!, FLOOR, 9, 3)!)).toBe("Talent +1 (the text gave 2, Talent stops at 9).");
+    start.stats.talent = 7;
+    const twice = applyTracked(start, demoSystem, [
+      { op: "adjustGold", by: 2 },
+      { op: "adjustStat", stat: "talent", by: 1 },
+      { op: "adjustStat", stat: "talent", by: 2 },
+      { op: "addItem", id: "rope", label: "Rope" },
+    ]);
+    expect(reasonString(changedLine(twice.changed!, FLOOR, 9, 3)!)).toBe("Gold +2, Talent +2 (the text gave 3, Talent stops at 9), Rope added.");
+  });
+
+  it("a restore that moves nothing after one that moved still says what the text gave", () => {
+    const start = marsh().state;
+    start.stats.vitality = 2;
+    const state = applyTracked(start, demoSystem, [
+      { op: "adjustStat", stat: "vitality", by: 1 },
+      { op: "adjustStat", stat: "vitality", by: 1 },
+    ]);
+    expect(reasonString(changedLine(state.changed!, FLOOR, 9, 3)!)).toBe("Vitality +1 (the text gave 2, Vitality stops at 3).");
+  });
+
+  it("a save with a bad restore record is not restored", () => {
+    const at = walk(marsh(), "thorn-hedge", "hedge-east", "back", "herb-garden");
+    const bad = structuredClone(at);
+    (bad.state.changed as unknown as Record<string, unknown>).vitalityGiven = 0;
+    expect(canRestore(bad, p42Book, demoSystem)).toBe(false);
+    const odd = structuredClone(at);
+    (odd.state.changed as unknown as Record<string, unknown>).vitalityCeiling = false;
+    expect(canRestore(odd, p42Book, demoSystem)).toBe(false);
   });
 });
 

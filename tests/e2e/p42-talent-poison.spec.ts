@@ -234,6 +234,50 @@ for (const viewport of [
       await expect(vitality(page)).toHaveText("3");
       await noSidewaysScroll(page);
     });
+
+    test("§395: a restore the maximum stops says what the text gave, or that the stat stays at its maximum", async ({ page }) => {
+      await openMarsh(page);
+      await go(page, "herb-garden", "The herb garden");
+      await expect(changed(page)).toHaveText("Changed here: Talent stays at 9, its maximum, Vitality stays at 3, its maximum.");
+      await expect(changed(page).locator("strong")).toHaveText(["Talent stays at 9", "Vitality stays at 3"]);
+      await go(page, "back", "The causeway post");
+      await go(page, "causeway", "The slick causeway");
+      await page.getByTestId("open-test").click();
+      await roll(page, 4, 6);
+      await page.getByTestId("destination-fail").click();
+      await expect(page.getByTestId("section-title")).toHaveText("The far bank");
+      await go(page, "keep-to-bank", "The causeway post");
+      await go(page, "herb-garden", "The herb garden");
+      await expect(changed(page)).toHaveText("Changed here: Talent +1 (the text gave 2, Talent stops at 9), Vitality stays at 3, its maximum.");
+      await go(page, "back", "The causeway post");
+      await go(page, "thorn-hedge", "The thorn hedge");
+      await go(page, "hedge-east", "East of the hedge");
+      await go(page, "back", "The causeway post");
+      await go(page, "herb-garden", "The herb garden");
+      await expect(changed(page)).toHaveText("Changed here: Talent +2, Vitality +1 (the text gave 2, Vitality stops at 3).");
+      await expect(changed(page).locator("strong")).toHaveText(["Talent +2", "Vitality +1"]);
+      await namesOnOneLine(changed(page));
+      await expect(talent(page)).toHaveText("9");
+      await expect(vitality(page)).toHaveText("3");
+      await noSidewaysScroll(page);
+    });
+
+    test("§396: when the enter jump holds, the poison fight is muted with its reason and no stakes line", async ({ page }) => {
+      await openMarsh(page);
+      await go(page, "eel-weir", "The eel weir");
+      await expect(page.getByTestId("combat-first-wound")).toHaveText("The first Wound in this fight also takes 1 Talent.");
+      await expect(page.getByTestId("fight-held-why")).toHaveCount(0);
+      await fight(page, 1, 1);
+      await page.getByTestId("fight-continue").click();
+      await expect(page.getByTestId("section-title")).toHaveText("The quiet weir");
+      await go(page, "back", "The causeway post");
+      await go(page, "eel-weir", "The eel weir");
+      await expect(page.getByTestId("combat")).toBeVisible();
+      await expect(page.getByTestId("fight-held-why")).toHaveText("The Eel weir box is ticked, so you must go to §398.");
+      await expect(page.getByTestId("combat-first-wound")).toHaveCount(0);
+      await expect(page.getByTestId("roll-combat")).toHaveCount(0);
+      await noSidewaysScroll(page);
+    });
   });
 }
 

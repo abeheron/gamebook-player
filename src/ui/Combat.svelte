@@ -122,7 +122,8 @@
   const canReroll = $derived(ready && !rolling && rolls.length > 0 && selected !== null && !usedAdvantage);
   /**
    * P40: on a visit whose enter check sends the player on, the fight is shown muted: its name, edge,
-   * formula and rounds, with the reason, and no round tracker or Roll control.
+   * formula and rounds, with the reason, and no round tracker or Roll control. P42: a poison fight's
+   * stakes line is hidden too, since that fight is not fought on this visit.
    */
   const muted = $derived(Boolean(heldBecause));
 
@@ -207,7 +208,7 @@
       >
     {/each}
     <p class="note" data-testid="combat-rounds-note">{roundsNote(combat.rounds)}</p>
-    {#if poison}
+    {#if poison && !muted}
       <p class="note poison-line" data-testid="combat-first-wound"><Reason reason={poison} /></p>
     {/if}
     {#if heldBecause}

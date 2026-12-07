@@ -821,6 +821,13 @@ function joinChanged(first: ChangedHere | null, second: ChangedHere): ChangedHer
   if (second.short) joined.short = second.short;
   if (second.talentFloor) joined.talentFloor = true;
   if (second.talentCeiling) joined.talentCeiling = true;
+  if (second.vitalityCeiling) joined.vitalityCeiling = true;
+  for (const stat of ["talent", "vitality"] as const) {
+    const given = stat === "talent" ? "talentGiven" : "vitalityGiven";
+    const more = second[given];
+    if (more !== undefined) joined[given] = Math.max(0, first[stat]) + more;
+    else if (joined[given] !== undefined && second[stat] > 0) joined[given] += second[stat];
+  }
   if (second.talentAsked !== undefined) joined.talentAsked = Math.max(0, -first.talent) + second.talentAsked;
   else if (joined.talentAsked !== undefined && second.talent < 0) joined.talentAsked += -second.talent;
   joined.items.push(...second.items);

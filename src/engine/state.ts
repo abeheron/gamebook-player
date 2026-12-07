@@ -87,7 +87,8 @@ const TALENT = "talent";
  * charge bigger than the pouch takes what is held and says so; a Talent drain at the floor changes
  * nothing and says so. Once Vitality reaches 0 the later steps do not apply ("if you survive"). The
  * Fortune a re-roll spends is not a step and never goes through here. P42: Vitality is noted too; a loss
- * the floor cuts short notes what the text asked for, and a restore at the maximum says so.
+ * the floor cuts short notes what the text asked for, and a restore the maximum stops says what the text gave
+ * or that the stat stays at its maximum.
  */
 export function applyTracked(state: GameState, system: SystemDef, effects: readonly Effect[]): GameState {
   const next = cloneState(state);
@@ -113,11 +114,14 @@ export function applyTracked(state: GameState, system: SystemDef, effects: reado
         if (changed.talent < 0) changed.talentAsked = (changed.talentAsked ?? Math.max(0, -before)) + -effect.by;
         else changed.talentFloor = true;
       } else if (effect.by < 0 && changed.talentAsked !== undefined) changed.talentAsked += -effect.by;
-      if (effect.by > 0 && moved === 0) changed.talentCeiling = true;
+      noteRestore(changed, "talent", effect.by, moved, before);
     } else if (effect.op === "adjustStat" && effect.stat === VITALITY) {
       const had = next.stats[VITALITY] ?? 0;
       applyEffect(next, system, effect);
-      changed.vitality += (next.stats[VITALITY] ?? 0) - had;
+      const moved = (next.stats[VITALITY] ?? 0) - had;
+      const before = changed.vitality;
+      changed.vitality += moved;
+      noteRestore(changed, "vitality", effect.by, moved, before);
     } else if (effect.op === "addItem") {
       const held = next.items.some((item) => item.id === effect.id);
       applyEffect(next, system, effect);
@@ -132,6 +136,18 @@ export function applyTracked(state: GameState, system: SystemDef, effects: reado
   }
   if (next.changed && changedNothing(next.changed)) next.changed = null;
   return next;
+}
+
+/**
+ * P42: a restore the maximum stopped. With nothing raised on the visit, the line says the stat stays at its
+ * maximum; otherwise it says what the text gave in all, counting earlier rises on the visit as they moved.
+ */
+function noteRestore(changed: ChangedHere, stat: "talent" | "vitality", by: number, moved: number, before: number): void {
+  const given = stat === "talent" ? "talentGiven" : "vitalityGiven";
+  if (by > 0 && moved < by) {
+    if (changed[stat] > 0) changed[given] = (changed[given] ?? Math.max(0, before)) + by;
+    else changed[stat === "talent" ? "talentCeiling" : "vitalityCeiling"] = true;
+  } else if (by > 0 && changed[given] !== undefined) changed[given] += by;
 }
 
 /** This visit's record, or a fresh one. */
@@ -153,6 +169,7 @@ export function changedNothing(changed: ChangedHere): boolean {
     changed.talent === 0 &&
     !changed.talentFloor &&
     !changed.talentCeiling &&
+    !changed.vitalityCeiling &&
     changed.vitality === 0 &&
     changed.items.length === 0 &&
     changed.notes.length === 0
