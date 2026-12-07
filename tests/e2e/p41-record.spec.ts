@@ -56,11 +56,9 @@ test("records P41: gold paid and charged, a price you cannot pay yet, lost Talen
   await expect(page.getByTestId("changed-here-line")).toContainText("the text asked for 20, you had 12");
   await page.getByTestId("changed-here-line").hover();
   await demoHold(page, 2400);
-  await demoClick(page.getByTestId("undo"));
-  await demoClick(page.getByTestId("undo"));
-  await demoClick(page.getByTestId("undo"));
-  await demoClick(page.getByTestId("undo"));
-  await demoClick(page.getByTestId("undo"));
+  // Six turns since the landing: gut-fish, back, punt-yard, leave, back, toll-bridge.
+  for (let turn = 0; turn < 6; turn += 1) await demoClick(page.getByTestId("undo"));
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("The reed-cutters' landing");
 
   // §366 at Talent 2: a failed Occult test leaves Talent at 2.
   await demoClick(page.getByTestId("choice-smokehouse-fever"));

@@ -347,7 +347,7 @@ describe("P41 converter reads", () => {
       "If you want to follow the bank, turn to 2.",
       "If you want to wade the channel, turn to 3.",
       "2.",
-      "Damp spores drift from the reeds. Test your Talent. If you succeed, nothing happens, but if you fail you cough hard; Take a Wound which ignores armour and deduct one Talent. If you are still alive, you can now move on.",
+      "Damp spores drift from the reeds. Test your Talent. If you succeed, they do you no harm, but if you fail they catch in your throat; Take a Wound and deduct one Talent. Either way the path forks here.",
       "If you want to go north, turn to 3.",
       "If you want to go back, turn to 1.",
       "3.",
