@@ -3,7 +3,7 @@ import { TALENT } from "../engine/creation";
 import { SAVE_VERSION, type SaveRecord } from "./types";
 
 /**
- * Turns a version 1 to 11 save into version 12. A version 12 save is returned unchanged.
+ * Turns a version 1 to 12 save into version 13. A version 13 save is returned unchanged.
  * Saves before version 5 were the ready-made demo character: no trades and no chosen weapon.
  * They gain a Talent maximum at the starting Talent, a one-handed weapon, and no shield.
  * Saves before version 6 had no fight set-up (P35): every state gains `fight: null`. Their fight
@@ -23,6 +23,9 @@ import { SAVE_VERSION, type SaveRecord } from "./types";
  * Saves before version 12 had no Vitality on the Changed here record (P42): a record gains `vitality: 0`, so it
  * reads as before. A fight set-up keeps its shape; its first Wound has not been marked, so a poison fight in
  * progress can still take its Talent once.
+ * Saves before version 13 had no armour, lasting changes, Pay here, spell boxes or series tests (P43): every
+ * state gains `armour: null`, `lasting: []`, `paid: null`, `cast: null` and `series: null`. A held test roll
+ * keeps its shape with no `base`, so a result that moves on still takes its steps with the turn, as it did.
  */
 export function migrateSave(value: unknown, system: SystemDef, book: Book): SaveRecord | null {
   if (!isRecord(value) || typeof value.savedAt !== "string") return null;
@@ -33,7 +36,7 @@ export function migrateSave(value: unknown, system: SystemDef, book: Book): Save
     if (!bookmarks) return null;
     return { version: SAVE_VERSION, savedAt: value.savedAt, session: value.session, bookmarks };
   }
-  if (typeof version !== "number" || !Number.isInteger(version) || version < 1 || version > 11) return null;
+  if (typeof version !== "number" || !Number.isInteger(version) || version < 1 || version > 12) return null;
   if (!isSession(value.session)) return null;
   const bookmarks = version >= 3 ? parseBookmarks(value.bookmarks, book) : [];
   if (!bookmarks) return null;
@@ -81,9 +84,19 @@ export function migrateSave(value: unknown, system: SystemDef, book: Book): Save
         }
       });
   if (!tracked) return null;
-  const session = eachState(tracked, (state) => {
-    const changed = state.changed as unknown;
-    if (isRecord(changed) && typeof changed.vitality !== "number") changed.vitality = 0;
+  const vital = version >= 12
+    ? tracked
+    : eachState(tracked, (state) => {
+        const changed = state.changed as unknown;
+        if (isRecord(changed) && typeof changed.vitality !== "number") changed.vitality = 0;
+      });
+  if (!vital) return null;
+  const session = eachState(vital, (state) => {
+    state.armour = null;
+    state.lasting = [];
+    state.paid = null;
+    state.cast = null;
+    state.series = null;
   });
   if (!session) return null;
   return { version: SAVE_VERSION, savedAt: value.savedAt, session, bookmarks };

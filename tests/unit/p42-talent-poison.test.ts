@@ -27,6 +27,7 @@ import {
   changedLine,
   firstWoundLine,
   firstWoundStakes,
+  liveChangeLine,
   moveOnStakesLine,
   reasonString,
   stakesLine,
@@ -104,30 +105,32 @@ describe("P42 Talent on arrival (original sample: The Salt Marsh)", () => {
 describe("P42 a test whose result moves on", () => {
   const causeway = () => walk(marsh(), "causeway");
 
-  it("names the stakes before the roll and after a fail, and §383 reports Talent −1", () => {
+  it("names the stakes before the roll; P43: a fail takes Talent live on §382, and §383 does not repeat it", () => {
     const fail = causeway().state;
     const test = p42Book.sections.find((entry) => entry.id === "382")!.test!;
     const pass = test.success?.effects ?? [];
     const lose = test.failure?.effects ?? [];
     expect(moveOnStakesLine(pass, lose, null, { at: false, value: FLOOR })).toBe("Pass: nothing changes. Fail: you lose 1 Talent. Then take the turn below.");
-    expect(moveOnStakesLine(pass, lose, { success: false }, { at: false, value: FLOOR })).toBe("The test failed. You lose 1 Talent when you take the turn below.");
-    expect(moveOnStakesLine(pass, lose, { success: false }, { at: true, value: FLOOR })).toBe("The test failed. Talent stays at 2, the lowest it can go. Take the turn below.");
-    expect(moveOnStakesLine(pass, lose, { success: true }, { at: false, value: FLOOR })).toBe("The test passed. Nothing changes. Take the turn below.");
+    // P43: after the roll, the card says what the result did, live.
+    expect(reasonString(liveChangeLine({ stat: "talent", label: "Talent", from: 9, to: 8, asked: -1 }, FLOOR, 12))).toBe("You lose 1 Talent: Talent 9 → 8.");
+    expect(reasonString(liveChangeLine({ stat: "talent", label: "Talent", from: 2, to: 2, asked: -1 }, FLOOR, 12))).toBe("Talent stays at 2, the lowest it can go.");
+    expect(reasonString(liveChangeLine({ stat: "talent", label: "Talent", from: 3, to: 2, asked: -2 }, FLOOR, 12))).toBe("You lose 1 Talent: Talent 3 → 2 (the text asked for 2, Talent stops at 2).");
     // A test with no stated effect keeps the earlier lines.
     expect(moveOnStakesLine([], [], null, { at: false, value: FLOOR })).toBe("");
     expect(fail.stats.talent).toBe(9);
     const held = holdTestRoll(causeway(), p42Book, demoSystem, Math.random, [6, 6]);
-    // Held: nothing is taken yet.
-    expect(held.state.stats.talent).toBe(9);
+    // P43: held, the result is final, so the Talent is taken now; Changed here stays for arrivals.
+    expect(held.state.stats.talent).toBe(8);
     expect(held.state.changed).toBeNull();
     const taken = acceptTest(held, p42Book, demoSystem);
     expect(taken.state.sectionId).toBe("383");
     expect(taken.state.stats.talent).toBe(8);
-    expect(line(taken)).toBe("Talent −1.");
-    // Undo takes back the turn and its Talent.
+    expect(line(taken)).toBe("");
+    // Undo takes back the turn, then the roll and its Talent.
     const back = undo(taken);
     expect(back.state.sectionId).toBe("382");
-    expect(back.state.stats.talent).toBe(9);
+    expect(back.state.stats.talent).toBe(8);
+    expect(undo(back).state.stats.talent).toBe(9);
   });
 
   it("a pass reaches §383 with no Changed here line", () => {
@@ -136,12 +139,12 @@ describe("P42 a test whose result moves on", () => {
     expect(taken.state.changed).toBeNull();
   });
 
-  it("at the floor a failed test changes nothing and §383 says so", () => {
+  it("at the floor a failed test changes nothing, and §383 does not repeat it (P43)", () => {
     const low = walk(marsh(), "fever-pools", "to-hedge", "hedge-east", "back", "causeway");
     expect(low.state.stats.talent).toBe(2);
     const taken = acceptTest(holdTestRoll(low, p42Book, demoSystem, Math.random, [6, 6]), p42Book, demoSystem);
     expect(taken.state.stats.talent).toBe(2);
-    expect(line(taken)).toBe("Talent stays at 2, the lowest it can go.");
+    expect(line(taken)).toBe("");
   });
 
   it("a stay-here result keeps P41's lines", () => {
@@ -159,11 +162,11 @@ describe("P42 a fight whose first Wound also takes Talent", () => {
     expect(viper().state.fight).toBeNull();
   });
 
-  it("the first Wound takes Vitality, then Talent, and Changed here says poisoned; a later Wound takes nothing more", () => {
+  it("the first Wound takes Vitality, then Talent, live on the card (P43: no Changed here); a later Wound takes nothing more", () => {
     const hit = round(viper(), 6, 6);
     expect(hit.state.stats).toMatchObject({ talent: 8, vitality: 2 });
     expect(fired(hit)).toMatchObject({ round: 1, talent: -1, before: null });
-    expect(line(hit)).toBe("Talent −1, Vitality −1, poisoned by the first Wound.");
+    expect(line(hit)).toBe("");
     expect(reasonString(firstWoundLine(-1, FLOOR))).toBe("Poisoned by the first Wound: Talent −1.");
     expect(canRestore(hit, p42Book, demoSystem)).toBe(true);
     const lost = round(hit, 6, 6);
@@ -199,7 +202,7 @@ describe("P42 a fight whose first Wound also takes Talent", () => {
     expect(flipped.state.stats.vitality).toBe(3);
     const wounded = rerollCombatDie(flipped, p42Book, demoSystem, 1, Math.random, 6);
     expect(wounded.state.stats).toMatchObject({ talent: 8, vitality: 2, fortune: 1 });
-    expect(line(wounded)).toBe("Talent −1, Vitality −1, poisoned by the first Wound.");
+    expect(wounded.state.fight?.firstWound?.talent).toBe(-1);
   });
 
   it("a killing Wound takes no Talent", () => {
@@ -217,15 +220,15 @@ describe("P42 a fight whose first Wound also takes Talent", () => {
     const hit = round(low, 6, 6);
     expect(hit.state.stats).toMatchObject({ talent: 2, vitality: 1 });
     expect(fired(hit)?.talent).toBe(0);
-    expect(line(hit)).toBe("Talent stays at 2, the lowest it can go, Vitality −1, poisoned by the first Wound.");
+    expect(line(hit)).toBe("");
     expect(reasonString(firstWoundLine(0, FLOOR))).toBe("Poisoned by the first Wound: Talent stays at 2, the lowest it can go.");
   });
 
-  it("a first Wound in the round that wins the fight is reported on the next section", () => {
+  it("a first Wound in the round that wins the fight is not repeated on the next section (P43)", () => {
     const won = round(round(viper(), 1, 1), 6, 6);
     expect(won.state.sectionId).toBe("386");
     expect(won.state.stats).toMatchObject({ talent: 8, vitality: 2 });
-    expect(line(won)).toBe("Talent −1, Vitality −1, poisoned by the first Wound.");
+    expect(line(won)).toBe("");
   });
 
   it("coming back starts a new fight, and its first Wound fires again", () => {
@@ -339,13 +342,13 @@ describe("P42 Changed here", () => {
 });
 
 describe("P42 saves", () => {
-  it("migrates a version 11 save: a Changed here record gains Vitality 0; a version 12 save is kept", () => {
+  it("migrates a version 11 save: a Changed here record gains Vitality 0; a version 12 save gains P43's fields", () => {
     const at = walk(marsh(), "fever-pools");
     const older = structuredClone(at) as unknown as { state: { changed: Record<string, unknown> }; undo: unknown[] };
     delete older.state.changed.vitality;
     const saved = migrateSave({ version: 11, savedAt: "2026-12-07T00:00:00.000Z", session: older, bookmarks: [] }, demoSystem, p42Book);
-    expect(SAVE_VERSION).toBe(12);
-    expect(saved?.version).toBe(12);
+    expect(SAVE_VERSION).toBe(13);
+    expect(saved?.version).toBe(13);
     expect(saved?.session.state.changed).toMatchObject({ talent: -6, vitality: 0 });
     expect(canRestore(saved?.session, p42Book, demoSystem)).toBe(true);
     const current = migrateSave({ version: 12, savedAt: "2026-12-07T00:00:00.000Z", session: at, bookmarks: [] }, demoSystem, p42Book);

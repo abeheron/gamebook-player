@@ -2,10 +2,12 @@ import { rollDice, rollDie, rollFaces, parseDice, type Rng } from "./dice";
 import { skillTestSuccess } from "./test-result";
 import { keywordTerms, testTarget as targetFor, usedSkill } from "./target";
 import { choiceTests, failedChoiceTests, heldTestDef } from "./launched";
-import { applyEffects, applyTracked, cloneState, conditionHolds, emptyChanged, initialSession, recordRoll } from "./state";
+import { applyEffects, applyLive, applyTracked, cloneState, conditionHolds, emptyChanged, initialSession, moreFor, recordRoll } from "./state";
+import { ARMOUR_RATING, armourWoundCount, canIgnore, effectiveStat, fromBase, sheetBase, withIgnored } from "./armour";
 import { advantageUsed, edgeNow, fightFor, fightLocked, fightTestResult } from "./fight-edge";
 import { sectionMap } from "../format/validate";
 import type {
+  ArmourKind,
   Book,
   ChangedHere,
   Character,
@@ -15,6 +17,7 @@ import type {
   DieReroll,
   Effect,
   EnterJump,
+  Offer,
   GameState,
   JumpReason,
   PendingAction,
@@ -52,19 +55,15 @@ export function arrive(book: Book, system: SystemDef, state: GameState, carried:
 }
 
 /**
- * P42: the steps of a turn that moves the player on, such as a failed test's lost Talent or a choice's
- * price, applied and noted on a fresh record, then the arrival. The landing section's Changed here joins
- * what that turn took with its own arrival steps.
+ * P42: the steps of a turn that moves the player on, such as a choice's price, then the arrival. P43: the
+ * landing section's Changed here no longer repeats them; a test result's steps are already applied, live,
+ * on the section that caused them.
  */
 function moveOn(book: Book, system: SystemDef, state: GameState, effects: readonly Effect[], to: string): GameState {
-  const fresh = cloneState(state);
-  fresh.changed = null;
-  const taken = applyTracked(fresh, system, effects);
-  const carried = taken.changed;
-  taken.changed = state.changed;
+  const taken = applyLive(state, system, withIgnored(effects, []));
   taken.sectionId = to;
   taken.pending = null;
-  return arrive(book, system, taken, carried);
+  return arrive(book, system, taken);
 }
 
 /** The enter hook on a state this module owns. Earlier skip notes are kept. */
@@ -79,6 +78,19 @@ function enterSection(book: Book, system: SystemDef, state: GameState, carried: 
   // with what the turn that arrived took, such as a failed test's lost Talent.
   state.changed = carried ? { ...structuredClone(carried), sectionId: state.sectionId } : null;
   state.forced = null;
+  // P43: Pay here, spell boxes and a series test belong to the visit.
+  state.paid = null;
+  state.cast = null;
+  state.series = null;
+  // P43: a lasting change ends on arriving at a section it names, before anything else here.
+  const ending = state.lasting.filter((entry) => Array.isArray(entry.endsAt) && entry.endsAt.includes(state.sectionId));
+  if (ending.length > 0) {
+    state.lasting = state.lasting.filter((entry) => !ending.includes(entry));
+    const changed = state.changed ?? emptyChanged(state.sectionId);
+    const more = moreFor(changed);
+    more.ended = [...(more.ended ?? []), ...ending.map((entry) => ({ stat: entry.stat, by: entry.by }))];
+    state.changed = changed;
+  }
   const enter = sectionMap(book).get(state.sectionId)?.enter;
   if (!enter) return state;
   // P40: the checks are read in order against the state as the visit starts; the first that holds wins.
@@ -273,7 +285,12 @@ function fellByHand(section: Section, state: GameState): boolean {
 }
 
 function arrivalWounds(section: Section): boolean {
-  return (section.enter?.effects ?? []).some((effect) => effect.op === "adjustStat" && effect.stat === VITALITY && effect.by < 0);
+  return takesVitality(section.enter?.effects ?? []);
+}
+
+/** A step that lowers Vitality: a Wound (P43) or a plain loss. */
+function takesVitality(effects: readonly Effect[]): boolean {
+  return effects.some((effect) => effect.op === "wound" || (effect.op === "adjustStat" && effect.stat === VITALITY && effect.by < 0));
 }
 
 /** P39: this section's fight has no single win destination and has been won here. */
@@ -316,11 +333,9 @@ export function woundHeld(book: Book, state: GameState): boolean {
 function woundAtZero(section: Section, state: GameState): boolean {
   if (section.combat) return false;
   const tests = [section.test, ...choiceTests(section).map((choice) => choice.test)];
-  const wounds = tests.some((test) =>
-    [test?.success, test?.failure].some((branch) =>
-      (branch?.effects ?? []).some((effect) => effect.op === "adjustStat" && effect.stat === VITALITY && effect.by < 0),
-    ),
-  );
+  // P43: a series test's Wounds count once every test is taken.
+  const series = section.seriesTest !== undefined && seriesDone(section, state);
+  const wounds = series || tests.some((test) => [test?.success, test?.failure].some((branch) => takesVitality(branch?.effects ?? [])));
   const vitality = state.stats[VITALITY];
   return wounds && vitality !== undefined && vitality <= 0;
 }
@@ -343,7 +358,23 @@ export function visibleChoices(section: Section, state: GameState): Choice[] {
   if (lostHere(section, state) || woundAtZero(section, state) || fellByHand(section, state) || state.forced || !choicesOpen(section, state)) return [];
   // P39: on a Manual section every option is open.
   if (section.manual) return [...(section.choices ?? [])];
-  return (section.choices ?? []).filter((choice) => !choice.when || conditionHolds(choice.when, state, section));
+  return (section.choices ?? []).filter((choice) => (!choice.when || conditionHolds(choice.when, state, section)) && woundChoiceOpen(section, state, choice));
+}
+
+/**
+ * P43: on a fight whose first Wound ends it (`onWound.turnTo`), the Wound's choice opens only after that
+ * Wound, and the win's choices only after a win.
+ */
+export function woundChoiceOpen(section: Section, state: GameState, choice: Choice): boolean {
+  const turnTo = section.combat?.onWound?.turnTo;
+  if (turnTo === undefined) return true;
+  const ended = fightWoundEnded(section, state);
+  return choice.to === turnTo ? ended : !ended;
+}
+
+/** P43: the first Wound ended this section's fight (`onWound.turnTo`), and the player is still alive. */
+export function fightWoundEnded(section: Section, state: GameState): boolean {
+  return section.combat?.onWound?.turnTo !== undefined && fightFor(state, section.id)?.woundEnded !== undefined && !state.pending;
 }
 
 /**
@@ -352,8 +383,10 @@ export function visibleChoices(section: Section, state: GameState): Choice[] {
  */
 export function choicesOpen(section: Section, state: GameState): boolean {
   const pending = state.pending;
-  // P39: a fight whose win opens the choices keeps them closed until it is won.
-  if (section.combat && section.combat.then === undefined) return !pending && fightWon(section, state);
+  // P39: a fight whose win opens the choices keeps them closed until it is won. P43: or a Wound ends it.
+  if (section.combat && section.combat.then === undefined) return !pending && (fightWon(section, state) || fightWoundEnded(section, state));
+  // P43: a series test's choices wait for every test.
+  if (section.seriesTest && !seriesDone(section, state)) return false;
   if (!pending) return true;
   // P37: while a Wound to 0 is held, the choices wait for the result to be taken or re-rolled.
   if (woundAtZero(section, state)) return false;
@@ -393,6 +426,20 @@ function stayEffects(section: Section, test: TestDef, success: boolean): Effect[
   if (section.combat) return [];
   const branch = resultBranch(test, success);
   return branch && branch.to === undefined ? (branch.effects ?? []) : [];
+}
+
+/**
+ * P43: a result's steps, applied as soon as the result is final on this section, whether it stays here or
+ * moves on. Before a fight (P35) they still wait for the result to be taken.
+ */
+export function liveEffects(section: Section, test: TestDef, success: boolean): Effect[] {
+  if (section.combat) return [];
+  return resultBranch(test, success)?.effects ?? [];
+}
+
+/** P43: a result's steps on the sheet, with the Wounds the player ignores with armour. Not on Changed here. */
+function applyResult(state: GameState, system: SystemDef, effects: readonly Effect[], ignored: readonly number[]): GameState {
+  return applyLive(state, system, withIgnored(effects, ignored));
 }
 
 export function rollTest(session: Session, book: Book, system: SystemDef, rng: Rng, faces?: readonly number[]): Session {
@@ -448,9 +495,9 @@ export function holdTestRoll(
   if (fightTestResult(section, session.state) !== null) throw new Error("This test is already settled.");
   const picked = pickFor(test, session.state, system, skill);
   const roll = judgeTest(session, test, system, rng, faces, picked);
-  // A result that stays here applies its effects now, so the sheet shows them while the player chooses.
-  const state = applyTracked(session.state, system, stayEffects(section, test, roll.success));
-  state.pending = { kind: "test", sectionId: section.id, roll, selected: null, ...(picked ? { skill: picked } : {}) };
+  // P43: the result's steps apply now, so the card and the sheet show them while the result is held.
+  const state = applyResult(session.state, system, liveEffects(section, test, roll.success), []);
+  state.pending = { kind: "test", sectionId: section.id, roll, selected: null, ...(picked ? { skill: picked } : {}), ...(section.combat ? {} : { base: sheetBase(session.state), ignored: [] }) };
   return commit(session, state);
 }
 
@@ -512,8 +559,9 @@ export function rollChoiceTest(
   if (failedChoiceTests(section, state).has(choiceId)) throw new Error("This test has already failed. Choose another option.");
   const picked = pickFor(test, state, system, skill);
   const roll = judgeTest(started, test, system, rng, faces, picked);
-  state = applyTracked(state, system, stayEffects(section, test, roll.success));
-  state.pending = { kind: "test", sectionId: section.id, roll, selected: null, choiceId, ...(picked ? { skill: picked } : {}) };
+  const base = sheetBase(state);
+  state = applyResult(state, system, liveEffects(section, test, roll.success), []);
+  state.pending = { kind: "test", sectionId: section.id, roll, selected: null, choiceId, ...(picked ? { skill: picked } : {}), base, ignored: [] };
   // Settling the earlier roll and this roll are one turn.
   return { bookId: session.bookId, state, undo: [...session.undo, cloneState(session.state)].slice(-UNDO_LIMIT) };
 }
@@ -558,16 +606,41 @@ export function rerollTestDie(
   // P38: a re-roll keeps the skill picked for the roll.
   const success = skillTestSuccess(rolled.faces, rolled.total, targetFor(test, session.state, system, pending.skill));
   const spend: Effect = { op: "adjustStat", stat: system.fortuneStat, by: -system.fortuneRerollCost };
-  let state =
-    success === pending.roll.success
-      ? applyEffects(session.state, system, [spend])
-      : resettle(session, system, section, test, pending.roll.success, success);
+  const same = success === pending.roll.success;
+  let state: GameState;
+  if (pending.base) {
+    // P43: a flip works the result's steps out again from the sheet before them; toggles start off.
+    const spent = applyEffects(session.state, system, [spend]);
+    state = same ? spent : applyResult(fromBase(spent, pending.base, system.fortuneStat), system, liveEffects(section, test, success), []);
+  } else state = same ? applyEffects(session.state, system, [spend]) : resettle(session, system, section, test, pending.roll.success, success);
   state.pending = {
     ...pending,
     selected: null,
     roll: { ...pending.roll, faces: rolled.faces, total: rolled.total, success },
+    ...(pending.base && !same ? { ignored: [] } : {}),
   };
   return commit(session, state);
+}
+
+/**
+ * P43: Ignore this Wound with armour, on or off, for one Wound of the held result (by its order among the
+ * result's Wounds armour can ignore). The steps are worked out again from the sheet before them. Like
+ * choosing a die, this is not an undo step: the turn commits it.
+ */
+export function toggleTestWound(session: Session, book: Book, system: SystemDef, index: number, on: boolean): Session {
+  const pending = session.state.pending;
+  if (!pending || pending.kind !== "test" || pending.sectionId !== session.state.sectionId || !pending.base) throw new Error("There is no result to change.");
+  const section = requireSection(book, pending.sectionId);
+  const test = heldTestDef(section, pending);
+  if (!test) throw new Error("This section has no test.");
+  const effects = liveEffects(section, test, pending.roll.success);
+  if (!Number.isInteger(index) || index < 0 || index >= armourWoundCount(effects)) throw new Error("There is no such Wound.");
+  const was = pending.ignored ?? [];
+  const ignored = on ? [...new Set([...was, index])].sort((a, b) => a - b) : was.filter((entry) => entry !== index);
+  if (on && ignored.length > (pending.base.armour?.left ?? 0)) throw new Error("Your armour has no protection left.");
+  const state = applyResult(fromBase(session.state, pending.base, system.fortuneStat), system, effects, ignored);
+  state.pending = { ...pending, ignored };
+  return { bookId: session.bookId, state, undo: session.undo };
 }
 
 /** Takes the held test's pass or fail turn and clears the pending roll. */
@@ -587,13 +660,14 @@ export function acceptTest(session: Session, book: Book, system: SystemDef): Ses
       if (!woundAtZero(section, session.state)) throw new Error("This result stays here. Choose another option.");
       return commit(session, settleChoiceTest(session.state, section));
     }
-    // P38: a choice test's pass, or a fail that names a section, turns there.
-    return commit(session, takeResult(book, system, section, session.state, pending.roll, branch.effects ?? [], branch.to));
+    // P38: a choice test's pass, or a fail that names a section, turns there. P43: its steps are already applied.
+    return commit(session, takeResult(book, system, section, session.state, pending.roll, pending.base ? [] : (branch.effects ?? []), branch.to));
   }
   if (section.combat?.afterTest && branch?.to === undefined) {
     // P35: the result opens the fight on this section. Its steps, such as a Wound or (P41) a price, apply
     // before round 1, when the result is taken.
-    const state = applyTracked(session.state, system, branch?.effects ?? []);
+    // P43: not on Changed here; the card says what the result did.
+    const state = applyLive(session.state, system, withIgnored(branch?.effects ?? [], []));
     state.rolls = recordRoll(state, pending.roll);
     state.pending = null;
     state.fight = {
@@ -613,7 +687,7 @@ export function acceptTest(session: Session, book: Book, system: SystemDef): Ses
     state.pending = null;
     return commit(session, state);
   }
-  return commit(session, takeResult(book, system, section, session.state, pending.roll, branch.effects ?? [], branch.to));
+  return commit(session, takeResult(book, system, section, session.state, pending.roll, pending.base ? [] : (branch.effects ?? []), branch.to));
 }
 
 /**
@@ -633,7 +707,7 @@ function takeResult(
   const state = cloneState(start);
   state.rolls = recordRoll(state, roll);
   state.pending = null;
-  const wounded = applyTracked(state, system, effects);
+  const wounded = applyLive(state, system, withIgnored(effects, []));
   if (woundedOut(section, wounded)) return wounded;
   return moveOn(book, system, state, effects, to);
 }
@@ -652,7 +726,7 @@ export function skipTest(session: Session, book: Book, system: SystemDef): Sessi
   const branch = test.failure;
   // P41: a skip takes the fail result, so its price is charged, as a fail would be.
   if (branch?.to !== undefined) return commit(session, moveOn(book, system, session.state, branch.effects ?? [], branch.to));
-  const state = applyTracked(session.state, system, branch?.effects ?? []);
+  const state = applyLive(session.state, system, withIgnored(branch?.effects ?? [], []));
   state.fight = { sectionId: section.id, test: "skipped", ticked: fightFor(session.state, section.id)?.ticked ?? [] };
   return commit(session, beforeRoundOne(book, system, section, state));
 }
@@ -707,7 +781,8 @@ export function rollCombatRound(session: Session, book: Book, system: SystemDef,
   if (edgeNow(section, session.state) === "disadvantage") autoReroll(faces, rerolls, (face) => face === 1 || face === 2, "disadvantage", parsed.sides, rng);
   // Scanned after Disadvantage, so a 6 that Disadvantage rolled is the first 6 too.
   if (session.state.weapon === "two-handed") autoReroll(faces, rerolls, (face) => face === 6, "two-handed", parsed.sides, rng);
-  const roll = judgeRound(session.state, combat, faces, rerolls);
+  if (fightFor(session.state, section.id)?.hookDue !== undefined) throw new Error("Take the test for this Wound first.");
+  const roll = judgeRound(session.state, combat, faces, rerolls, system);
   const { state, carried } = resolveRound(session.state, section, combat, roll, system);
   return commit(session, state.sectionId === section.id ? state : arrive(book, system, state, carried));
 }
@@ -729,10 +804,10 @@ function autoReroll(
   rerolls.push({ index, from, to, by });
 }
 
-function judgeRound(start: GameState, combat: CombatDef, faces: readonly number[], rerolls: readonly DieReroll[]): RollRecord {
+function judgeRound(start: GameState, combat: CombatDef, faces: readonly number[], rerolls: readonly DieReroll[], system: SystemDef): RollRecord {
   const rolled = rollFaces(parseDice(combat.dice), faces);
-  const stat = start.stats[combat.stat];
-  if (stat === undefined) throw new Error(`Missing stat ${combat.stat}`);
+  // P43: a lasting change counts in a fight too.
+  const stat = effectiveStat(system, start, combat.stat);
   // P39: keyword bonuses count the keywords held as the round is rolled, as on a test (P38).
   const bonus = keywordTerms(combat, start.keywords).reduce((sum, term) => sum + (term.held ? term.amount : 0), 0);
   return {
@@ -765,74 +840,70 @@ function resolveRound(
   }
   state.rolls = recordRoll(state, roll);
   const nextRound = completedRounds(start.pending, section.id) + 1;
-  let carried: ChangedHere | null = null;
   if (!roll.success) {
-    const woundStep: Effect = { op: "adjustStat", stat: combat.wound.stat, by: -combat.wound.amount };
-    const wounded = applyEffects(state, system, [woundStep]);
-    const left = wounded.stats[combat.wound.stat];
     const fight = fightFor(state, section.id);
-    const hook = combat.onFirstWound?.effects ?? [];
-    // P42: the first Wound in a poison fight also takes its steps, after the Wound, and only if the
-    // player survives it. Later Wounds in the same fight take nothing more.
-    if (hook.length > 0 && !fight?.firstWound && left !== undefined && left > combat.wound.defeatAtOrBelow) {
-      const fresh = cloneState(state);
-      fresh.changed = null;
-      const taken = applyTracked(fresh, system, [woundStep, ...hook]);
-      const own = taken.changed ?? emptyChanged(section.id);
-      if (!own.notes.includes("poisonedByFirstWound")) own.notes.push("poisonedByFirstWound");
-      carried = own;
-      const before = state.changed && state.changed.sectionId === section.id ? state.changed : null;
-      taken.changed = joinChanged(before, own);
-      taken.fight = {
-        ...(fight ?? { sectionId: section.id, ticked: [] }),
-        firstWound: { round: nextRound, talent: (taken.stats.talent ?? 0) - (state.stats.talent ?? 0), before },
-      };
-      state = taken;
-    } else state = wounded;
+    if (roll.armour && canIgnore(state.armour) && state.armour) {
+      // P43: the player ignores this round's Wound with armour. Nothing else a Wound does happens.
+      state.armour = { ...state.armour, left: state.armour.left - 1 };
+    } else {
+      const woundStep: Effect = { op: "adjustStat", stat: combat.wound.stat, by: -combat.wound.amount };
+      const wounded = applyEffects(state, system, [woundStep]);
+      const left = wounded.stats[combat.wound.stat];
+      const alive = left !== undefined && left > combat.wound.defeatAtOrBelow;
+      const hook = combat.onFirstWound?.effects ?? [];
+      state = wounded;
+      // P42: the first Wound in a poison fight also takes its steps, after the Wound, and only if the
+      // player survives it. Later Wounds in the same fight take nothing more. P43: the fight card says what
+      // it took; Changed here does not.
+      if (hook.length > 0 && !fight?.firstWound && alive) {
+        const taken = applyLive(state, system, hook);
+        taken.fight = {
+          ...(fight ?? { sectionId: section.id, ticked: [] }),
+          firstWound: { round: nextRound, talent: (taken.stats.talent ?? 0) - (state.stats.talent ?? 0), before: state.changed },
+        };
+        state = taken;
+      }
+      const onWound = combat.onWound;
+      if (onWound && alive) {
+        const now = fightFor(state, section.id) ?? { sectionId: section.id, ticked: [] };
+        // P43: a test for this Wound; the next round waits for it.
+        if (onWound.test && !(onWound.once && (now.hooks ?? []).length > 0)) state.fight = { ...now, hookDue: nextRound };
+        // P43: the first Wound ends the fight and opens its choice.
+        if (onWound.turnTo !== undefined) state.fight = { ...(fightFor(state, section.id) ?? now), woundEnded: nextRound };
+      }
+    }
   }
+  const after = fightFor(state, section.id);
   const wound = state.stats[combat.wound.stat];
   if (wound !== undefined && wound <= combat.wound.defeatAtOrBelow) {
     // With no defeat section, the player stays here and the adventure is over.
     state.sectionId = combat.defeatSection ?? section.id;
     state.pending = null;
-  } else if (nextRound >= combat.rounds) {
-    // P37: a win's steps, such as a ticked box, apply as the fight is won, in the same turn.
-    state = applyEffects(state, system, combat.win?.effects ?? []);
+  } else if (after?.woundEnded === nextRound) {
+    // P43: the fight is over on this section; the Wound's choice is open.
     state.pending = null;
-    if (combat.then !== undefined) state.sectionId = combat.then;
-    else {
-      // P39: the win stays here, marked, and opens the section's choices.
-      state.fight = { ...(fightFor(state, section.id) ?? { sectionId: section.id, ticked: [] }), won: true };
-    }
+  } else if (after?.hookDue === nextRound) {
+    // P43: the round is counted, and the fight waits for the Wound's test, even after the last round.
+    state.pending = { kind: "combat", sectionId: section.id, round: nextRound };
+  } else if (nextRound >= combat.rounds) {
+    state = winFight(state, section, combat, system);
   } else {
     const pending: PendingCombat = { kind: "combat", sectionId: section.id, round: nextRound };
     state.pending = pending;
   }
-  return { state, carried: state.sectionId === section.id ? null : carried };
+  return { state, carried: null };
 }
 
-/** P42: two Changed here records on one visit, joined: amounts added, flags and lists kept in order. */
-function joinChanged(first: ChangedHere | null, second: ChangedHere): ChangedHere {
-  if (!first) return structuredClone(second);
-  const joined = structuredClone(first);
-  joined.gold += second.gold;
-  joined.talent += second.talent;
-  joined.vitality += second.vitality;
-  if (second.short) joined.short = second.short;
-  if (second.talentFloor) joined.talentFloor = true;
-  if (second.talentCeiling) joined.talentCeiling = true;
-  if (second.vitalityCeiling) joined.vitalityCeiling = true;
-  for (const stat of ["talent", "vitality"] as const) {
-    const given = stat === "talent" ? "talentGiven" : "vitalityGiven";
-    const more = second[given];
-    if (more !== undefined) joined[given] = Math.max(0, first[stat]) + more;
-    else if (joined[given] !== undefined && second[stat] > 0) joined[given] += second[stat];
+/** P37: a win's steps, such as a ticked box, apply as the fight is won, in the same turn. */
+function winFight(start: GameState, section: Section, combat: CombatDef, system: SystemDef): GameState {
+  const state = applyEffects(start, system, combat.win?.effects ?? []);
+  state.pending = null;
+  if (combat.then !== undefined) state.sectionId = combat.then;
+  else {
+    // P39: the win stays here, marked, and opens the section's choices.
+    state.fight = { ...(fightFor(state, section.id) ?? { sectionId: section.id, ticked: [] }), won: true };
   }
-  if (second.talentAsked !== undefined) joined.talentAsked = Math.max(0, -first.talent) + second.talentAsked;
-  else if (joined.talentAsked !== undefined && second.talent < 0) joined.talentAsked += -second.talent;
-  joined.items.push(...second.items);
-  for (const note of second.notes) if (!joined.notes.includes(note)) joined.notes.push(note);
-  return joined;
+  return state;
 }
 
 /**
@@ -854,15 +925,23 @@ export function combatRoundStart(session: Session, book: Book, system: SystemDef
   const fortunes = (last.rerolls ?? []).filter((entry) => entry.by === "fortune").length;
   const giveBack: Effect[] = [];
   if (fortunes > 0) giveBack.push({ op: "adjustStat", stat: system.fortuneStat, by: system.fortuneRerollCost * fortunes });
-  if (!last.success) giveBack.push({ op: "adjustStat", stat: combat.wound.stat, by: combat.wound.amount });
+  if (!last.success && !last.armour) giveBack.push({ op: "adjustStat", stat: combat.wound.stat, by: combat.wound.amount });
   state = applyEffects(state, system, giveBack);
+  // P43: a Wound ignored with armour gives back the use of its protection.
+  if (!last.success && last.armour && state.armour) state.armour = { ...state.armour, left: Math.min(ARMOUR_RATING[state.armour.kind], state.armour.left + 1) };
   // P42: the round took the fight's first-Wound steps: give back the Talent, and the record before them.
   const fight = fightFor(state, section.id);
+  if (fight && (fight.hooks ?? []).some((entry) => entry.round === pending.round)) throw new Error("This Wound's test is taken, so the round is settled.");
   const first = fight?.firstWound;
   if (fight && first && first.round === pending.round) {
     if (first.talent !== 0) state = applyEffects(state, system, [{ op: "adjustStat", stat: "talent", by: -first.talent }]);
     state.changed = first.before;
     const { firstWound: _taken, ...rest } = fight;
+    state.fight = rest;
+  }
+  const now = fightFor(state, section.id);
+  if (now && now.hookDue === pending.round) {
+    const { hookDue: _due, ...rest } = now;
     state.fight = rest;
   }
   state.pending = pending.round > 1 ? { kind: "combat", sectionId: section.id, round: pending.round - 1 } : null;
@@ -923,6 +1002,68 @@ export function rerollFinalRound(
   return { bookId: held.bookId, state: state.sectionId === section.id ? state : arrive(book, system, state, carried), undo: held.undo };
 }
 
+/**
+ * P43: Ignore this Wound with armour, on or off, for the current round's Wound. The round is worked out again
+ * from the state before it, so a Wound hook or a Wound to 0 goes with it. Not an undo step.
+ */
+export function toggleRoundArmour(session: Session, book: Book, system: SystemDef, on: boolean): Session {
+  const section = requireSection(book, session.state.sectionId);
+  const combat = section.combat;
+  if (!combat) throw new Error("This section has no combat.");
+  const last = session.state.rolls[lastCombatRoll(session.state.rolls, combat.id)];
+  if (!last) throw new Error("There is no fight round.");
+  const start = combatRoundStart(session, book, system);
+  const roll = armourRoll(last, start, on);
+  const { state } = resolveRound(start, section, combat, roll, system);
+  return { bookId: session.bookId, state: state.sectionId === section.id ? state : arrive(book, system, state), undo: session.undo };
+}
+
+/** P43: the same toggle on a round that ended the fight and is held before the turn (see `rerollFinalRound`). */
+export function toggleFinalRoundArmour(held: Session, start: GameState, book: Book, system: SystemDef, on: boolean): Session {
+  const section = requireSection(book, start.sectionId);
+  const combat = section.combat;
+  if (!combat) throw new Error("This section has no combat.");
+  const last = held.state.rolls[lastCombatRoll(held.state.rolls, combat.id)];
+  if (!last) throw new Error("There is no fight round.");
+  const roll = armourRoll(last, start, on);
+  const { state } = resolveRound(start, section, combat, roll, system);
+  return { bookId: held.bookId, state: state.sectionId === section.id ? state : arrive(book, system, state), undo: held.undo };
+}
+
+function armourRoll(last: RollRecord, start: GameState, on: boolean): RollRecord {
+  if (last.success) throw new Error("This round has no Wound.");
+  if (on && !canIgnore(start.armour)) throw new Error("Your armour has no protection left.");
+  const { armour: _was, ...rest } = last;
+  return on ? { ...rest, armour: true } : rest;
+}
+
+/**
+ * P43: the test a fight asks for after a Wound ("If you Take a Wound, you must successfully Test Occult or
+ * also lose one Talent"). A fail takes its steps now. After the last round, the fight is then won.
+ */
+export function rollWoundTest(session: Session, book: Book, system: SystemDef, rng: Rng, faces?: readonly number[]): Session {
+  const section = requireSection(book, session.state.sectionId);
+  const combat = section.combat;
+  const hook = combat?.onWound?.test;
+  const fight = fightFor(session.state, section.id);
+  const due = fight?.hookDue;
+  if (!combat || !hook || !fight || due === undefined) throw new Error("There is no test for a Wound to take.");
+  const parsed = parseDice(hook.dice);
+  const rolled = faces ? rollFaces(parsed, faces) : rollDice(parsed, rng);
+  const target = targetFor({ stat: hook.stat, ...(hook.skill ? { skill: hook.skill } : {}), ...(hook.modifier ? { modifier: hook.modifier } : {}) }, session.state, system);
+  const success = skillTestSuccess(rolled.faces, rolled.total, target);
+  const roll: RollRecord = { id: `${combat.id}-wound-test`, label: hook.label, dice: hook.dice, faces: rolled.faces, total: rolled.total, success };
+  let state = cloneState(session.state);
+  state.rolls = recordRoll(state, roll);
+  const stat = hook.failure.find((effect) => effect.op === "adjustStat")?.op === "adjustStat" ? (hook.failure.find((effect) => effect.op === "adjustStat") as { stat: string }).stat : "talent";
+  const before = state.stats[stat] ?? 0;
+  if (!success) state = applyLive(state, system, hook.failure);
+  const { hookDue: _due, ...rest } = fight;
+  state.fight = { ...rest, hooks: [...(rest.hooks ?? []), { round: due, roll, before, after: state.stats[stat] ?? 0 }] };
+  if (due >= combat.rounds) state = winFight(state, section, combat, system);
+  return commit(session, state.sectionId === section.id ? state : arrive(book, system, state));
+}
+
 /** Checks a Fortune or Advantage re-roll and returns the round's roll with that die replaced. */
 function rerolledRound(
   section: Section,
@@ -951,7 +1092,7 @@ function rerolledRound(
   const faces = last.faces.slice();
   const from = faces[index] ?? 0;
   faces[index] = nextFace;
-  return judgeRound(start, combat, faces, [...(last.rerolls ?? []), { index, from, to: nextFace, by }]);
+  return judgeRound(start, combat, faces, [...(last.rerolls ?? []), { index, from, to: nextFace, by }], system);
 }
 
 /**
@@ -1035,6 +1176,233 @@ export function adjustSheet(session: Session, book: Book, system: SystemDef, wha
   const from = session.state;
   state.edits = { sectionId: section.id, from: { talent: sheetValue(from, "talent"), vitality: sheetValue(from, "vitality"), gold: from.gold } };
   return commit(session, state);
+}
+
+/** P43: why an offer can't be paid for now, every reason in order. Empty when it can. */
+export type OfferBlock =
+  | { kind: "gold"; have: number; need: number }
+  | { kind: "noArmour" }
+  | { kind: "armourKind"; worn: ArmourKind; only: ArmourKind[] }
+  | { kind: "armourFull" }
+  | { kind: "atMax"; stat: string; max: number }
+  | { kind: "limit"; limit: number };
+
+export function offerBlocks(system: SystemDef, state: GameState, offer: Offer, paidHere: number): OfferBlock[] {
+  const blocks: OfferBlock[] = [];
+  if (state.gold < offer.price) blocks.push({ kind: "gold", have: state.gold, need: offer.price });
+  if (offer.limit !== undefined && paidHere >= offer.limit) blocks.push({ kind: "limit", limit: offer.limit });
+  const repair = offer.effects.find((effect) => effect.op === "armourRepair");
+  if (repair && repair.op === "armourRepair") {
+    if (!state.armour) blocks.push({ kind: "noArmour" });
+    else if (repair.only && !repair.only.includes(state.armour.kind)) blocks.push({ kind: "armourKind", worn: state.armour.kind, only: [...repair.only] });
+    else if (state.armour.left >= ARMOUR_RATING[state.armour.kind]) blocks.push({ kind: "armourFull" });
+  }
+  const raises = offer.effects.filter((effect) => (effect.op === "adjustStat" && effect.by > 0) || effect.op === "restoreMax");
+  if (raises.length > 0 && !repair) {
+    const full = raises.every((effect) => {
+      const stat = effect.op === "adjustStat" || effect.op === "restoreMax" ? effect.stat : "";
+      return (state.stats[stat] ?? 0) >= sheetBounds(system, state, stat as SheetValue).max;
+    });
+    if (full) {
+      for (const effect of raises) {
+        const stat = effect.op === "adjustStat" || effect.op === "restoreMax" ? effect.stat : "";
+        blocks.push({ kind: "atMax", stat, max: sheetBounds(system, state, stat as SheetValue).max });
+      }
+    }
+  }
+  return blocks;
+}
+
+/**
+ * P43, Pay here: pays for one offer on this section. The first payment on a visit is a turn (one undo step);
+ * later payments edit that step, so Undo turn takes back every payment made here. Offers repeat until gold,
+ * a maximum or a limit stops them.
+ */
+export function payOffer(session: Session, book: Book, system: SystemDef, offerId: string): Session {
+  const section = requireSection(book, session.state.sectionId);
+  const offer = section.offers?.find((entry) => entry.id === offerId);
+  if (!offer) throw new Error("That offer is not here.");
+  if (session.state.forced) throw new Error("This section's jump must be taken.");
+  if (adventureOver(book, session.state)) throw new Error("The adventure is over.");
+  const paid = session.state.paid?.sectionId === section.id ? session.state.paid : null;
+  const count = paid?.counts[offer.id] ?? 0;
+  if (offerBlocks(system, session.state, offer, count).length > 0) throw new Error("This can't be paid for now.");
+  const state = applyLive(session.state, system, withIgnored([{ op: "adjustGold", by: -offer.price }, ...offer.effects], []));
+  state.paid = { sectionId: section.id, counts: { ...(paid?.counts ?? {}), [offer.id]: count + 1 }, from: paid?.from ?? sheetBase(session.state) };
+  if (paid) return { bookId: session.bookId, state, undo: session.undo };
+  return commit(session, state);
+}
+
+/** P43: the series test's rolls so far count enough tests (a ticked spell box counts as one passed). */
+export function seriesDone(section: Section, state: GameState): boolean {
+  const series = section.seriesTest;
+  if (!series) return true;
+  const here = state.series?.sectionId === section.id ? state.series : null;
+  return here !== null && here.rolls.length >= seriesRollsNeeded(section, state);
+}
+
+/** P43: how many rolls the series test needs: one fewer while the spell box is ticked. */
+export function seriesRollsNeeded(section: Section, state: GameState): number {
+  const series = section.seriesTest;
+  if (!series) return 0;
+  const cast = series.canCast ? conditionHolds({ op: "canCast", spell: series.canCast.spell }, state) : false;
+  return Math.max(0, series.times - (cast ? 1 : 0));
+}
+
+/** P43: the Wounds the series test gives for these rolls. */
+export function seriesWounds(section: Section, rolls: readonly RollRecord[]): number {
+  const series = section.seriesTest;
+  if (!series) return 0;
+  const fails = rolls.filter((roll) => !roll.success).length;
+  return series.woundsByFails[Math.min(fails, series.woundsByFails.length - 1)] ?? 0;
+}
+
+function seriesSettle(section: Section, system: SystemDef, state: GameState): GameState {
+  const series = section.seriesTest;
+  const here = state.series;
+  if (!series || !here) return state;
+  let next = fromBase(state, here.base, system.fortuneStat);
+  if (here.rolls.length >= seriesRollsNeeded(section, state)) {
+    const count = seriesWounds(section, here.rolls);
+    if (count > 0) next = applyLive(next, system, withIgnored([{ op: "wound", count, ...(series.ignoresArmour ? { ignoresArmour: true as const } : {}) }], []));
+  }
+  next.series = here;
+  return next;
+}
+
+/** P43: rolls the next test of the series. Once every test is taken, its Wounds apply. One undo step a roll. */
+export function rollSeries(session: Session, book: Book, system: SystemDef, rng: Rng, faces?: readonly number[]): Session {
+  const section = requireSection(book, session.state.sectionId);
+  const series = section.seriesTest;
+  if (!series) throw new Error("This section has no series test.");
+  if (session.state.forced) throw new Error("This section's jump must be taken.");
+  if (seriesDone(section, session.state)) throw new Error("Every test is taken.");
+  const here = session.state.series?.sectionId === section.id ? session.state.series : null;
+  const test: TestDef = { id: series.id, label: series.label, dice: series.dice, stat: series.stat, ...(series.skill ? { skill: series.skill } : {}) };
+  const roll = judgeTest(session, test, system, rng, faces);
+  const state = cloneState(session.state);
+  state.series = { sectionId: section.id, rolls: [...(here?.rolls ?? []), roll], selected: null, base: here?.base ?? sheetBase(session.state) };
+  state.rolls = recordRoll(state, roll);
+  return commit(session, seriesSettle(section, system, state));
+}
+
+/** P43: chooses a die of the series test's last roll for Fortune. Not an undo step. */
+export function selectSeriesDie(session: Session, index: number): Session {
+  const here = session.state.series;
+  const last = here?.rolls[here.rolls.length - 1];
+  if (!here || !last || index < 0 || index >= last.faces.length) return session;
+  const state = cloneState(session.state);
+  state.series = { ...here, selected: here.selected === index ? null : index };
+  return { bookId: session.bookId, state, undo: session.undo };
+}
+
+/** P43: spends Fortune to re-roll the selected die of the series test's last roll; the Wounds are worked out again. */
+export function rerollSeriesDie(session: Session, book: Book, system: SystemDef, rng: Rng, face?: number): Session {
+  const section = requireSection(book, session.state.sectionId);
+  const series = section.seriesTest;
+  const here = session.state.series;
+  const last = here?.rolls[here.rolls.length - 1];
+  if (!series || !here || !last || here.selected === null) throw new Error("There is no die to re-roll.");
+  const fortune = session.state.stats[system.fortuneStat] ?? 0;
+  if (fortune < system.fortuneRerollCost) throw new Error("Not enough Fortune.");
+  const parsed = parseDice(series.dice);
+  const faces = last.faces.slice();
+  faces[here.selected] = face === undefined ? rollDie(parsed.sides, rng) : face;
+  const rolled = rollFaces(parsed, faces);
+  const test: TestDef = { id: series.id, label: series.label, dice: series.dice, stat: series.stat, ...(series.skill ? { skill: series.skill } : {}) };
+  const success = skillTestSuccess(rolled.faces, rolled.total, targetFor(test, fromBase(session.state, here.base, system.fortuneStat), system));
+  let state = applyEffects(session.state, system, [{ op: "adjustStat", stat: system.fortuneStat, by: -system.fortuneRerollCost }]);
+  state.series = { ...here, selected: null, rolls: [...here.rolls.slice(0, -1), { ...last, faces: rolled.faces, total: rolled.total, success }] };
+  state = seriesSettle(section, system, state);
+  return commit(session, state);
+}
+
+/**
+ * P43: ticks or clears a stand-in spell box on this section ("I can cast a swim spell."). Only before the
+ * section's series test or test is rolled. Not an undo step.
+ */
+export function tickCast(session: Session, book: Book, spell: string, ticked: boolean): Session {
+  const section = requireSection(book, session.state.sectionId);
+  const known = section.seriesTest?.canCast?.spell === spell || section.castInstead?.spell === spell;
+  if (!known || session.state.pending) return session;
+  if (session.state.series?.sectionId === section.id && session.state.series.rolls.length > 0) return session;
+  const now = session.state.cast?.sectionId === section.id ? session.state.cast.spells : [];
+  const spells = now.filter((entry) => entry !== spell);
+  if (ticked) spells.push(spell);
+  const state = cloneState(session.state);
+  state.cast = spells.length > 0 ? { sectionId: section.id, spells } : null;
+  return { bookId: session.bookId, state, undo: session.undo };
+}
+
+/**
+ * P43: armour, set on the Full sheet: None, Light, Medium or Heavy. New armour has its full protection.
+ * Not while a test, fight or series test is under way. One undo step.
+ */
+export function setArmour(session: Session, kind: ArmourKind | null): Session {
+  if (armourLocked(session.state)) throw new Error("Finish the current test or fight first.");
+  if ((session.state.armour?.kind ?? null) === kind) return session;
+  const state = cloneState(session.state);
+  state.armour = kind ? { kind, left: ARMOUR_RATING[kind] } : null;
+  return commit(session, state);
+}
+
+/** P43: armour can't change while a result, round, payment or series test is held on this section. */
+export function armourLocked(state: GameState): boolean {
+  return state.pending !== null || (state.series !== null && state.series.rolls.length > 0) || state.paid !== null || (state.changed?.more?.ignored ?? []).length > 0;
+}
+
+/** P43: puts a lasting change's item away, or uses it again ("Put the orb away"). Not an undo step. */
+export function setLastingOff(session: Session, id: string, off: boolean): Session {
+  const entry = session.state.lasting.find((item) => item.id === id);
+  if (!entry || entry.endsAt !== "manual" || Boolean(entry.off) === off) return session;
+  const state = cloneState(session.state);
+  state.lasting = state.lasting.map((item) => {
+    if (item.id !== id) return item;
+    if (off) return { ...item, off: true as const };
+    const { off: _off, ...rest } = item;
+    return rest;
+  });
+  return { bookId: session.bookId, state, undo: session.undo };
+}
+
+/** P43: the Wounds this section's arrival steps gave that armour could ignore, in order. 0 on a held visit. */
+export function arrivalArmourWounds(section: Section, state: GameState): number {
+  if (state.forced || state.changed?.sectionId !== section.id) return 0;
+  return armourWoundCount(section.enter?.effects ?? []);
+}
+
+/**
+ * P43: Ignore this Wound with armour for one Wound taken on arrival: Vitality comes back and a use of the
+ * protection is spent, or the other way. Not an undo step.
+ */
+export function toggleArrivalWound(session: Session, book: Book, system: SystemDef, index: number, on: boolean): Session {
+  const section = requireSection(book, session.state.sectionId);
+  if (index < 0 || index >= arrivalArmourWounds(section, session.state)) throw new Error("There is no such Wound.");
+  const changed = session.state.changed;
+  if (!changed) throw new Error("There is no such Wound.");
+  const ignored = changed.more?.ignored ?? [];
+  if (ignored.includes(index) === on) return session;
+  const state = cloneState(session.state);
+  const armour = state.armour;
+  const vitality = state.stats[VITALITY] ?? 0;
+  const max = sheetBounds(system, state, "vitality").max;
+  const record = state.changed ?? emptyChanged(section.id);
+  const more = moreFor(record);
+  if (on) {
+    if (!armour || !canIgnore(armour) || vitality >= max) throw new Error("Your armour has no protection left.");
+    state.armour = { ...armour, left: armour.left - 1 };
+    state.stats[VITALITY] = vitality + 1;
+    record.vitality += 1;
+    more.ignored = [...ignored, index].sort((a, b) => a - b);
+  } else {
+    if (!armour) throw new Error("There is no armour.");
+    state.armour = { ...armour, left: armour.left + 1 };
+    state.stats[VITALITY] = Math.max(0, vitality - 1);
+    record.vitality -= 1;
+    more.ignored = ignored.filter((entry) => entry !== index);
+  }
+  state.changed = record;
+  return { bookId: session.bookId, state, undo: session.undo };
 }
 
 export function currentSection(book: Book, session: Session): Section {

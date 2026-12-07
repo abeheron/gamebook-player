@@ -59,13 +59,13 @@ const FLOOR = 2;
 const line = (session: Session) => (session.state.changed ? reasonString(changedLine(session.state.changed, FLOOR) ?? { lead: "", name: "", tail: "" }) : "");
 
 describe("P41 gold and Talent in play (original sample: The Salt Marsh)", () => {
-  it("pays on arrival, notes Gold +12, and a pass adds 3 to the same line", () => {
+  it("pays on arrival and notes Gold +12; a pass adds 3 live on the test card, not on Changed here (P43)", () => {
     const at = walk(marsh(), "reed-cutter");
     expect(at.state.gold).toBe(22);
     expect(line(at)).toBe("Gold +12.");
     const passed = holdTestRoll(at, p41Book, demoSystem, Math.random, [2, 3]);
     expect(passed.state.gold).toBe(25);
-    expect(line(passed)).toBe("Gold +15.");
+    expect(line(passed)).toBe("Gold +12.");
     // A roll is its own turn; a second Undo takes back the arrival.
     expect(line(undo(passed))).toBe("Gold +12.");
     expect(undo(undo(passed)).state).toMatchObject({ sectionId: "355", gold: 10, changed: null });
@@ -76,7 +76,7 @@ describe("P41 gold and Talent in play (original sample: The Salt Marsh)", () => 
     expect(failed.state.gold).toBe(22);
     const passed = rerollTestDie(failed, p41Book, demoSystem, 0, fixed(1), 1);
     expect(passed.state.gold).toBe(25);
-    expect(line(passed)).toBe("Gold +15.");
+    expect(line(passed)).toBe("Gold +12.");
     expect(passed.state.stats.fortune).toBe(2);
     const back = rerollTestDie(passed, p41Book, demoSystem, 1, fixed(6), 6);
     expect(back.state.pending?.kind === "test" && back.state.pending.roll.success).toBe(true);
@@ -104,19 +104,19 @@ describe("P41 gold and Talent in play (original sample: The Salt Marsh)", () => 
     const rich = walk(marsh(), "reed-cutter", "take-pay", "back", "punt-yard");
     expect(visibleChoices(section("362"), rich.state).map((choice) => choice.id)).toEqual(["hire", "leave"]);
     const hired = walk(rich, "hire");
-    // P42: the price the turn paid is reported on the section it lands on.
-    expect(hired.state).toMatchObject({ sectionId: "363", gold: 2, changed: { sectionId: "363", gold: -20 } });
+    // P43: a choice that pays and leaves at once is not repeated as Changed here on the next section.
+    expect(hired.state).toMatchObject({ sectionId: "363", gold: 2 });
+    expect(hired.state.changed?.gold ?? 0).toBe(0);
   });
 
   it("a drain above the floor reads Talent −1; at 2 it stays at 2 and says so", () => {
     const drained = holdTestRoll(walk(marsh(), "smokehouse"), p41Book, demoSystem, Math.random, [6, 6]);
     expect(drained.state.stats.talent).toBe(8);
-    expect(line(drained)).toBe("Talent −1.");
+    // P43: the test card says it, live; the same section's Changed here does not repeat it.
+    expect(line(drained)).toBe("");
     const floored = holdTestRoll(walk(marsh(), "smokehouse-fever"), p41Book, demoSystem, Math.random, [6, 6]);
     expect(floored.state.stats.talent).toBe(2);
-    // P42: the choice's −7 is reported on arrival, so the drain at the floor reads as what the text asked for.
-    expect(floored.state.changed).toMatchObject({ talent: -7, talentAsked: 8 });
-    expect(line(floored)).toBe("Talent −7 (the text asked for 8, Talent stops at 2).");
+    expect(floored.state.changed).toBeNull();
     expect(adventureOver(p41Book, floored.state)).toBe(false);
     expect(demoSystem.stats.find((stat) => stat.id === "talent")?.min).toBe(2);
   });
@@ -225,10 +225,11 @@ describe("P41 gold and Talent in play (original sample: The Salt Marsh)", () => 
     expect(held.state.gold).toBe(30);
     const taken = acceptTest(held, book, demoSystem);
     expect(taken.state.gold).toBe(15);
-    expect(line(taken)).toBe("Gold −15.");
+    // P43: the fight section's Changed here does not repeat what the test card says.
+    expect(line(taken)).toBe("");
     const skipped = skipTest(start, book, demoSystem);
     expect(skipped.state.gold).toBe(10);
-    expect(line(skipped)).toBe("Gold −20.");
+    expect(line(skipped)).toBe("");
   });
 
   it("validates goldAtLeast from 1 to 9999 and an addItem advantage flag", () => {

@@ -176,6 +176,16 @@ function effectWords(effect: Effect, system: SystemDef, woundStat: string): stri
       return `gain the keyword ${effect.label}`;
     case "tick":
       return `tick ${effect.label}`;
+    case "wound":
+      return effect.count === 1 ? "take a Wound" : `take ${effect.count} Wounds`;
+    case "armourDamage":
+      return "damage your armour";
+    case "armourRepair":
+      return "repair your armour";
+    case "restoreMax":
+      return `restore ${statLabel(system, effect.stat)} to its maximum`;
+    case "lasting":
+      return `${effect.by < 0 ? "lose" : "gain"} ${Math.abs(effect.by)} ${statLabel(system, effect.stat)} ${effect.label}`;
     default: {
       const unreachable: never = effect;
       return String(unreachable);

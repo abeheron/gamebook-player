@@ -254,6 +254,8 @@ export function blockedBecause(condition: Condition, testName = "Talent"): strin
       return "A sample stat is too low.";
     case "goldAtLeast":
       return `You need ${condition.value} gold.`;
+    case "canCast":
+      return "Tick the spell box above if you can cast it.";
     case "all": {
       const failed = condition.conditions.find((entry) => entry.op === "testFailed");
       return failed ? failOnlyReason(testName) : "Not every sample requirement is met.";
@@ -496,4 +498,123 @@ export function moveOnStakesLine(
   if (drainsOnly && floor.at) return `${head} Talent stays at ${floor.value}, the lowest it can go. Take the turn below.`;
   if (words.length === 0) return `${head} Nothing changes. Take the turn below.`;
   return `${head} ${capital(words.join(" and "))} when you take the turn below.`;
+}
+
+/**
+ * P43: one change a result made, live on the card that caused it: "You lose 1 Talent: Talent 9 → 8." The
+ * stat and its values are the bold part. `asked` is what the text asked for, signed; `from` and `to` are what
+ * the sheet did. The floor and the maximum reuse P41's and P42's wording.
+ */
+export interface LiveChange {
+  stat: "talent" | "vitality" | "gold";
+  label: string;
+  from: number;
+  to: number;
+  asked: number;
+}
+
+export function liveChangeLine(change: LiveChange, floor: number, max: number): ReasonText {
+  const { label, from, to, asked } = change;
+  const moved = to - from;
+  const name = `${label} ${from} → ${to}`;
+  if (change.stat === "gold") {
+    if (asked >= 0) return { lead: `You gain ${asked} gold: `, name, tail: "." };
+    if (moved > asked) return { lead: `You pay ${-moved} gold: `, name, tail: ` (the text asked for ${-asked}, you had ${from}).` };
+    return { lead: `You pay ${-asked} gold: `, name, tail: "." };
+  }
+  if (asked < 0) {
+    if (moved === 0) return { lead: "", name: `${label} stays at ${floor}`, tail: ", the lowest it can go." };
+    if (moved > asked) return { lead: `You lose ${-moved} ${label}: `, name, tail: ` (the text asked for ${-asked}, ${label} stops at ${floor}).` };
+    return { lead: `You lose ${-asked} ${label}: `, name, tail: "." };
+  }
+  if (moved === 0) return { lead: "", name: `${label} stays at ${max}`, tail: ", its maximum." };
+  if (moved < asked) return { lead: `You gain ${moved} ${label}: `, name, tail: ` (the text gave ${asked}, ${label} stops at ${max}).` };
+  return { lead: `You gain ${asked} ${label}: `, name, tail: "." };
+}
+
+/** P43: "You take 1 Wound: Vitality 3 → 2." A Wound the text says ignores armour says so. */
+export function woundLine(count: number, from: number, to: number, ignoresArmour: boolean): ReasonText {
+  const lead = `You take ${count} ${count === 1 ? "Wound" : "Wounds"}: `;
+  const tail = ignoresArmour ? (count === 1 ? ". This Wound ignores armour." : ". These Wounds ignore armour.") : ".";
+  return { lead, name: `Vitality ${from} → ${to}`, tail };
+}
+
+/** P43: the label on the armour toggle, the same in both states. */
+export const IGNORE_WOUND_LABEL = "Ignore this Wound with armour";
+
+function uses(count: number): string {
+  return count === 1 ? "1 use" : `${count} uses`;
+}
+
+/** P43: under the toggle while it is off: what the armour can do and the uses it has left. */
+export function armourOffLine(kind: string, rating: number, left: number): ReasonText {
+  return {
+    lead: "Your ",
+    name: kind,
+    tail: ` armour can ignore a Wound up to ${rating} ${rating === 1 ? "time" : "times"} in an adventure. It has ${uses(left)} left.`,
+  };
+}
+
+/** P43: beside the toggle once it is on. */
+export function armourOnLine(kind: string, left: number): ReasonText {
+  return { lead: "This Wound is ignored. Your ", name: kind, tail: ` armour has ${uses(left)} left.` };
+}
+
+/** P43: worn armour with no protection left gets no toggle, only this line. */
+export const ARMOUR_SPENT_LINE = "Your armour has no protection left, so it can't ignore this Wound.";
+
+/** P43: how a result line ends: the turn below, or the choices below (a result that stays here). */
+export function thenLine(moves: boolean): string {
+  return moves ? "Then take the turn below." : "Then choose below.";
+}
+
+/** P43: the sheet's Armour row. */
+export function armourRow(kind: string, left: number, rating: number): ReasonText {
+  return { lead: "", name: kind, tail: ` · ${left} of ${rating} protection left${left === 0 ? " (needs repair)" : ""}.` };
+}
+
+/** P43: "Talent −1 until you leave by the yard door (§407)." for Changed here and In effect. */
+export function lastingName(statName: string, by: number): string {
+  return `${statName} ${signed(by)}`;
+}
+
+export function lastingWhen(label: string, endsAt: readonly string[] | "manual"): string {
+  const where = Array.isArray(endsAt) && endsAt.length > 0 ? ` (${endsAt.map((id) => `§${id}`).join(", ")})` : "";
+  return `${capital(label)}${where}.`;
+}
+
+/** P43: Pay here, after a payment: "Paid 5 gold: Vitality +1." */
+export function paidLine(price: number, gives: string): ReasonText {
+  return { lead: price > 0 ? `Paid ${price} gold: ` : "Done: ", name: gives, tail: "." };
+}
+
+/** P43: what an offer gives, as "Vitality +1" or "Talent +2, Vitality +2" or "Armour repaired". */
+export function offerGives(effects: readonly Effect[], statName: (id: string) => string): string {
+  const parts: string[] = [];
+  for (const effect of effects) {
+    if (effect.op === "adjustStat") parts.push(`${statName(effect.stat)} ${signed(effect.by)}`);
+    else if (effect.op === "restoreMax") parts.push(`${statName(effect.stat)} to its maximum`);
+    else if (effect.op === "armourRepair") parts.push("Armour repaired");
+    else if (effect.op === "adjustGold") parts.push(`Gold ${signed(effect.by)}`);
+  }
+  return parts.join(", ");
+}
+
+/** P43: the muted reasons under an offer that can't be paid for now, as one chain. */
+export function offerWhy(
+  blocks: readonly ({ kind: "gold"; have: number; need: number } | { kind: "noArmour" } | { kind: "armourKind"; worn: string; only: string[] } | { kind: "armourFull" } | { kind: "atMax"; stat: string; max: number } | { kind: "limit"; limit: number })[],
+  statName: (id: string) => string,
+): string {
+  const clauses: string[] = [];
+  const sentences: string[] = [];
+  for (const block of blocks) {
+    if (block.kind === "gold") clauses.push(`You have ${block.have} gold and need ${block.need}`);
+    else if (block.kind === "noArmour") clauses.push("you wear no armour to repair");
+    else if (block.kind === "armourKind") clauses.push(`your armour is ${block.worn}; only ${block.only.join(" or ")} can be repaired here`);
+    else if (block.kind === "armourFull") clauses.push("your armour already has all its protection");
+    else if (block.kind === "limit") clauses.push(`this can be paid for ${block.limit === 1 ? "once" : `${block.limit} times`} here`);
+    else sentences.push(`${statName(block.stat)} is already at its maximum, ${block.max}.`);
+  }
+  const first = clauses.map((clause, index) => (index === 0 ? capital(clause) : clause)).join(", and ");
+  return [first ? `${first}.` : "", ...sentences].filter(Boolean).join(" ");
 }
