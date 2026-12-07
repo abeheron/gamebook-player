@@ -36,20 +36,20 @@ test("records P42: Talent lost on arrival, on a test that moves on, to a fight's
   await demoClick(page.getByTestId("undo"));
   await demoClick(page.getByTestId("undo"));
 
-  // §382: the stakes line, a failed roll, Fail → §383, and Talent −1 on the far bank.
+  // §382: the stakes line, a failed roll with Talent −1 live on the card, then Fail → §383.
   await demoClick(page.getByTestId("choice-causeway"));
   await demoClick(page.getByTestId("open-test"));
   await page.getByTestId("test-hint").hover();
   await demoHold(page, 2200);
   await nextFaces(page, 4, 6);
   await demoClick(page.getByTestId("roll-test"));
-  await expect(page.getByTestId("test-hint")).toHaveText("The test failed. You lose 1 Talent when you take the turn below.");
-  await page.getByTestId("test-hint").hover();
+  await expect(page.getByTestId("test-live")).toHaveText("The test failed. You lose 1 Talent: Talent 9 → 8. Then take the turn below.");
+  await page.getByTestId("test-live").hover();
   await demoHold(page, 2400);
   await demoClick(page.getByTestId("destination-fail"));
-  await expect(changed).toHaveText("Changed here: Talent −1.");
-  await changed.hover();
-  await demoHold(page, 2200);
+  // P43: the far bank does not repeat the loss.
+  await expect(page.getByTestId("changed-here")).toHaveCount(0);
+  await demoHold(page, 1600);
   // Back to the post with Talent 9: the turn, the roll, the arrival.
   for (let turn = 0; turn < 3; turn += 1) await demoClick(page.getByTestId("undo"));
   await expect(page.getByTestId("section-title")).toHaveText("The causeway post");
@@ -63,7 +63,7 @@ test("records P42: Talent lost on arrival, on a test that moves on, to a fight's
   await expect(page.getByTestId("combat-first-wound")).toHaveText("Poisoned by the first Wound: Talent −1.");
   await page.getByTestId("combat-first-wound").hover();
   await demoHold(page, 1800);
-  await changed.hover();
+  await page.getByTestId("combat-live").hover();
   await demoHold(page, 2400);
   await demoClick(page.getByTestId("die-1"));
   await nextFaces(page, 1);

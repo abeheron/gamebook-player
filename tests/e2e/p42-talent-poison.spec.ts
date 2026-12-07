@@ -88,28 +88,31 @@ for (const viewport of [
       await expect(vitality(page)).toHaveText("2");
     });
 
-    test("§382 → §383: the stakes line, the failed turn, and Talent −1 reported on the far bank", async ({ page }) => {
+    test("§382 → §383: the stakes line, Talent −1 live on the card, and nothing repeated on the far bank", async ({ page }) => {
       await openMarsh(page);
       await go(page, "causeway", "The slick causeway");
       await page.getByTestId("open-test").click();
       await expect(page.getByTestId("test-hint")).toHaveText("Pass: nothing changes. Fail: you lose 1 Talent. Then take the turn below.");
       await roll(page, 4, 6);
-      await expect(page.getByTestId("test-hint")).toHaveText("The test failed. You lose 1 Talent when you take the turn below.");
-      await expect(talent(page)).toHaveText("9");
+      await expect(page.getByTestId("test-live")).toHaveText("The test failed. You lose 1 Talent: Talent 9 → 8. Then take the turn below.");
+      await expect(talent(page)).toHaveText("8");
       await expect(page.getByTestId("destination-pass")).toBeDisabled();
       await expect(page.getByTestId("destination-fail")).toContainText("Fail → §383");
       await noSidewaysScroll(page);
       await page.getByTestId("destination-fail").click();
       await expect(page.getByTestId("section-title")).toHaveText("The far bank");
-      await expect(changed(page)).toHaveText("Changed here: Talent −1.");
+      // P43: the loss was reported live on the causeway, so the far bank does not repeat it.
+      await expect(page.getByTestId("changed-here")).toHaveCount(0);
       await expect(talent(page)).toHaveText("8");
-      // Undo takes back the turn and its Talent.
+      // Undo takes back the turn; the failed result is held again, live, with its Talent.
       await page.getByTestId("undo").click();
       await expect(page.getByTestId("section-title")).toHaveText("The slick causeway");
-      await expect(talent(page)).toHaveText("9");
+      await expect(talent(page)).toHaveText("8");
+      await page.getByTestId("open-test").click();
+      await expect(page.getByTestId("test-live")).toHaveText("The test failed. You lose 1 Talent: Talent 9 → 8. Then take the turn below.");
     });
 
-    test("§382 at the floor: Talent stays at 2, on the card and on the far bank", async ({ page }) => {
+    test("§382 at the floor: Talent stays at 2, on the card; the far bank does not repeat it", async ({ page }) => {
       await openMarsh(page);
       await go(page, "fever-pools", "The fever-pools");
       await go(page, "to-hedge", "The thorn hedge");
@@ -118,9 +121,9 @@ for (const viewport of [
       await go(page, "causeway", "The slick causeway");
       await page.getByTestId("open-test").click();
       await roll(page, 6, 6);
-      await expect(page.getByTestId("test-hint")).toHaveText("The test failed. Talent stays at 2, the lowest it can go. Take the turn below.");
+      await expect(page.getByTestId("test-live")).toHaveText("The test failed. Talent stays at 2, the lowest it can go. Then take the turn below.");
       await page.getByTestId("destination-fail").click();
-      await expect(changed(page)).toHaveText("Changed here: Talent stays at 2, the lowest it can go.");
+      await expect(page.getByTestId("changed-here")).toHaveCount(0);
     });
 
     test("§385: the stakes line, the first Wound fires once, Fortune and Undo take it back", async ({ page }) => {
@@ -133,9 +136,10 @@ for (const viewport of [
       await fight(page, 6, 6);
       await expect(line).toHaveText("Poisoned by the first Wound: Talent −1.");
       await expect(line.locator("strong")).toHaveText(["Talent −1"]);
-      await expect(changed(page)).toHaveText("Changed here: Talent −1, Vitality −1, poisoned by the first Wound.");
-      await expect(changed(page).locator("strong")).toHaveText(["Talent −1", "Vitality −1"]);
-      await namesOnOneLine(changed(page));
+      // P43: the fight card has the live line; no Changed here on a fight section.
+      await expect(page.getByTestId("changed-here")).toHaveCount(0);
+      await expect(page.getByTestId("combat-live")).toHaveText("You take 1 Wound: Vitality 3 → 2.");
+      await namesOnOneLine(page.getByTestId("combat-live-line"));
       await expect(talent(page)).toHaveText("8");
       await expect(vitality(page)).toHaveText("2");
       await expect(page.getByTestId("combat-formula")).toHaveText("2d6 ≤ Talent 8");
