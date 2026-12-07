@@ -19,7 +19,9 @@ if (wanted("salt-marsh-p39.pdf")) await writePdf("salt-marsh-p39.pdf", "The Salt
 // "Lanternbearer" in the check, which the book's keyword list does not hold.
 // P41: an original draft with gold paid and charged, a gold check on an option, a Talent drain, and §372, whose
 // arrival steps include armour damage the app cannot apply yet.
-for (const name of ["salt-marsh-p40", "salt-marsh-p40-unsure", "salt-marsh-p41"]) {
+// P42: an original draft with Talent lost on arrival (§380), a test whose fail takes Talent and turns on (§382),
+// a fight whose first Wound also takes Talent (§385), a loss Not applied yet (§387) and a restore (§390).
+for (const name of ["salt-marsh-p40", "salt-marsh-p40-unsure", "salt-marsh-p41", "salt-marsh-p42"]) {
   if (wanted(`${name}.pdf`)) await writePdf(`${name}.pdf`, "The Salt Marsh Draft", withStubs(readFileSync(resolve(root, `${name}.txt`), "utf8").split("\f")));
 }
 
