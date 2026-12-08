@@ -567,10 +567,10 @@ export function liveChangeLine(change: LiveChange, floor: number, max: number): 
   return { lead: `You gain ${asked} ${label}: `, name, tail: "." };
 }
 
-/** P43: "You take 1 Wound: Vitality 3 → 2." A Wound the text says ignores armour says so. */
+/** P43: "You take 1 Wound: Vitality 3 → 2." A Wound the text says ignores armour says so ("They ignore armour."). */
 export function woundLine(count: number, from: number, to: number, ignoresArmour: boolean): ReasonText {
   const lead = `You take ${count} ${count === 1 ? "Wound" : "Wounds"}: `;
-  const tail = ignoresArmour ? (count === 1 ? ". This Wound ignores armour." : ". These Wounds ignore armour.") : ".";
+  const tail = ignoresArmour ? (count === 1 ? ". It ignores armour." : ". They ignore armour.") : ".";
   return { lead, name: `Vitality ${from} → ${to}`, tail };
 }
 
@@ -635,6 +635,20 @@ export function offerGives(effects: readonly Effect[], statName: (id: string) =>
   return parts.join(", ");
 }
 
+/** P43: the effect line under an offer's name: "Restores 1 Vitality." or "Light or Medium armour goes back to full protection." */
+export function offerEffect(effects: readonly Effect[], statName: (id: string) => string): string {
+  const parts: string[] = [];
+  for (const effect of effects) {
+    if (effect.op === "adjustStat") parts.push(effect.by > 0 ? `Restores ${effect.by} ${statName(effect.stat)}.` : `${statName(effect.stat)} ${signed(effect.by)}.`);
+    else if (effect.op === "restoreMax") parts.push(`Restores ${statName(effect.stat)} to its maximum.`);
+    else if (effect.op === "armourRepair") {
+      const only = effect.only?.map((kind) => capital(kind));
+      parts.push(only && only.length > 0 ? `${only.join(" or ")} armour goes back to full protection.` : "Your armour goes back to full protection.");
+    } else if (effect.op === "adjustGold") parts.push(`Gold ${signed(effect.by)}.`);
+  }
+  return parts.join(" ");
+}
+
 /** P43: the muted reasons under an offer that can't be paid for now, as one chain. */
 export function offerWhy(
   blocks: readonly ({ kind: "gold"; have: number; need: number } | { kind: "noArmour" } | { kind: "armourKind"; worn: string; only: string[] } | { kind: "armourFull" } | { kind: "atMax"; stat: string; max: number } | { kind: "limit"; limit: number })[],
@@ -649,7 +663,7 @@ export function offerWhy(
     else if (block.kind === "noArmour") clauses.push(["you wear no armour to repair"]);
     else if (block.kind === "armourKind") {
       const only: Part[] = block.only.flatMap((kind, index) => (index === 0 ? [{ b: kind }] : [" or ", { b: kind }]));
-      clauses.push(["your armour is ", { b: block.worn }, "; only ", ...only, " can be repaired here"]);
+      clauses.push(["your armour is ", { b: block.worn }, "; the smith only repairs ", ...only]);
     } else if (block.kind === "armourFull") clauses.push(["your armour already has all its protection"]);
     else if (block.kind === "limit") clauses.push([`this can be paid for ${block.limit === 1 ? "once" : `${block.limit} times`} here`]);
     else sentences.push([{ b: statName(block.stat) }, ` is already at its maximum, ${block.max}.`]);

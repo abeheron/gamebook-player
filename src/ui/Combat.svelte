@@ -61,7 +61,10 @@
     woundTest = null,
     onWoundTest,
     woundEnded = false,
+    woundTurnTo = "",
   }: {
+    /** P43: the first Wound ends this fight and turns here (`onWound.turnTo`); a muted line says so. */
+    woundTurnTo?: string;
     /** P43: what the current round's Wound did, live, with Ignore this Wound with armour. */
     live?: LiveBlock[];
     onLiveToggle?: (index: number, on: boolean) => void;
@@ -233,6 +236,9 @@
     {#if heldBecause}
       <p class="note held-reason" data-testid="fight-held-why"><Reason reason={heldBecause} /></p>
     {:else}
+    {#if woundTurnTo && !muted}
+      <p class="note" data-testid="combat-wound-ends">The first Wound ends this fight and takes you on to <strong>§{woundTurnTo}</strong>.</p>
+    {/if}
     <ul class="rounds" data-testid="combat-round">
       {#each marks as mark, index (index)}
         <li
@@ -250,9 +256,9 @@
       <strong>{summary}</strong>{#if vitality <= 0}<span> · Vitality 0 = defeat</span>{/if}
     </p>
     {/if}
-    {#if (held || woundEnded) && !muted}
+    {#if held && !muted}
       <p class="outcome {defeated ? "lose" : "win"}" role="status" data-testid="combat-outcome">
-        {#if woundEnded}A Wound ends the fight · choose a way on{:else if chooseAfter}You win the fight · choose a way on{:else}{defeated ? `Defeat · turn to §${continueTo}` : `You win the fight · turn to §${continueTo}`}{continueTitle.trim() ? ` · ${continueTitle}` : ""}{/if}
+        {#if chooseAfter}You win the fight · choose a way on{:else}{defeated ? `Defeat · turn to §${continueTo}` : `You win the fight · turn to §${continueTo}`}{continueTitle.trim() ? ` · ${continueTitle}` : ""}{/if}
       </p>
     {/if}
   </div>

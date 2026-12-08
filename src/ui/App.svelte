@@ -40,7 +40,7 @@
   import Sheet from "./Sheet.svelte";
   import SkillTest from "./SkillTest.svelte";
   import { formatSaveClock, noteKind, readSaveHook, SAVING_DELAY_MS, type SettledSave } from "./save-status";
-  import { formulaText, liveChangeLine, offerGives, offerWhy, paidLine, thenLine, woundLine, WON_UNHURT_WHY, WOUND_ENDED_WHY, type ChangedContext } from "./wording";
+  import { formulaText, liveChangeLine, offerEffect, offerGives, offerWhy, paidLine, thenLine, woundLine, WON_UNHURT_WHY, WOUND_ENDED_WHY, type ChangedContext } from "./wording";
   import { allFailedReason, blockedBecause, FAILED_TEST_WHY, FIGHT_OVER_WHY, formulaTerms, gameOverLine, keywordBonusLine, missingKeywordReason, mustGoReason, PICK_TEST_HINT, plainReason, resultTerms, rolledWithLine, sectionTitle, skippedNote, statLabel, testName, testOptionLabel, ticksOnSection, woundHeldHint, woundOverLine, WOUND_HELD_STAKE, WOUND_OVER_WHY, askLine, ADVANTAGE_NOT_APPLIED, changedLine, changedTerms, DIE_TABLE_LINE, goldReason, stakesLine, moveOnStakesLine, byHandLine, firstWoundStakes, firstWoundLine, lowerWhy, MANUAL_OVER_WHY, raiseWhy, wonLine, type ReasonText } from "./wording";
 
   type ViewName = "read" | "sheet" | "test" | "log" | "rules" | "library";
@@ -732,12 +732,11 @@
       const count = paid?.counts[offer.id] ?? 0;
       const blocks = offerBlocks(demoSystem, session.state, offer, count);
       const held = Boolean(forced) || Boolean(arrival) || gameOver;
-      const gives = offerGives(offer.effects, name);
       const total = offerGives(offer.effects.map((effect) => (effect.op === "adjustStat" ? { ...effect, by: effect.by * count } : effect)), name);
       return {
         id: offer.id,
         label: offer.label,
-        gives: `${gives}.`,
+        gives: offerEffect(offer.effects, name),
         button: offer.price > 0 ? `Pay ${offer.price} gold` : "Take it, free",
         available: !held && blocks.length === 0,
         why: held ? null : offerWhy(blocks.map((block) => (block.kind === "armourKind" ? { ...block, worn: ARMOUR_LABEL[block.worn], only: block.only.map((kind) => ARMOUR_LABEL[kind]) } : block)), name),
@@ -1835,6 +1834,7 @@
       woundTest={woundTestView}
       {onWoundTest}
       woundEnded={fightWoundEnded(section, combatSource)}
+      woundTurnTo={section.combat?.onWound?.turnTo ?? ""}
     />
   {/if}
 {/snippet}

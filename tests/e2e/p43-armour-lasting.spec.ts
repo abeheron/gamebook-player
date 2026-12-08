@@ -110,6 +110,8 @@ for (const viewport of [
       await expect(page.getByTestId("pay-stew")).toBeEnabled();
       await expect(page.getByTestId("pay-stew")).toHaveText("Pay 5 gold");
       await expect(page.getByTestId("pay-bed")).toBeDisabled();
+      await expect(page.getByTestId("offer-stew-gives")).toHaveText("Restores 1 Vitality.");
+      await expect(page.getByTestId("offer-bed-gives")).toHaveText("Restores 1 Talent.");
       await expect(page.getByTestId("offer-bed-why")).toHaveText("Talent is already at its maximum, 9.");
       await expect(page.getByTestId("offer-bed-why").locator("strong")).toHaveText("Talent");
       await noSidewaysScroll(page);
@@ -129,7 +131,8 @@ for (const viewport of [
       await go(page, "smithy", "The smith at the Salt Gate");
       await expect(page.getByTestId("pay-repair")).toHaveText("Pay 30 gold");
       await expect(page.getByTestId("pay-repair")).toBeDisabled();
-      await expect(page.getByTestId("offer-repair-why")).toHaveText("You have 10 gold and need 30, and your armour is Heavy; only Light or Medium can be repaired here.");
+      await expect(page.getByTestId("offer-repair-gives")).toHaveText("Light or Medium armour goes back to full protection.");
+      await expect(page.getByTestId("offer-repair-why")).toHaveText("You have 10 gold and need 30, and your armour is Heavy; the smith only repairs Light or Medium.");
       await expect(page.getByTestId("offer-repair-why").locator("strong")).toHaveText(["10", "30", "Heavy", "Light", "Medium"]);
       await noSidewaysScroll(page);
     });
@@ -200,9 +203,13 @@ test.describe("P43 desktop only", () => {
   test("§409: the first Wound ends the fight; the win choice is muted with its reason", async ({ page }) => {
     await openMarsh(page);
     await go(page, "stair-gate", "The stair gate");
+    const woundEnds = page.getByTestId("combat-wound-ends");
+    await expect(woundEnds).toHaveText("The first Wound ends this fight and takes you on to §411.");
+    await expect(woundEnds.locator("strong")).toHaveText("§411");
     await fight(page, 6, 6);
     await expect(page.getByTestId("combat-live")).toHaveText("You take 1 Wound: Vitality 3 → 2.");
-    await expect(page.getByTestId("combat-outcome")).toHaveText("A Wound ends the fight · choose a way on");
+    await expect(woundEnds).toBeVisible();
+    await expect(page.getByTestId("combat-outcome")).toHaveCount(0);
     await expect(page.getByTestId("roll-combat")).toHaveCount(0);
     await expect(page.getByTestId("choice-win")).toBeDisabled();
     await expect(page.getByTestId("choice-why-win")).toHaveText("You took a Wound, so this fight ended before you won.");
@@ -220,7 +227,8 @@ test.describe("P43 desktop only", () => {
     await expect(page.getByTestId("series-result-1")).toHaveText("1 + 1 = 2. Pass.");
     await nextFaces(page, 6, 6);
     await page.getByTestId("roll-series").click();
-    await expect(page.getByTestId("series-live")).toHaveText("You take 2 Wounds: Vitality 3 → 1. These Wounds ignore armour. Then take the turn below.");
+    await expect(page.getByTestId("series-live")).toHaveText("You take 2 Wounds: Vitality 3 → 1. They ignore armour. Then take the turn below.");
+    await expect(page.getByTestId("series-rule")).toContainText("These Wounds ignore armour.");
     await expect(vitality(page)).toHaveText("1");
     await expect(page.getByTestId("ignore-wound-1")).toHaveCount(0);
     await expect(page.getByTestId("changed-here")).toHaveCount(0);

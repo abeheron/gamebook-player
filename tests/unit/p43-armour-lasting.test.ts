@@ -33,7 +33,7 @@ import { validateBook } from "../../src/format/validate";
 import type { Section, Session } from "../../src/format/types";
 import { migrateSave } from "../../src/storage/migrate";
 import { SAVE_VERSION } from "../../src/storage/types";
-import { armourOffLine, armourOnLine, armourRow, liveChangeLine, offerWhy, reasonString, woundLine } from "../../src/ui/wording";
+import { armourOffLine, armourOnLine, armourRow, liveChangeLine, offerEffect, offerGives, offerWhy, reasonString, woundLine } from "../../src/ui/wording";
 
 const fixed = (...faces: number[]) => {
   const queue = faces.map((face) => (face - 0.5) / 6);
@@ -145,7 +145,7 @@ describe("P43 a Wound armour can ignore (§401)", () => {
 
   it("words the live lines and the toggle", () => {
     expect(reasonString(woundLine(1, 3, 2, false))).toBe("You take 1 Wound: Vitality 3 → 2.");
-    expect(reasonString(woundLine(2, 3, 1, true))).toBe("You take 2 Wounds: Vitality 3 → 1. These Wounds ignore armour.");
+    expect(reasonString(woundLine(2, 3, 1, true))).toBe("You take 2 Wounds: Vitality 3 → 1. They ignore armour.");
     expect(reasonString(armourOffLine("Light", 1, 1))).toBe("Your Light armour can ignore a Wound up to 1 time in an adventure. It has 1 use left.");
     expect(reasonString(armourOnLine("Light", 0))).toBe("This Wound is ignored. Your Light armour has 0 uses left.");
     expect(reasonString(liveChangeLine({ stat: "gold", label: "Gold", from: 10, to: 13, asked: 3 }, 2, 12))).toBe("You gain 3 gold: Gold 10 → 13.");
@@ -206,7 +206,12 @@ describe("P43 Pay here (§403, §404)", () => {
     const heavy = walk(setArmour(marsh(), "heavy"), "smithy");
     const repair = section("404").offers![0]!;
     const blocks = offerBlocks(demoSystem, heavy.state, repair, 0);
-    expect(reasonString(offerWhy(blocks, (id) => id))).toBe("You have 10 gold and need 30, and your armour is heavy; only light or medium can be repaired here.");
+    expect(reasonString(offerWhy(blocks, (id) => id))).toBe("You have 10 gold and need 30, and your armour is heavy; the smith only repairs light or medium.");
+    expect(offerEffect(repair.effects, (id) => id)).toBe("Light or Medium armour goes back to full protection.");
+    expect(offerEffect([{ op: "armourRepair" }], (id) => id)).toBe("Your armour goes back to full protection.");
+    expect(offerEffect([{ op: "adjustStat", stat: "vitality", by: 1 }], () => "Vitality")).toBe("Restores 1 Vitality.");
+    expect(offerEffect([{ op: "adjustStat", stat: "talent", by: 1 }], () => "Talent")).toBe("Restores 1 Talent.");
+    expect(offerGives([{ op: "adjustStat", stat: "vitality", by: 1 }], () => "Vitality")).toBe("Vitality +1");
     const rich = walk(setArmour(marsh(), "light"), "sea-wall", "back", "smithy");
     rich.state.gold = 40;
     const mended = payOffer(rich, p43Book, demoSystem, "repair");
