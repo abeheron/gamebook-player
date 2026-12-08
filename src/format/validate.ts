@@ -1,5 +1,6 @@
 import { isSampleArtId } from "./sample-art";
 import type {
+  ArmourKind,
   Book,
   ByHand,
   Choice,
@@ -11,7 +12,9 @@ import type {
   Illustration,
   KeywordBonus,
   NamedValue,
+  Offer,
   Section,
+  SeriesTest,
   SectionEnter,
   SkillDef,
   SkillRank,
@@ -19,6 +22,7 @@ import type {
   SystemDef,
   TestBranch,
   TestDef,
+  WoundHook,
 } from "./types";
 
 export class BookValidationError extends Error {
@@ -36,9 +40,10 @@ const SECTION_ID = /^[0-9]{1,6}$/;
 const DICE = /^(\d+)d(\d+)([+-]\d+)?$/;
 const FORBIDDEN_KEYS = new Set(["__proto__", "prototype", "constructor"]);
 
-const EFFECT_OPS = new Set(["addItem", "removeItem", "gainKeyword", "tick", "adjustStat", "adjustGold"]);
+const EFFECT_OPS = new Set(["addItem", "removeItem", "gainKeyword", "tick", "adjustStat", "adjustGold", "wound", "armourDamage", "armourRepair", "restoreMax", "lasting"]);
+const ARMOUR_KIND_SET = new Set<string>(["light", "medium", "heavy"]);
 const EDGES = new Set<string>(["advantage", "disadvantage"]);
-const CONDITION_OPS = new Set(["hasItem", "keyword", "ticked", "statAtLeast", "goldAtLeast", "not", "all", "testFailed", "allTestsFailed"]);
+const CONDITION_OPS = new Set(["hasItem", "keyword", "ticked", "statAtLeast", "goldAtLeast", "not", "all", "testFailed", "allTestsFailed", "canCast"]);
 
 export function validateSystem(input: unknown): SystemDef {
   const root = record(input, "system");
@@ -159,6 +164,10 @@ export function validateBook(input: unknown, system: SystemDef): Book {
         fail(`book.sections.${section.id}.combat`, "unknown destination");
       }
     }
+    const turnTo = section.combat?.onWound?.turnTo;
+    if (turnTo !== undefined && !(section.choices ?? []).some((choice) => choice.to === turnTo)) {
+      fail(`book.sections.${section.id}.combat.onWound.turnTo`, "the Wound's way on must be one of the section's choices");
+    }
     for (const [index, jump] of (section.enter?.jumps ?? []).entries()) {
       if (!ids.has(jump.to) || jump.to === section.id) fail(`book.sections.${section.id}.enter.jumps[${index}]`, "unknown destination");
     }
@@ -214,8 +223,11 @@ function validateStat(input: unknown, path: string): StatDef {
 
 function validateSection(input: unknown, path: string, system: SystemDef): Section {
   const root = record(input, path);
-  requireKeys(root, ["id", "title", "body", "enter", "choices", "test", "combat", "illustration", "manual", "dieTable", "ending", "backMatter", "byHand"], path, [
+  requireKeys(root, ["id", "title", "body", "enter", "choices", "test", "combat", "illustration", "manual", "dieTable", "ending", "backMatter", "byHand", "offers", "seriesTest", "castInstead"], path, [
     "byHand",
+    "offers",
+    "seriesTest",
+    "castInstead",
     "enter",
     "choices",
     "test",
@@ -264,8 +276,67 @@ function validateSection(input: unknown, path: string, system: SystemDef): Secti
   }
   if ("combat" in root) section.combat = validateCombat(root.combat, `${path}.combat`, system);
   if ("illustration" in root) section.illustration = validateIllustration(root.illustration, `${path}.illustration`);
+  if ("offers" in root) {
+    // P43: Pay here.
+    const offers = arrayOf(root.offers, `${path}.offers`, 1, 8).map((entry, index) => validateOffer(entry, `${path}.offers[${index}]`, system));
+    if (new Set(offers.map((offer) => offer.id)).size !== offers.length) fail(`${path}.offers`, "duplicate offer id");
+    section.offers = offers;
+  }
+  if ("seriesTest" in root) section.seriesTest = validateSeries(root.seriesTest, `${path}.seriesTest`, system);
+  if ("castInstead" in root) {
+    // P43: a spell box that counts as a pass, so only on a test whose pass stays here.
+    const cast = record(root.castInstead, `${path}.castInstead`);
+    requireKeys(cast, ["spell", "label"], `${path}.castInstead`);
+    if (!section.test || section.test.success?.to !== undefined || (section.combat && !section.combat.afterTest)) fail(`${path}.castInstead`, "a spell box needs a test whose pass stays here");
+    section.castInstead = { spell: identifier(cast.spell, `${path}.castInstead.spell`), label: text(cast.label, `${path}.castInstead.label`, 1, 80) };
+  }
   validateExits(section, path);
+  if ((section.manual || section.ending || section.backMatter) && (section.offers || section.seriesTest)) fail(path, "Pay here and a series test are not on a Manual section or an ending");
+  if (section.seriesTest && (section.test || section.combat || !section.choices || section.choices.some((choice) => choice.test))) {
+    fail(`${path}.seriesTest`, "a series test needs plain choices beside it and no other test or fight");
+  }
   return section;
+}
+
+/** P43: one Pay here offer. */
+function validateOffer(input: unknown, path: string, system: SystemDef): Offer {
+  const root = record(input, path);
+  requireKeys(root, ["id", "label", "price", "effects", "limit"], path, ["limit"]);
+  const effects = arrayOf(root.effects, `${path}.effects`, 1, 4).map((entry, index) => validateEffect(entry, `${path}.effects[${index}]`, system));
+  return {
+    id: identifier(root.id, `${path}.id`),
+    label: text(root.label, `${path}.label`, 1, 80),
+    price: integer(root.price, `${path}.price`, 0, 9999),
+    effects,
+    ...("limit" in root ? { limit: integer(root.limit, `${path}.limit`, 1, 99) } : {}),
+  };
+}
+
+/** P43: "Test Swimming twice" with Wounds by how many failed. */
+function validateSeries(input: unknown, path: string, system: SystemDef): SeriesTest {
+  const root = record(input, path);
+  requireKeys(root, ["id", "label", "stat", "skill", "dice", "times", "woundsByFails", "ignoresArmour", "canCast"], path, ["skill", "ignoresArmour", "canCast"]);
+  const times = integer(root.times, `${path}.times`, 2, 4);
+  const wounds = arrayOf(root.woundsByFails, `${path}.woundsByFails`, times + 1, times + 1).map((entry, index) => integer(entry, `${path}.woundsByFails[${index}]`, 0, 9));
+  const series: SeriesTest = {
+    id: identifier(root.id, `${path}.id`),
+    label: text(root.label, `${path}.label`, 1, 160),
+    stat: knownStat(root.stat, `${path}.stat`, system),
+    dice: dice(root.dice, `${path}.dice`),
+    times,
+    woundsByFails: wounds,
+  };
+  if ("skill" in root) series.skill = knownSkill(root.skill, `${path}.skill`, system);
+  if ("ignoresArmour" in root) {
+    if (root.ignoresArmour !== true) fail(`${path}.ignoresArmour`, "expected true");
+    series.ignoresArmour = true;
+  }
+  if ("canCast" in root) {
+    const cast = record(root.canCast, `${path}.canCast`);
+    requireKeys(cast, ["spell", "label"], `${path}.canCast`);
+    series.canCast = { spell: identifier(cast.spell, `${path}.canCast.spell`), label: text(cast.label, `${path}.canCast.label`, 1, 80) };
+  }
+  return series;
 }
 
 /**
@@ -280,7 +351,8 @@ function validateExits(section: Section, path: string): void {
   if (section.ending || section.backMatter) {
     // P39: an ending and back matter have no way on, and are not played by hand.
     if (section.ending && section.backMatter) fail(path, "a section is an ending or back matter, not both");
-    if (choices || test || combat || section.enter) fail(path, "an ending or back matter has no exit");
+    // P43: an ending may restore or repair on arrival, but jumps nowhere.
+    if (choices || test || combat || section.enter?.jumps || (section.backMatter && section.enter)) fail(path, "an ending or back matter has no exit");
     if (section.manual || section.dieTable || section.byHand) fail(path, "an ending or back matter is not played by hand");
     return;
   }
@@ -485,7 +557,7 @@ function validateKeywordBonus(input: unknown, path: string): KeywordBonus {
 
 function validateBranch(input: unknown, path: string, system: SystemDef, beforeFight: boolean): TestBranch {
   const root = record(input, path);
-  requireKeys(root, ["to", "effects", "edge"], path, ["to", "effects", "edge"]);
+  requireKeys(root, ["to", "effects", "edge", "clearsEdge"], path, ["to", "effects", "edge", "clearsEdge"]);
   const branch: TestBranch = {};
   if ("to" in root) branch.to = sectionId(root.to, `${path}.to`);
   if ("effects" in root) {
@@ -498,8 +570,14 @@ function validateBranch(input: unknown, path: string, system: SystemDef, beforeF
     if (branch.to !== undefined) fail(`${path}.edge`, "a result that turns away never opens the fight");
     branch.edge = edge(root.edge, `${path}.edge`);
   }
+  if ("clearsEdge" in root) {
+    // P43: the result removes the fight's own Advantage or Disadvantage.
+    if (root.clearsEdge !== true) fail(`${path}.clearsEdge`, "expected true");
+    if (!beforeFight || branch.to !== undefined) fail(`${path}.clearsEdge`, "only a result that opens the fight can remove its edge");
+    branch.clearsEdge = true;
+  }
   // Leave out a result that neither moves nor changes anything.
-  if (branch.to === undefined && branch.effects === undefined && branch.edge === undefined) {
+  if (branch.to === undefined && branch.effects === undefined && branch.edge === undefined && branch.clearsEdge === undefined) {
     fail(path, beforeFight ? "expected a destination, effects, or a fight edge" : "expected a destination or effects");
   }
   return branch;
@@ -514,9 +592,9 @@ function validateCombat(input: unknown, path: string, system: SystemDef): Combat
   const root = record(input, path);
   requireKeys(
     root,
-    ["id", "label", "rounds", "dice", "stat", "modifier", "wound", "defeatSection", "then", "afterTest", "edge", "unless", "win", "keywordBonuses", "onFirstWound"],
+    ["id", "label", "rounds", "dice", "stat", "modifier", "wound", "defeatSection", "then", "afterTest", "edge", "unless", "win", "keywordBonuses", "onFirstWound", "onWound"],
     path,
-    ["modifier", "defeatSection", "then", "afterTest", "edge", "unless", "win", "keywordBonuses", "onFirstWound"],
+    ["modifier", "defeatSection", "then", "afterTest", "edge", "unless", "win", "keywordBonuses", "onFirstWound", "onWound"],
   );
   const wound = record(root.wound, `${path}.wound`);
   requireKeys(wound, ["stat", "amount", "defeatAtOrBelow"], `${path}.wound`);
@@ -572,6 +650,42 @@ function validateCombat(input: unknown, path: string, system: SystemDef): Combat
       }),
     };
   }
+  if ("onWound" in root) {
+    // P43: a test for each Wound, or the first Wound ending the fight.
+    const hook = record(root.onWound, `${path}.onWound`);
+    requireKeys(hook, ["once", "step", "test", "turnTo"], `${path}.onWound`, ["once", "step", "test", "turnTo"]);
+    const onWound: WoundHook = {};
+    if ("once" in hook) {
+      if (hook.once !== true) fail(`${path}.onWound.once`, "expected true");
+      onWound.once = true;
+    }
+    if ("step" in hook) {
+      onWound.step = arrayOf(hook.step, `${path}.onWound.step`, 1, 2).map((entry, index) => validateEffect(entry, `${path}.onWound.step[${index}]`, system));
+    }
+    if ("test" in hook) {
+      const test = record(hook.test, `${path}.onWound.test`);
+      requireKeys(test, ["label", "stat", "skill", "dice", "modifier", "failure"], `${path}.onWound.test`, ["skill", "modifier"]);
+      onWound.test = {
+        label: text(test.label, `${path}.onWound.test.label`, 1, 160),
+        stat: knownStat(test.stat, `${path}.onWound.test.stat`, system),
+        dice: dice(test.dice, `${path}.onWound.test.dice`),
+        failure: arrayOf(test.failure, `${path}.onWound.test.failure`, 1, 2).map((entry, index) => {
+          const at = `${path}.onWound.test.failure[${index}]`;
+          const effect = validateEffect(entry, at, system);
+          if (effect.op !== "adjustStat" || effect.by >= 0) fail(at, "expected a stat loss");
+          return effect;
+        }),
+        ...("skill" in test ? { skill: knownSkill(test.skill, `${path}.onWound.test.skill`, system) } : {}),
+        ...("modifier" in test ? { modifier: integer(test.modifier, `${path}.onWound.test.modifier`, -20, 20) } : {}),
+      };
+    }
+    if ("turnTo" in hook) {
+      if (combat.then !== undefined) fail(`${path}.onWound.turnTo`, "a fight whose Wound opens a choice opens its win as a choice too");
+      onWound.turnTo = sectionId(hook.turnTo, `${path}.onWound.turnTo`);
+    }
+    if (!onWound.step && !onWound.test && onWound.turnTo === undefined) fail(`${path}.onWound`, "expected a step, a test or a section");
+    combat.onWound = onWound;
+  }
   return combat;
 }
 
@@ -624,6 +738,45 @@ function validateEffect(input: unknown, path: string, system: SystemDef): Effect
     requireKeys(root, ["op", "by"], path);
     return { op, by: integer(root.by, `${path}.by`, -10_000, 10_000) };
   }
+  if (op === "wound") {
+    // P43: `ignoreWithArmour` is the player's toggle, never stored in a book.
+    requireKeys(root, ["op", "count", "ignoresArmour"], path, ["ignoresArmour"]);
+    if ("ignoresArmour" in root && root.ignoresArmour !== true) fail(`${path}.ignoresArmour`, "expected true");
+    return { op, count: integer(root.count, `${path}.count`, 1, 9), ...("ignoresArmour" in root ? { ignoresArmour: true as const } : {}) };
+  }
+  if (op === "armourDamage") {
+    requireKeys(root, ["op"], path);
+    return { op };
+  }
+  if (op === "armourRepair") {
+    requireKeys(root, ["op", "only"], path, ["only"]);
+    if (!("only" in root)) return { op };
+    const only = arrayOf(root.only, `${path}.only`, 1, 2).map((entry, index) => {
+      if (typeof entry !== "string" || !ARMOUR_KIND_SET.has(entry)) fail(`${path}.only[${index}]`, "expected light, medium or heavy");
+      return entry as ArmourKind;
+    });
+    return { op, only };
+  }
+  if (op === "restoreMax") {
+    requireKeys(root, ["op", "stat"], path);
+    return { op, stat: knownStat(root.stat, `${path}.stat`, system) };
+  }
+  if (op === "lasting") {
+    requireKeys(root, ["op", "id", "stat", "by", "endsAt", "label", "item"], path, ["item"]);
+    const by = integer(root.by, `${path}.by`, -20, 20);
+    if (by === 0) fail(`${path}.by`, "expected a change");
+    const endsAt = root.endsAt === "manual" ? ("manual" as const) : arrayOf(root.endsAt, `${path}.endsAt`, 1, 6).map((entry, index) => sectionId(entry, `${path}.endsAt[${index}]`));
+    if (endsAt === "manual" && !("item" in root)) fail(`${path}.item`, "a change that ends by hand needs the item that is put away");
+    return {
+      op,
+      id: identifier(root.id, `${path}.id`),
+      stat: knownStat(root.stat, `${path}.stat`, system),
+      by,
+      endsAt,
+      label: text(root.label, `${path}.label`, 1, 120),
+      ...("item" in root ? { item: text(root.item, `${path}.item`, 1, 40) } : {}),
+    };
+  }
   requireKeys(root, ["op", "stat", "by"], path);
   return {
     op: "adjustStat",
@@ -675,6 +828,10 @@ function validateCondition(
       stat: knownStat(root.stat, `${path}.stat`, system),
       value: integer(root.value, `${path}.value`, -100, 100),
     };
+  }
+  if (op === "canCast") {
+    requireKeys(root, ["op", "spell"], path);
+    return { op, spell: identifier(root.spell, `${path}.spell`) };
   }
   if (op === "goldAtLeast") {
     // P41: a price the book gates with "if you have N gold".

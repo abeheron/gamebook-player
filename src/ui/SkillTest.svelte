@@ -1,5 +1,7 @@
 <script lang="ts">
   import Reason from "./Reason.svelte";
+  import LiveResult from "./LiveResult.svelte";
+  import type { LiveBlock } from "./live-result";
   import type { FightTestResult, RollRecord } from "../format/types";
   import Die from "./Die.svelte";
   import { fightTestResultLine } from "./fight-wording";
@@ -47,7 +49,17 @@
     onArrive,
     onClose,
     onFull,
+    live = [],
+    onLiveToggle,
+    cast = null,
+    onCast,
   }: {
+    /** P43: what the result did, live, with the armour toggle for each Wound it could ignore. */
+    live?: LiveBlock[];
+    onLiveToggle?: (index: number, on: boolean) => void;
+    /** P43: a stand-in spell box that counts as a pass ("I can cast dispel."). */
+    cast?: { label: string; checked: boolean; line: string } | null;
+    onCast?: (checked: boolean) => void;
     compact: boolean;
     /** A standing exit beside choices (P32): it has no Close. */
     standing?: boolean;
@@ -244,8 +256,20 @@
     {/if}
   </div>
   {/if}
+  {#if live.length > 0}
+    <LiveResult blocks={live} {ready} onToggle={onLiveToggle} testid="test-live" />
+  {/if}
   {#if hint}
     <p class="fail-hint" data-testid="test-hint">{hint}</p>
+  {/if}
+  {#if cast}
+    <label class="check cast-box">
+      <input type="checkbox" data-testid="cast-box" checked={cast.checked} disabled={!ready || Boolean(roll) || rolling} onchange={(event) => onCast?.(event.currentTarget.checked)} />
+      {cast.label}
+    </label>
+    {#if cast.line}
+      <p class="note" data-testid="cast-line">{cast.line}</p>
+    {/if}
   {/if}
   {#if !roll && !rolling && !compact && !settled}
       <div class="seg" role="group" aria-label="Dice source">
@@ -275,7 +299,7 @@
       {/if}
   {/if}
   {#if !roll && !settled}
-    <button type="button" class="btn" data-testid="roll-test" aria-keyshortcuts="r" disabled={!ready || rolling} onclick={useDice}>
+    <button type="button" class="btn" data-testid="roll-test" aria-keyshortcuts="r" disabled={!ready || rolling || Boolean(cast?.checked)} onclick={useDice}>
       {manual && !compact ? "Use these dice" : `Roll ${dice} (R)`}
     </button>
     {#if onSkip}

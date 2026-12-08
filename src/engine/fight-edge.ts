@@ -33,6 +33,8 @@ export function settledBranch(section: Section, result: FightTestResult | null):
 export function edgeRemoved(section: Section, state: GameState): boolean {
   const boxes = section.combat?.unless ?? [];
   const ticked = fightFor(state, section.id)?.ticked ?? [];
+  // P43: a test result before the fight can remove it too ("unless you … successfully Test Occult").
+  if (settledBranch(section, fightTestResult(section, state))?.clearsEdge) return true;
   return boxes.some((box) => ticked.includes(box.id));
 }
 

@@ -1,14 +1,25 @@
 <script lang="ts">
-  import type { GameState, SystemDef } from "../format/types";
+  import type { ArmourKind, GameState, SystemDef } from "../format/types";
   import TickBox from "./TickBox.svelte";
-  import { tickText, weaponSummary } from "./wording";
+  import Reason from "./Reason.svelte";
+  import { ARMOUR_KINDS, ARMOUR_LABEL, ARMOUR_RATING, effectiveStat, lastingOn } from "../engine/armour";
+  import { armourRow, lastingName, lastingWhen, tickText, weaponSummary } from "./wording";
 
   let {
     system,
     state,
     brief = false,
     multi = new Set<string>(),
+    onArmour,
+    armourLocked = "",
+    onLasting,
   }: {
+    /** P43, Full sheet: sets the armour worn. */
+    onArmour?: (kind: ArmourKind | null) => void;
+    /** P43: why the armour can't change now. Empty when it can. */
+    armourLocked?: string;
+    /** P43: puts a lasting change's item away, or uses it again. */
+    onLasting?: (id: string, off: boolean) => void;
     system: SystemDef;
     state: GameState;
     brief?: boolean;
@@ -19,6 +30,22 @@
   function skillLabel(id: string): string {
     return system.skills.find((skill) => skill.id === id)?.label ?? id;
   }
+
+  function statName(id: string): string {
+    return system.stats.find((stat) => stat.id === id)?.label ?? id;
+  }
+
+  function signedBy(by: number): string {
+    return by > 0 ? `+${by}` : `−${Math.abs(by)}`;
+  }
+
+  /** P43: the stat as tests use it, with lasting changes in effect. */
+  function shown(id: string): number {
+    return effectiveStat(system, state, id);
+  }
+
+  const lasting = $derived(state.lasting ?? []);
+  const armour = $derived(state.armour ?? null);
 </script>
 
 <div class="sheet card" data-testid="sheet">
@@ -41,14 +68,26 @@
             {/each}
           </span>
         </div>
+
       {:else}
         <div class="stat">
           <span>{stat.label}</span>
-          <b data-testid="sheet-stat-{stat.id}">{value}</b>
+          <b data-testid="sheet-stat-{stat.id}">{shown(stat.id)}</b>
         </div>
+
       {/if}
     {/each}
   </div>
+
+  {#each system.stats as stat (stat.id)}
+    {@const by = lastingOn(lasting, stat.id)}
+    {#if by !== 0}
+      {@const reasons = lasting.filter((entry) => entry.stat === stat.id && !entry.off)}
+      <p class="note lasting-note" data-testid="sheet-lasting-{stat.id}">
+        {stat.label} {shown(stat.id)}, and {state.stats[stat.id] ?? 0}, {reasons.map((entry) => `${signedBy(entry.by)} ${entry.label}`).join(", ")}.
+      </p>
+    {/if}
+  {/each}
   <h2>Skills</h2>
   {#if state.skills.length === 0}
     <p>None.</p>
@@ -61,6 +100,38 @@
   {/if}
   <h2>Weapon</h2>
   <p data-testid="sheet-weapon">{weaponSummary(state.weapon, state.shield)}</p>
+  <h2>Armour</h2>
+  {#if armour}
+    <p data-testid="sheet-armour"><Reason reason={armourRow(ARMOUR_LABEL[armour.kind], armour.left, ARMOUR_RATING[armour.kind])} /></p>
+  {:else}
+    <p data-testid="sheet-armour">None.</p>
+  {/if}
+  {#if onArmour}
+    <div class="seg armour-seg" role="group" aria-label="Armour worn" data-testid="armour-set">
+      <button type="button" data-testid="armour-none" aria-pressed={armour === null} disabled={Boolean(armourLocked)} onclick={() => onArmour?.(null)}>None</button>
+      {#each ARMOUR_KINDS as kind (kind)}
+        <button type="button" data-testid="armour-{kind}" aria-pressed={armour?.kind === kind} disabled={Boolean(armourLocked)} onclick={() => onArmour?.(kind)}>{ARMOUR_LABEL[kind]}</button>
+      {/each}
+    </div>
+
+    <p class="note" data-testid="armour-note">{armourLocked || "Set the armour you wear. New armour has all its protection; shops in the text are not read."}</p>
+  {/if}
+  {#if lasting.length > 0}
+    <h2>In effect</h2>
+    <ul class="plain in-effect" data-testid="in-effect">
+      {#each lasting as entry (entry.id)}
+        <li data-testid="in-effect-{entry.id}">
+          <span class="nm"><strong>{lastingName(statName(entry.stat), entry.by)}</strong>{entry.off ? " (put away)" : ""}</span>
+          <span class="when">{lastingWhen(entry.label, entry.endsAt)}</span>
+          {#if entry.endsAt === "manual" && entry.item && onLasting}
+            <button type="button" class="btn ghost lasting-btn" data-testid="lasting-{entry.id}" onclick={() => onLasting?.(entry.id, !entry.off)}>
+              {entry.off ? `Use the ${entry.item} again` : `Put the ${entry.item} away`}
+            </button>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  {/if}
   <h2>Coin pouch</h2>
   <p data-testid="sheet-gold">{state.gold} gp</p>
   <h2>Items</h2>
@@ -101,3 +172,34 @@
     <p class="attribution">{system.attribution}</p>
   {/if}
 </div>
+
+<style>
+  .lasting-note {
+    margin: 4px 0 0;
+  }
+  .in-effect li {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-bottom: 8px;
+  }
+  .in-effect .when {
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .nm {
+    white-space: nowrap;
+  }
+  .lasting-btn {
+    min-height: 44px;
+    align-self: flex-start;
+    margin-top: 4px;
+  }
+  .armour-seg {
+    flex-wrap: wrap;
+    margin: 6px 0 4px;
+  }
+  .armour-seg button {
+    min-height: 44px;
+  }
+</style>

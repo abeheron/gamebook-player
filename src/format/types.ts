@@ -54,7 +54,46 @@ export type Effect =
   | { op: "tick"; id: string; label: string; max?: number }
   | { op: "adjustStat"; stat: string; by: number }
   /** Coins in or out of the pouch. The pouch never goes below 0. */
-  | { op: "adjustGold"; by: number };
+  | { op: "adjustGold"; by: number }
+  /**
+   * P43: `count` Wounds, each its own step of 1 Vitality. Worn armour with protection left may ignore each
+   * one, unless `ignoresArmour` ("which ignores armour"). `ignoreWithArmour` is never stored in a book: the
+   * engine sets it on a copy when the player has turned on Ignore this Wound with armour for that Wound.
+   */
+  | { op: "wound"; count: number; ignoresArmour?: true; ignoreWithArmour?: boolean }
+  /** P43: worn armour has no protection left until it is repaired. With no armour nothing changes. */
+  | { op: "armourDamage" }
+  /** P43: worn armour goes back to its full protection. `only` limits it to these kinds. */
+  | { op: "armourRepair"; only?: ArmourKind[] }
+  /** P43: a stat goes back to its maximum ("restore your Talent and Vitality to their maximum"). */
+  | { op: "restoreMax"; stat: string }
+  /**
+   * P43: a change that lasts, kept as a modifier on the stat, never stored in it. It ends on arriving at one
+   * of `endsAt`, or (`"manual"`) when the player puts the `item` away. The same `id` never stacks.
+   * `label` finishes "until …" or "while …", as "until you leave by the yard door".
+   */
+  | { op: "lasting"; id: string; stat: string; by: number; endsAt: string[] | "manual"; label: string; item?: string };
+
+/** P43: armour as the player wears it. Protection (and the skill penalty) is 1, 2 or 3. */
+export type ArmourKind = "light" | "medium" | "heavy";
+
+/** P43: worn armour. `left` is the protection left; 0 means it needs repair. */
+export interface Armour {
+  kind: ArmourKind;
+  left: number;
+}
+
+/** P43: a lasting change in effect now. `from` is the section that started it. `off` means the item is put away. */
+export interface LastingNow {
+  id: string;
+  stat: string;
+  by: number;
+  endsAt: string[] | "manual";
+  label: string;
+  item?: string;
+  from: string;
+  off?: true;
+}
 
 export type Condition =
   | { op: "hasItem"; id: string }
@@ -75,7 +114,12 @@ export type Condition =
    * P38: only on a plain choice beside choice tests: true once every choice test on the section has
    * a failed roll this visit, as in "If none of these work, turn to N".
    */
-  | { op: "allTestsFailed" };
+  | { op: "allTestsFailed" }
+  /**
+   * P43: the player can cast this spell. Today it is true while the section's stand-in box ("I can cast a
+   * swim spell.") is ticked; later the box goes and the sheet is checked.
+   */
+  | { op: "canCast"; spell: string };
 
 /**
  * A choice turns to `to`, or (P38) starts its own `test`, never both. A choice test has its own pass
@@ -122,6 +166,11 @@ export interface TestBranch {
    * `to` turns there instead, and the fight never opens.
    */
   edge?: FightEdge;
+  /**
+   * P43, only before a fight: this result removes the fight's own Advantage or Disadvantage, as "you fight
+   * with Disadvantage unless you … successfully Test Occult".
+   */
+  clearsEdge?: true;
 }
 
 /** Advantage or Disadvantage in a fight (pp.10–11). If both apply, they cancel. */
@@ -198,6 +247,49 @@ export interface CombatDef {
    * fight take nothing more. Only Talent losses.
    */
   onFirstWound?: { effects: Effect[] };
+  /**
+   * P43: what a Wound taken in this fight also does (a Wound armour ignores is not taken). `once`: only the
+   * first Wound. `step`: steps it takes, as P42's poison. `test`: a test for each Wound, whose fail takes its
+   * steps now; the next round waits for it. `turnTo`: the first Wound ends the fight and opens the section's
+   * choice to this section (the win choice is muted). A Wound that takes Vitality to 0 does none of these.
+   */
+  onWound?: WoundHook;
+}
+
+/** P43: see `CombatDef.onWound`. */
+export interface WoundHook {
+  once?: true;
+  step?: Effect[];
+  test?: { label: string; stat: string; skill?: string; dice: string; modifier?: number; failure: Effect[] };
+  turnTo?: string;
+}
+
+/**
+ * P43: one test taken `times` times ("Test Swimming twice"). The Wounds follow how many failed:
+ * `woundsByFails[fails]`. `canCast` is a spell that counts as one passed test (the stand-in box).
+ */
+export interface SeriesTest {
+  id: string;
+  label: string;
+  stat: string;
+  skill?: string;
+  dice: string;
+  times: number;
+  woundsByFails: number[];
+  ignoresArmour?: true;
+  canCast?: { spell: string; label: string };
+}
+
+/**
+ * P43: something the player can pay for here, as often as gold, a maximum or `limit` allows. `effects` are
+ * what one payment gives.
+ */
+export interface Offer {
+  id: string;
+  label: string;
+  price: number;
+  effects: Effect[];
+  limit?: number;
 }
 
 /** A section picture. The id names a bundled sample drawing. */
@@ -262,6 +354,15 @@ export interface Section {
    * section shows a Not applied yet line and Adjust your sheet. Never on a Manual section.
    */
   byHand?: ByHand;
+  /** P43: Pay here: what the player can pay for on this section. */
+  offers?: Offer[];
+  /** P43: a test taken more than once, with Wounds by how many failed. The section's choices wait for it. */
+  seriesTest?: SeriesTest;
+  /**
+   * P43: a stand-in box for a spell on this section's test ("I can cast dispel."). Ticked, it counts as a
+   * pass, so no roll is needed.
+   */
+  castInstead?: { spell: string; label: string };
 }
 
 /** P42: see `Section.byHand`. `by` is the change the text asks for, such as −1 Talent. */
@@ -300,6 +401,8 @@ export interface RollRecord {
   success: boolean;
   /** Fight rounds only: each die replaced this round, in the order it happened. */
   rerolls?: DieReroll[];
+  /** P43, fight rounds only: the player turned on Ignore this Wound with armour for this round's Wound. */
+  armour?: true;
 }
 
 /**
@@ -334,6 +437,25 @@ export interface PendingTest {
   choiceId?: string;
   /** P38: the skill picked for a two-skill test. Re-rolls keep it; Undo turn rewinds it with the roll. */
   skill?: string;
+  /**
+   * P43: the sheet before the result's steps. Every result's steps apply as soon as the result is final, and
+   * are worked out again from here on a re-roll or a toggle. Absent on a roll saved before P43, whose steps
+   * for a result that moves on still apply with the turn.
+   */
+  base?: SheetBase;
+  /** P43: the result's Wounds the player ignores with armour, by their order in the result. */
+  ignored?: number[];
+}
+
+/** P43: the parts of the sheet a result's steps can change. */
+export interface SheetBase {
+  stats: Record<string, number>;
+  gold: number;
+  items: NamedValue[];
+  keywords: NamedValue[];
+  ticks: Record<string, TickMark>;
+  armour: Armour | null;
+  lasting: LastingNow[];
 }
 
 /**
@@ -369,6 +491,20 @@ export interface FightState {
    * Changed here record before them, so a Fortune re-roll of that round can take them back.
    */
   firstWound?: FirstWound;
+  /** P43: a Wound hook test is due for this round's Wound; the next round waits for it. */
+  hookDue?: number;
+  /** P43: the Wound hook tests rolled in this fight, with the Talent each moved (0 at the floor). */
+  hooks?: HookRoll[];
+  /** P43: the first Wound ended the fight (`onWound.turnTo`) in this round. */
+  woundEnded?: number;
+}
+
+/** P43: one Wound hook test. `before` is the stat before its fail took steps. */
+export interface HookRoll {
+  round: number;
+  roll: RollRecord;
+  before: number;
+  after: number;
 }
 
 /** P42: see `FightState.firstWound`. */
@@ -420,9 +556,25 @@ export interface ChangedHere {
    * P42, "poisonedByFirstWound": a fight's first Wound took its Talent too.
    */
   notes: ChangedNote[];
+  /** P43: armour, lasting changes and restores to the maximum on arrival. */
+  more?: ChangedArmour;
 }
 
 export type ChangedNote = "advantageNotApplied" | "poisonedByFirstWound";
+
+/** P43: the arrival steps on armour and lasting changes this visit, for Changed here. */
+export interface ChangedArmour {
+  /** "damaged", "repaired", or "none" for a damage step with no armour worn. */
+  armour?: "damaged" | "repaired" | "none";
+  /** Lasting changes that started here, by id. */
+  started?: string[];
+  /** Lasting changes that ended on arriving here: stat and the value it is back to. */
+  ended?: { stat: string; by: number }[];
+  /** Restores to the maximum, by stat, with the value before and after. */
+  restored?: { stat: string; from: number; to: number }[];
+  /** P43: arrival Wounds the player ignores with armour, by order. */
+  ignored?: number[];
+}
 
 /** The starting weapon is stored by type only. It has no name or bonus. */
 export type WeaponType = "one-handed" | "long" | "two-handed";
@@ -490,6 +642,16 @@ export interface GameState {
   edits: SheetEdits | null;
   /** P41: what the app changed on this visit. Null when nothing changed. */
   changed: ChangedHere | null;
+  /** P43: worn armour, set on the Full sheet. Null for none. */
+  armour: Armour | null;
+  /** P43: lasting changes in effect, oldest first. */
+  lasting: LastingNow[];
+  /** P43: Pay here payments on this visit, by offer id. Null when none. */
+  paid: { sectionId: string; counts: Record<string, number>; from: SheetBase } | null;
+  /** P43: stand-in spell boxes ticked on this visit. Null when none. */
+  cast: { sectionId: string; spells: string[] } | null;
+  /** P43: the series test on this section: rolls so far (the last may be re-rolled with Fortune). */
+  series: { sectionId: string; rolls: RollRecord[]; selected: number | null; base: SheetBase } | null;
 }
 
 export interface Session {

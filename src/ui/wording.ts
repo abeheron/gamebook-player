@@ -44,13 +44,16 @@ export function formulaTerms(
   modifier = 0,
   skill?: { label: string; bonus: number },
   keywords: readonly { label: string; amount: number }[] = [],
+  armour: { label: string; penalty: number } | null = null,
 ): TextPart[][] {
   const terms: TextPart[][] = [[{ text: `${dice} ≤ ${statLabelText} ${statValue}` }]];
   if (modifier !== 0) terms.push([{ text: modifier > 0 ? `+ ${modifier}` : `− ${Math.abs(modifier)}` }]);
   if (skill) terms.push([{ text: skill.bonus > 0 ? `+ ${skill.bonus} ${skill.label}` : `− ${Math.abs(skill.bonus)} ${skill.label}` }]);
   for (const bonus of keywords) terms.push([{ text: `+ ${bonus.amount} ` }, { text: bonus.label, strong: true }]);
+  // P43: worn armour's full rating on Stealth, Swimming and Climbing: "− 2 (Medium armour)".
+  if (armour) terms.push([{ text: `− ${armour.penalty} (` }, { text: armour.label, strong: true }, { text: " armour)" }]);
   if (terms.length === 1) return terms;
-  const total = statValue + modifier + (skill?.bonus ?? 0) + keywords.reduce((sum, bonus) => sum + bonus.amount, 0);
+  const total = statValue + modifier + (skill?.bonus ?? 0) + keywords.reduce((sum, bonus) => sum + bonus.amount, 0) - (armour?.penalty ?? 0);
   terms.push([{ text: `= ${total}` }]);
   return terms;
 }
@@ -254,6 +257,8 @@ export function blockedBecause(condition: Condition, testName = "Talent"): strin
       return "A sample stat is too low.";
     case "goldAtLeast":
       return `You need ${condition.value} gold.`;
+    case "canCast":
+      return "Tick the spell box above if you can cast it.";
     case "all": {
       const failed = condition.conditions.find((entry) => entry.op === "testFailed");
       return failed ? failOnlyReason(testName) : "Not every sample requirement is met.";
@@ -378,7 +383,16 @@ function signed(by: number): string {
  * gave 2, Talent stops at 9)", and a fight's first Wound adds ", poisoned by the first Wound" as plain words. Null when
  * nothing changed.
  */
-export function changedLine(changed: ChangedHere, talentFloor: number, talentMax = 0, vitalityMax = 0): ReasonText | null {
+/** P43: what Changed here needs to name armour, lasting changes and restores to the maximum. */
+export interface ChangedContext {
+  statName: (id: string) => string;
+  /** A lasting change by id, as it stands now, for its words. */
+  lasting: (id: string) => { stat: string; by: number; label: string; endsAt: readonly string[] | "manual" } | undefined;
+  /** The stat as tests use it now, for "Ended: Talent back to 9". */
+  effective: (stat: string) => number;
+}
+
+export function changedLine(changed: ChangedHere, talentFloor: number, talentMax = 0, vitalityMax = 0, context?: ChangedContext): ReasonText | null {
   const parts: { name: string; tail: string }[] = [];
   if (changed.short) parts.push({ name: `Gold ${signed(changed.gold)}`, tail: ` (the text asked for ${changed.short.asked}, you had ${changed.short.had})` });
   else if (changed.gold !== 0) parts.push({ name: `Gold ${signed(changed.gold)}`, tail: "" });
@@ -394,12 +408,35 @@ export function changedLine(changed: ChangedHere, talentFloor: number, talentMax
   } else if (changed.vitality !== 0) parts.push({ name: `Vitality ${signed(changed.vitality)}`, tail: "" });
   else if (changed.vitalityCeiling) parts.push({ name: `Vitality stays at ${vitalityMax}`, tail: ", its maximum" });
   for (const item of changed.items) parts.push({ name: item.label, tail: item.added ? " added" : " removed" });
-  const [head, ...more] = parts;
-  if (!head) return null;
+  // P43: restores to the maximum, armour, and lasting changes that start or end here, each its own sentence.
+  const sentences: { name: string; tail: string }[] = [];
+  const more = changed.more;
+  if (more && context) {
+    for (const entry of more.restored ?? []) {
+      const label = context.statName(entry.stat);
+      if (entry.to > entry.from) parts.push({ name: `${label} ${signed(entry.to - entry.from)}`, tail: "" });
+      else parts.push({ name: `${label} stays at ${entry.to}`, tail: ", its maximum" });
+    }
+    if (more.armour === "damaged") sentences.push({ name: "Armour damaged", tail: ": no protection until repaired." });
+    else if (more.armour === "repaired") sentences.push({ name: "Armour repaired", tail: "." });
+    else if (more.armour === "none") sentences.push({ name: "Armour damaged", tail: ": you wear no armour, so nothing changes." });
+    for (const id of more.started ?? []) {
+      const entry = context.lasting(id);
+      if (entry) sentences.push({ name: lastingName(context.statName(entry.stat), entry.by), tail: ` ${lastingWhen(entry.label, entry.endsAt).replace(/^./, (first) => first.toLowerCase())}` });
+    }
+    const ended = [...new Set((more.ended ?? []).map((entry) => entry.stat))];
+    for (const stat of ended) sentences.push({ name: "Ended", tail: `: ${context.statName(stat)} back to ${context.effective(stat)}.` });
+  }
   const last = parts[parts.length - 1];
   if (last && changed.notes.includes("poisonedByFirstWound")) last.tail += `, ${POISONED_NOTE}`;
   for (const part of parts) part.tail += part === last ? "." : ", ";
-  return { lead: "", name: head.name, tail: head.tail, ...(more.length > 0 ? { more } : {}) };
+  const all = [...parts, ...sentences];
+  all.forEach((part, index) => {
+    if (index < all.length - 1 && (index >= parts.length - 1)) part.tail += " ";
+  });
+  const [head, ...rest] = all;
+  if (!head) return null;
+  return { lead: "", name: head.name, tail: head.tail, ...(rest.length > 0 ? { more: rest } : {}) };
 }
 
 /** P42: the plain clause Changed here ends with when a fight's first Wound took Talent. */
@@ -497,3 +534,166 @@ export function moveOnStakesLine(
   if (words.length === 0) return `${head} Nothing changes. Take the turn below.`;
   return `${head} ${capital(words.join(" and "))} when you take the turn below.`;
 }
+
+/**
+ * P43: one change a result made, live on the card that caused it: "You lose 1 Talent: Talent 9 → 8." The
+ * stat and its values are the bold part. `asked` is what the text asked for, signed; `from` and `to` are what
+ * the sheet did. The floor and the maximum reuse P41's and P42's wording.
+ */
+export interface LiveChange {
+  stat: "talent" | "vitality" | "gold";
+  label: string;
+  from: number;
+  to: number;
+  asked: number;
+}
+
+export function liveChangeLine(change: LiveChange, floor: number, max: number): ReasonText {
+  const { label, from, to, asked } = change;
+  const moved = to - from;
+  const name = `${label} ${from} → ${to}`;
+  if (change.stat === "gold") {
+    if (asked >= 0) return { lead: `You gain ${asked} gold: `, name, tail: "." };
+    if (moved > asked) return { lead: `You pay ${-moved} gold: `, name, tail: ` (the text asked for ${-asked}, you had ${from}).` };
+    return { lead: `You pay ${-asked} gold: `, name, tail: "." };
+  }
+  if (asked < 0) {
+    if (moved === 0) return { lead: "", name: `${label} stays at ${floor}`, tail: ", the lowest it can go." };
+    if (moved > asked) return { lead: `You lose ${-moved} ${label}: `, name, tail: ` (the text asked for ${-asked}, ${label} stops at ${floor}).` };
+    return { lead: `You lose ${-asked} ${label}: `, name, tail: "." };
+  }
+  if (moved === 0) return { lead: "", name: `${label} stays at ${max}`, tail: ", its maximum." };
+  if (moved < asked) return { lead: `You gain ${moved} ${label}: `, name, tail: ` (the text gave ${asked}, ${label} stops at ${max}).` };
+  return { lead: `You gain ${asked} ${label}: `, name, tail: "." };
+}
+
+/** P43: "You take 1 Wound: Vitality 3 → 2." A Wound the text says ignores armour says so ("They ignore armour."). */
+export function woundLine(count: number, from: number, to: number, ignoresArmour: boolean): ReasonText {
+  const lead = `You take ${count} ${count === 1 ? "Wound" : "Wounds"}: `;
+  const tail = ignoresArmour ? (count === 1 ? ". It ignores armour." : ". They ignore armour.") : ".";
+  return { lead, name: `Vitality ${from} → ${to}`, tail };
+}
+
+/** P43: the label on the armour toggle, the same in both states. */
+export const IGNORE_WOUND_LABEL = "Ignore this Wound with armour";
+
+function uses(count: number): string {
+  return count === 1 ? "1 use" : `${count} uses`;
+}
+
+/** P43: under the toggle while it is off: what the armour can do and the uses it has left. */
+export function armourOffLine(kind: string, rating: number, left: number): ReasonText {
+  return {
+    lead: "Your ",
+    name: kind,
+    tail: ` armour can ignore a Wound up to ${rating} ${rating === 1 ? "time" : "times"} in an adventure. It has ${uses(left)} left.`,
+  };
+}
+
+/** P43: beside the toggle once it is on. */
+export function armourOnLine(kind: string, left: number): ReasonText {
+  return { lead: "This Wound is ignored. Your ", name: kind, tail: ` armour has ${uses(left)} left.` };
+}
+
+/** P43: worn armour with no protection left gets no toggle, only this line. */
+export const ARMOUR_SPENT_LINE = "Your armour has no protection left, so it can't ignore this Wound.";
+
+/** P43: how a result line ends: the turn below, or the choices below (a result that stays here). */
+export function thenLine(moves: boolean): string {
+  return moves ? "Then take the turn below." : "Then choose below.";
+}
+
+/** P43: the sheet's Armour row. */
+export function armourRow(kind: string, left: number, rating: number): ReasonText {
+  return { lead: "", name: kind, tail: ` · ${left} of ${rating} protection left${left === 0 ? " (needs repair)" : ""}.` };
+}
+
+/** P43: "Talent −1 until you leave by the yard door (§407)." for Changed here and In effect. */
+export function lastingName(statName: string, by: number): string {
+  return `${statName} ${signed(by)}`;
+}
+
+export function lastingWhen(label: string, endsAt: readonly string[] | "manual"): string {
+  const where = Array.isArray(endsAt) && endsAt.length > 0 ? ` (${endsAt.map((id) => `§${id}`).join(", ")})` : "";
+  return `${capital(label)}${where}.`;
+}
+
+/** P43: Pay here, after a payment: "Paid 5 gold: Vitality +1." */
+export function paidLine(price: number, gives: string): ReasonText {
+  return { lead: price > 0 ? `Paid ${price} gold: ` : "Done: ", name: gives, tail: "." };
+}
+
+/** P43: what an offer gives, as "Vitality +1" or "Talent +2, Vitality +2" or "Armour repaired". */
+export function offerGives(effects: readonly Effect[], statName: (id: string) => string): string {
+  const parts: string[] = [];
+  for (const effect of effects) {
+    if (effect.op === "adjustStat") parts.push(`${statName(effect.stat)} ${signed(effect.by)}`);
+    else if (effect.op === "restoreMax") parts.push(`${statName(effect.stat)} to its maximum`);
+    else if (effect.op === "armourRepair") parts.push("Armour repaired");
+    else if (effect.op === "adjustGold") parts.push(`Gold ${signed(effect.by)}`);
+  }
+  return parts.join(", ");
+}
+
+/** P43: the effect line under an offer's name: "Restores 1 Vitality." or "Light or Medium armour goes back to full protection." */
+export function offerEffect(effects: readonly Effect[], statName: (id: string) => string): string {
+  const parts: string[] = [];
+  for (const effect of effects) {
+    if (effect.op === "adjustStat") parts.push(effect.by > 0 ? `Restores ${effect.by} ${statName(effect.stat)}.` : `${statName(effect.stat)} ${signed(effect.by)}.`);
+    else if (effect.op === "restoreMax") parts.push(`Restores ${statName(effect.stat)} to its maximum.`);
+    else if (effect.op === "armourRepair") {
+      const only = effect.only?.map((kind) => capital(kind));
+      parts.push(only && only.length > 0 ? `${only.join(" or ")} armour goes back to full protection.` : "Your armour goes back to full protection.");
+    } else if (effect.op === "adjustGold") parts.push(`Gold ${signed(effect.by)}.`);
+  }
+  return parts.join(" ");
+}
+
+/** P43: the muted reasons under an offer that can't be paid for now, as one chain. */
+export function offerWhy(
+  blocks: readonly ({ kind: "gold"; have: number; need: number } | { kind: "noArmour" } | { kind: "armourKind"; worn: string; only: string[] } | { kind: "armourFull" } | { kind: "atMax"; stat: string; max: number } | { kind: "limit"; limit: number })[],
+  statName: (id: string) => string,
+): ReasonText {
+  // Text and bold names in turn: numbers, armour kinds and stat names are bold, as in P41's reasons.
+  type Part = string | { b: string };
+  const clauses: Part[][] = [];
+  const sentences: Part[][] = [];
+  for (const block of blocks) {
+    if (block.kind === "gold") clauses.push(["You have ", { b: String(block.have) }, " gold and need ", { b: String(block.need) }]);
+    else if (block.kind === "noArmour") clauses.push(["you wear no armour to repair"]);
+    else if (block.kind === "armourKind") {
+      const only: Part[] = block.only.flatMap((kind, index) => (index === 0 ? [{ b: kind }] : [" or ", { b: kind }]));
+      clauses.push(["your armour is ", { b: block.worn }, "; the smith only repairs ", ...only]);
+    } else if (block.kind === "armourFull") clauses.push(["your armour already has all its protection"]);
+    else if (block.kind === "limit") clauses.push([`this can be paid for ${block.limit === 1 ? "once" : `${block.limit} times`} here`]);
+    else sentences.push([{ b: statName(block.stat) }, ` is already at its maximum, ${block.max}.`]);
+  }
+  const parts: Part[] = [];
+  clauses.forEach((clause, index) => {
+    const [first, ...rest] = clause;
+    if (index > 0) parts.push(", and ");
+    parts.push(index === 0 && typeof first === "string" ? capital(first) : (first ?? ""), ...rest);
+  });
+  if (parts.length > 0) parts.push(".");
+  for (const sentence of sentences) {
+    if (parts.length > 0) parts.push(" ");
+    parts.push(...sentence);
+  }
+  // Fold into lead, then bold name and the text after it.
+  const reason: ReasonText = { lead: "", name: "", tail: "" };
+  const more: { name: string; tail: string }[] = [];
+  for (const part of parts) {
+    if (typeof part === "string") {
+      if (more.length > 0) more[more.length - 1]!.tail += part;
+      else if (reason.name) reason.tail += part;
+      else reason.lead += part;
+    } else if (!reason.name) reason.name = part.b;
+    else more.push({ name: part.b, tail: "" });
+  }
+  return more.length > 0 ? { ...reason, more } : reason;
+}
+
+/** P43: the win choice after the first Wound ended the fight (`onWound.turnTo`). */
+export const WOUND_ENDED_WHY = "You took a Wound, so this fight ended before you won.";
+/** P43: the Wound choice after a win with no Wound. */
+export const WON_UNHURT_WHY = "You won without taking a Wound.";

@@ -198,9 +198,11 @@ describe("P37 game over from a test Wound", () => {
     expect(adventureOver(p37Book, fell.state)).toBe(true);
     expect(endedBy(p37Book, fell.state)).toBe("test-wound");
     expect(canRestore(fell, p37Book, demoSystem)).toBe(true);
+    // P43: the held fail already took the Wound; undoing the turn goes back to it, then to before the roll.
     const back = undo(fell);
     expect(adventureOver(p37Book, back.state)).toBe(false);
-    expect(back.state.stats.vitality).toBe(3);
+    expect(back.state.stats.vitality).toBe(0);
+    expect(undo(back).state.stats.vitality).toBe(3);
   });
 
   it("turns as normal when the Wound leaves Vitality above 0", () => {

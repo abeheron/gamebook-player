@@ -86,3 +86,14 @@ export const saltMarshP42Pdf = {
   mimeType: "application/pdf",
   buffer: readFileSync(new URL("../../fixtures/convert/salt-marsh-p42.pdf", import.meta.url)),
 };
+
+/**
+ * P43: an original draft with armour damaged on arrival (§400), a Wound armour can ignore (§401), Pay here
+ * (§403), a repair offer (§404), a restore to the maximum (§405), a lasting loss (§406), Wound hooks in fights
+ * (§408, §409) and a test taken twice (§413). Not published book text.
+ */
+export const saltMarshP43Pdf = {
+  name: "salt-marsh-p43.pdf",
+  mimeType: "application/pdf",
+  buffer: readFileSync(new URL("../../fixtures/convert/salt-marsh-p43.pdf", import.meta.url)),
+};

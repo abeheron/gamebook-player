@@ -1,5 +1,6 @@
-import type { ChangedHere, Character, Condition, Effect, GameState, Section, Session, SystemDef } from "../format/types";
+import type { ChangedArmour, ChangedHere, Character, Condition, Effect, GameState, Section, Session, SystemDef } from "../format/types";
 import { allChoiceTestsFailed } from "./launched";
+import { ARMOUR_RATING, canIgnore } from "./armour";
 
 const ROLL_LIMIT = 40;
 
@@ -27,6 +28,11 @@ export function initialState(sectionId: string, character: Character): GameState
     launched: null,
     edits: null,
     changed: null,
+    armour: null,
+    lasting: [],
+    paid: null,
+    cast: null,
+    series: null,
   };
 }
 
@@ -65,6 +71,9 @@ export function conditionHolds(condition: Condition, state: GameState, section?:
     }
     case "allTestsFailed":
       return section !== undefined && section.id === state.sectionId && allChoiceTestsFailed(section, state);
+    case "canCast":
+      // P43: the stand-in box on this section, until spells are on the sheet.
+      return state.cast?.sectionId === state.sectionId && state.cast.spells.includes(condition.spell);
     default: {
       const unreachable: never = condition;
       throw new Error(`Unknown condition ${JSON.stringify(unreachable)}`);
@@ -81,6 +90,19 @@ export function applyEffects(state: GameState, system: SystemDef, effects: reado
 /** GNAT: Vitality at 0 ends the adventure (p. 8). */
 const VITALITY = "vitality";
 const TALENT = "talent";
+
+/**
+ * P43: applies steps without noting them on Changed here, as a test result's or a fight's steps are: the
+ * card says what they did. Once Vitality reaches 0 the later steps do not apply.
+ */
+export function applyLive(state: GameState, system: SystemDef, effects: readonly Effect[]): GameState {
+  const next = cloneState(state);
+  for (const effect of effects) {
+    if ((next.stats[VITALITY] ?? 1) <= 0) break;
+    applyEffect(next, system, effect);
+  }
+  return next;
+}
 
 /**
  * P41: applies a visit's steps and notes on `changed` what the app did, for the Changed here line. A
@@ -131,6 +153,31 @@ export function applyTracked(state: GameState, system: SystemDef, effects: reado
       const item = next.items.find((entry) => entry.id === effect.id);
       applyEffect(next, system, effect);
       if (item) changed.items.push({ label: item.label, added: false });
+    } else if (effect.op === "wound") {
+      // P43: a Wound on arrival is noted as Vitality; one ignored with armour moves nothing.
+      const had = next.stats[VITALITY] ?? 0;
+      applyEffect(next, system, effect);
+      changed.vitality += (next.stats[VITALITY] ?? 0) - had;
+    } else if (effect.op === "restoreMax") {
+      // P43: noted as the stat it raised, or that it was already at its maximum.
+      const had = next.stats[effect.stat] ?? 0;
+      applyEffect(next, system, effect);
+      const moved = (next.stats[effect.stat] ?? 0) - had;
+      const more = moreFor(changed);
+      more.restored = [...(more.restored ?? []), { stat: effect.stat, from: had, to: had + moved }];
+    } else if (effect.op === "armourDamage" || effect.op === "armourRepair") {
+      const worn = next.armour !== null;
+      applyEffect(next, system, effect);
+      const more = moreFor(changed);
+      if (effect.op === "armourDamage") more.armour = worn ? "damaged" : "none";
+      else if (worn) more.armour = "repaired";
+    } else if (effect.op === "lasting") {
+      const already = next.lasting.some((entry) => entry.id === effect.id);
+      applyEffect(next, system, effect);
+      if (!already) {
+        const more = moreFor(changed);
+        more.started = [...(more.started ?? []), effect.id];
+      }
     } else applyEffect(next, system, effect);
     next.changed = changed;
   }
@@ -148,6 +195,12 @@ function noteRestore(changed: ChangedHere, stat: "talent" | "vitality", by: numb
     if (changed[stat] > 0) changed[given] = (changed[given] ?? Math.max(0, before)) + by;
     else changed[stat === "talent" ? "talentCeiling" : "vitalityCeiling"] = true;
   } else if (by > 0 && changed[given] !== undefined) changed[given] += by;
+}
+
+/** P43: the record's armour, lasting and restore notes, made on first use. */
+export function moreFor(changed: ChangedHere): ChangedArmour {
+  if (!changed.more) changed.more = {};
+  return changed.more;
 }
 
 /** This visit's record, or a fresh one. */
@@ -172,7 +225,11 @@ export function changedNothing(changed: ChangedHere): boolean {
     !changed.vitalityCeiling &&
     changed.vitality === 0 &&
     changed.items.length === 0 &&
-    changed.notes.length === 0
+    changed.notes.length === 0 &&
+    !changed.more?.armour &&
+    (changed.more?.started ?? []).length === 0 &&
+    (changed.more?.ended ?? []).length === 0 &&
+    (changed.more?.restored ?? []).length === 0
   );
 }
 
@@ -209,6 +266,49 @@ function applyEffect(state: GameState, system: SystemDef, effect: Effect): void 
     }
     case "adjustGold":
       state.gold = Math.max(0, state.gold + effect.by);
+      return;
+    case "wound": {
+      // P43: each Wound is its own step. One the player ignores with armour spends a use of its protection.
+      const def = system.stats.find((stat) => stat.id === VITALITY);
+      for (let at = 0; at < effect.count; at += 1) {
+        if (effect.ignoreWithArmour && !effect.ignoresArmour && state.armour && canIgnore(state.armour)) {
+          state.armour = { ...state.armour, left: state.armour.left - 1 };
+          continue;
+        }
+        const current = state.stats[VITALITY];
+        if (current === undefined) throw new Error(`Unknown stat ${VITALITY}`);
+        state.stats[VITALITY] = Math.max(def?.min ?? 0, current - 1);
+      }
+      return;
+    }
+    case "armourDamage":
+      if (state.armour) state.armour = { ...state.armour, left: 0 };
+      return;
+    case "armourRepair":
+      if (state.armour && (!effect.only || effect.only.includes(state.armour.kind))) state.armour = { ...state.armour, left: ARMOUR_RATING[state.armour.kind] };
+      return;
+    case "restoreMax": {
+      const def = system.stats.find((stat) => stat.id === effect.stat);
+      if (!def || state.stats[effect.stat] === undefined) throw new Error(`Unknown stat ${effect.stat}`);
+      state.stats[effect.stat] = Math.min(def.max, state.maxima[effect.stat] ?? def.max);
+      return;
+    }
+    case "lasting":
+      // P43: the same source never stacks, even coming back.
+      if (!state.lasting.some((entry) => entry.id === effect.id)) {
+        state.lasting = [
+          ...state.lasting,
+          {
+            id: effect.id,
+            stat: effect.stat,
+            by: effect.by,
+            endsAt: Array.isArray(effect.endsAt) ? [...effect.endsAt] : "manual",
+            label: effect.label,
+            ...(effect.item ? { item: effect.item } : {}),
+            from: state.sectionId,
+          },
+        ];
+      }
       return;
     default: {
       const unreachable: never = effect;

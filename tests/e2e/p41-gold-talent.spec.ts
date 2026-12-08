@@ -63,13 +63,14 @@ test.describe("P41 desktop", () => {
     await expect(page.getByTestId("choice-take-pay")).toBeEnabled();
   });
 
-  test("§360 after a pass: Gold +15, the stakes line says what happened; Undo takes back the roll, then the arrival", async ({ page }) => {
+  test("§360 after a pass: the gold is live on the card (P43), Changed here keeps the arrival; Undo takes back the roll, then the arrival", async ({ page }) => {
     await openMarsh(page);
     await go(page, "reed-cutter", "The reed-cutter's pay");
     await roll(page, 2, 3);
-    await expect(changed(page)).toHaveText("Changed here: Gold +15.");
+    await expect(changed(page)).toHaveText("Changed here: Gold +12.");
     await expect(page.getByTestId("sheet-gold")).toHaveText("25 gp");
-    await expect(page.getByTestId("test-hint")).toHaveText("The test passed. You gain 3 gold. Choose below.");
+    await expect(page.getByTestId("test-live")).toHaveText("The test passed. You gain 3 gold: Gold 22 → 25. Then choose below.");
+    await expect(page.getByTestId("test-hint")).toHaveCount(0);
     await page.getByTestId("undo").click();
     await expect(changed(page)).toHaveText("Changed here: Gold +12.");
     await expect(page.getByTestId("sheet-gold")).toHaveText("22 gp");
@@ -83,13 +84,13 @@ test.describe("P41 desktop", () => {
     await openMarsh(page);
     await go(page, "reed-cutter", "The reed-cutter's pay");
     await roll(page, 6, 6);
-    await expect(page.getByTestId("test-hint")).toHaveText("The test failed. Nothing changes. Choose below.");
+    await expect(page.getByTestId("test-hint")).toHaveText("The test failed. Nothing changes. Then choose below.");
     await expect(changed(page)).toHaveText("Changed here: Gold +12.");
     await nextFaces(page, 1);
     await page.getByTestId("die-1").click();
     await page.getByTestId("fortune-reroll").click();
-    await expect(page.getByTestId("test-hint")).toHaveText("The test passed. You gain 3 gold. Choose below.");
-    await expect(changed(page)).toHaveText("Changed here: Gold +15.");
+    await expect(page.getByTestId("test-live")).toHaveText("The test passed. You gain 3 gold: Gold 22 → 25. Then choose below.");
+    await expect(changed(page)).toHaveText("Changed here: Gold +12.");
     await expect(page.getByTestId("sheet-gold")).toHaveText("25 gp");
   });
 
@@ -137,25 +138,25 @@ test.describe("P41 desktop", () => {
     await go(page, "smokehouse", "The old smokehouse");
     await expect(page.getByTestId("test-hint")).toHaveText("Pass: nothing changes. Fail: you lose 1 Talent. Then choose below.");
     await roll(page, 6, 6);
-    await expect(changed(page)).toHaveText("Changed here: Talent −1.");
-    await expect(page.getByTestId("test-hint")).toHaveText("The test failed. You lose 1 Talent. Choose below.");
+    // P43: a stay-here result is live on the card and the sheet, not on Changed here.
+    await expect(page.getByTestId("changed-here")).toHaveCount(0);
+    await expect(page.getByTestId("test-live")).toHaveText("The test failed. You lose 1 Talent: Talent 9 → 8. Then choose below.");
     await expect(page.getByTestId("sheet-stat-talent")).toHaveText("8");
     await page.getByTestId("undo").click();
     await page.getByTestId("undo").click();
     await go(page, "smokehouse-fever", "The old smokehouse");
     await expect(page.getByTestId("sheet-stat-talent")).toHaveText("2");
-    // P42: the option's −7 is reported on arrival, so the drain at the floor reads as what the text asked for.
-    await expect(changed(page)).toHaveText("Changed here: Talent −7.");
+    // P43: a choice's own steps are not repeated as Changed here on the next section.
+    await expect(page.getByTestId("changed-here")).toHaveCount(0);
     await roll(page, 6, 6);
-    await expect(changed(page)).toHaveText("Changed here: Talent −7 (the text asked for 8, Talent stops at 2).");
-    await expect(changed(page).locator("strong")).toHaveText(["Talent −7"]);
-    await expect(page.getByTestId("test-hint")).toHaveText("The test failed. Talent stays at 2, the lowest it can go. Choose below.");
+    await expect(page.getByTestId("changed-here")).toHaveCount(0);
+    await expect(page.getByTestId("test-live")).toHaveText("The test failed. Talent stays at 2, the lowest it can go. Then choose below.");
     await expect(page.getByTestId("sheet-stat-talent")).toHaveText("2");
     // Talent never ends the adventure.
     await expect(page.getByTestId("choice-racks")).toBeEnabled();
   });
 
-  test("§370: Gold +35 and the Storm-cutlass, with the Advantage note; the haggle adds 5", async ({ page }) => {
+  test("§370: Gold +35 and the Storm-cutlass, with the Advantage note; the haggle adds 5, live on the card", async ({ page }) => {
     await openMarsh(page);
     await go(page, "storm-boat", "The storm-captain's share");
     await expect(changed(page)).toHaveText("Changed here: Gold +35, Storm-cutlass added.");
@@ -165,11 +166,13 @@ test.describe("P41 desktop", () => {
     await expect(page.getByTestId("sheet-gold")).toHaveText("45 gp");
     await expect(page.getByTestId("test-hint")).toHaveText("Pass: you gain 5 gold. Fail: nothing changes. Then choose below.");
     await roll(page, 1, 2);
-    await expect(changed(page)).toHaveText("Changed here: Gold +40, Storm-cutlass added.");
+    await expect(page.getByTestId("test-live")).toHaveText("The test passed. You gain 5 gold: Gold 45 → 50. Then choose below.");
+    await expect(changed(page)).toHaveText("Changed here: Gold +35, Storm-cutlass added.");
     // A reload keeps the line: it is rebuilt from the save.
     await expect(page.getByTestId("autosave")).toHaveAttribute("data-phase", "saved");
     await page.reload();
-    await expect(changed(page)).toHaveText("Changed here: Gold +40, Storm-cutlass added.");
+    await expect(changed(page)).toHaveText("Changed here: Gold +35, Storm-cutlass added.");
+    await expect(page.getByTestId("sheet-gold")).toHaveText("50 gp");
     await expect(page.getByTestId("changed-here-note")).toHaveText("Its Advantage in a fight isn't applied yet.");
   });
 
@@ -200,18 +203,14 @@ test.describe("P41 desktop", () => {
     await expect(page.getByTestId("sheet-gold")).toHaveText("19 gp");
   });
 
-  test("import review §372: CHECK only on the armour step; gold steps unflagged; Add to library waits until marked checked", async ({ page }) => {
+  test("import review §372: P43 applies the armour step, so there is no CHECK; gold steps unflagged; Add to library is enabled", async ({ page }) => {
     await page.goto("/");
     await page.getByTestId("import-input").setInputFiles(saltMarshP41Pdf);
     await expect(page.getByTestId("review")).toBeVisible();
     await expect(page.getByTestId("review-manual")).toHaveText("0 play manually");
-    await expect(page.getByTestId("review-still")).toHaveText("1 to check");
-    await expect(page.getByTestId("review-flagged").locator(".section-row")).toHaveCount(1);
-    await expect(page.getByTestId("review-unavailable")).toHaveText(
-      "1 section needs a check because the app can't apply armour damage yet. Correct it, or mark it as checked to keep the wiring.",
-    );
-    await expect(page.getByTestId("review-add")).toBeDisabled();
-    await page.getByTestId("review-flagged").locator(".section-row").first().click();
+    await expect(page.getByTestId("review-still")).toHaveText("0 to check");
+    await expect(page.getByTestId("review-add")).toBeEnabled();
+    await page.locator("[data-testid^=\"review-section-\"]", { hasText: "§372 " }).first().click();
     await expect(page.getByTestId("review-number")).toHaveValue("372");
     await expect(page.getByTestId("review-starts").locator("legend")).toHaveText("§372 · How this section starts");
     await expect(page.getByTestId("review-steps-lead")).toHaveText("On arrival");
@@ -223,21 +222,10 @@ test.describe("P41 desktop", () => {
     await expect(page.getByTestId("review-step-label-3")).toHaveValue("Damaged, needs repair");
     await expect(page.getByTestId("review-step-amount-4")).toHaveValue("+ 50");
     await expect(page.getByTestId("review-then-to")).toHaveValue("373");
-    // The flag sits on the armour step only.
-    await expect(page.getByTestId("review-step-reason-3")).toHaveText("The app can't apply armour damage yet. Check this step or mark it checked.");
-    for (const index of [0, 1, 2, 4]) await expect(page.getByTestId(`review-step-reason-${index}`)).toHaveCount(0);
+    for (const index of [0, 1, 2, 3, 4]) await expect(page.getByTestId(`review-step-reason-${index}`)).toHaveCount(0);
     // The passage keeps every sentence.
     await expect(page.getByTestId("review-passage")).toHaveValue(/Reduce your Talent and Vitality by two\./);
-    await page.getByTestId("review-mark").click();
-    await expect(page.getByTestId("review-still")).toHaveText("0 to check");
-    await expect(page.getByTestId("review-step-reason-3")).toHaveCount(0);
-    await expect(page.getByTestId("review-add")).toBeEnabled();
-  });
-
-  test("import review: emptying the armour step corrects §372", async ({ page }) => {
-    await page.goto("/");
-    await page.getByTestId("import-input").setInputFiles(saltMarshP41Pdf);
-    await page.getByTestId("review-flagged").locator(".section-row").first().click();
+    // Emptying the armour step drops it, still with nothing to check.
     await page.getByTestId("review-step-label-3").fill("");
     await expect(page.getByTestId("review-still")).toHaveText("0 to check");
     await expect(page.getByTestId("review-add")).toBeEnabled();

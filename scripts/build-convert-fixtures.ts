@@ -22,7 +22,10 @@ if (wanted("salt-marsh-p39.pdf")) await writePdf("salt-marsh-p39.pdf", "The Salt
 // P42: an original draft with Talent lost on arrival (§380), a test whose fail takes Talent and turns on (§382),
 // a fight whose first Wound also takes Talent (§385), a loss Not applied yet (§387), a restore (§390) and a plain
 // Vitality restore beside an item that restores (§392).
-for (const name of ["salt-marsh-p40", "salt-marsh-p40-unsure", "salt-marsh-p41", "salt-marsh-p42"]) {
+// P43: an original draft with armour damaged on arrival (§400), a Wound armour can ignore (§401), Pay here (§403),
+// a repair offer (§404), a restore to the maximum (§405), a lasting loss (§406), Wound hooks (§408, §409) and a
+// test taken twice (§413).
+for (const name of ["salt-marsh-p40", "salt-marsh-p40-unsure", "salt-marsh-p41", "salt-marsh-p42", "salt-marsh-p43"]) {
   if (wanted(`${name}.pdf`)) await writePdf(`${name}.pdf`, "The Salt Marsh Draft", withStubs(readFileSync(resolve(root, `${name}.txt`), "utf8").split("\f")));
 }
 

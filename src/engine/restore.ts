@@ -1,10 +1,11 @@
-import type { Book, GameState, RollRecord, Session, SystemDef, WeaponType } from "../format/types";
+import type { Book, GameState, RollRecord, Session, SheetBase, SystemDef, WeaponType } from "../format/types";
 import { WEAPONS } from "./creation";
 import { sectionMap } from "../format/validate";
 import { parseDice } from "./dice";
 import { skillTestSuccess } from "./test-result";
 import { testTarget } from "./target";
 import { choiceTests, heldTestDef } from "./launched";
+import { ARMOUR_RATING, fromBase, isArmourKind } from "./armour";
 
 const ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
 
@@ -51,6 +52,12 @@ function isState(value: unknown, book: Book, system: SystemDef): value is GameSt
   if (!isLaunched(value.launched, value.sectionId as string, book)) return false;
   if (!isEdits(value.edits, value.sectionId as string, book)) return false;
   if (!isChanged(value.changed, value.sectionId as string)) return false;
+  // P43: armour, lasting changes, payments, spell boxes and a series test.
+  if (!isArmour(value.armour)) return false;
+  if (!Array.isArray(value.lasting) || value.lasting.length > 12 || !value.lasting.every((entry) => isLasting(entry, book, system))) return false;
+  if (!isPaid(value.paid, value.sectionId as string, book, system)) return false;
+  if (!isCast(value.cast, value.sectionId as string)) return false;
+  if (!isSeries(value.series, value.sectionId as string, book, system)) return false;
   // P39: a won fight has no round left to play.
   if (isRecord(value.fight) && value.fight.won === true && value.pending !== null) return false;
   // A settled test before a fight cannot also be held as a roll.
@@ -64,7 +71,9 @@ function isState(value: unknown, book: Book, system: SystemDef): value is GameSt
     // A fight that waits for its test cannot have rounds yet.
     if (combat.afterTest && !(isRecord(value.fight) && value.fight.test !== undefined)) return false;
     const round = pending.round;
-    return typeof round === "number" && Number.isInteger(round) && round >= 1 && round < combat.rounds;
+    // P43: after the last round, the fight may wait for the Wound's test.
+    const due = isRecord(value.fight) && value.fight.hookDue === round;
+    return typeof round === "number" && Number.isInteger(round) && round >= 1 && (round < combat.rounds || (due && round === combat.rounds));
   }
   if (pending.kind !== "test") return false;
   // P38: a held choice test cannot also be listed as settled.
@@ -91,7 +100,10 @@ function isLaunched(value: unknown, sectionId: string, book: Book): boolean {
 function isHeldTest(pending: Record<string, unknown>, state: GameState, book: Book, system: SystemDef): boolean {
   const section = sectionMap(book).get(state.sectionId);
   if (!section) return false;
-  for (const key of Object.keys(pending)) if (!["kind", "sectionId", "roll", "selected", "choiceId", "skill"].includes(key)) return false;
+  for (const key of Object.keys(pending)) if (!["kind", "sectionId", "roll", "selected", "choiceId", "skill", "base", "ignored"].includes(key)) return false;
+  // P43: the sheet before the result's steps, and the Wounds ignored with armour.
+  if (pending.base !== undefined && !isBase(pending.base, book, system)) return false;
+  if (pending.ignored !== undefined && !(Array.isArray(pending.ignored) && pending.ignored.length <= 9 && pending.ignored.every((entry) => typeof entry === "number" && Number.isInteger(entry) && entry >= 0 && entry < 9))) return false;
   if (pending.choiceId !== undefined && (typeof pending.choiceId !== "string" || !choiceTests(section).some((choice) => choice.id === pending.choiceId))) {
     return false;
   }
@@ -110,7 +122,9 @@ function isHeldTest(pending: Record<string, unknown>, state: GameState, book: Bo
   const total = pending.roll.faces.reduce((sum, face) => sum + face, parsed.modifier);
   if (pending.roll.total !== total) return false;
   if (state.stats[test.stat] === undefined) return false;
-  const target = testTarget(test, state, system, typeof pending.skill === "string" ? pending.skill : undefined);
+  // P43: the roll was judged on the sheet before its steps.
+  const judged = isRecord(pending.base) ? fromBase(state, pending.base as unknown as SheetBase, system.fortuneStat) : state;
+  const target = testTarget(test, judged, system, typeof pending.skill === "string" ? pending.skill : undefined);
   if (pending.roll.success !== skillTestSuccess(pending.roll.faces, total, target)) return false;
   if (pending.selected === null) return true;
   return typeof pending.selected === "number" && Number.isInteger(pending.selected) && pending.selected >= 0 && pending.selected < pending.roll.faces.length;
@@ -124,6 +138,7 @@ function isRoll(value: unknown): value is RollRecord {
   if (typeof value.total !== "number" || !Number.isInteger(value.total)) return false;
   if (typeof value.success !== "boolean") return false;
   if (value.rerolls !== undefined && !isRerolls(value.rerolls)) return false;
+  if (value.armour !== undefined && value.armour !== true) return false;
   return Array.isArray(value.faces) && value.faces.every((face) => typeof face === "number" && Number.isInteger(face));
 }
 
@@ -148,7 +163,15 @@ function isFight(value: unknown, sectionId: string, book: Book): boolean {
   const section = sectionMap(book).get(sectionId);
   const combat = section?.combat;
   if (!section || !combat) return false;
-  for (const key of Object.keys(value)) if (!["sectionId", "test", "roll", "ticked", "won", "firstWound"].includes(key)) return false;
+  for (const key of Object.keys(value)) if (!["sectionId", "test", "roll", "ticked", "won", "firstWound", "hookDue", "hooks", "woundEnded"].includes(key)) return false;
+  // P43: a Wound hook's test due or taken, and a first Wound that ended the fight.
+  const round = (entry: unknown) => typeof entry === "number" && Number.isInteger(entry) && entry >= 1 && entry <= combat.rounds;
+  if (value.hookDue !== undefined && !(combat.onWound?.test && round(value.hookDue))) return false;
+  if (value.woundEnded !== undefined && !(combat.onWound?.turnTo !== undefined && round(value.woundEnded))) return false;
+  if (value.hooks !== undefined) {
+    if (!combat.onWound?.test || !Array.isArray(value.hooks) || value.hooks.length > combat.rounds) return false;
+    if (!value.hooks.every((entry) => isRecord(entry) && round(entry.round) && isRoll(entry.roll) && Number.isInteger(entry.before) && Number.isInteger(entry.after))) return false;
+  }
   // P42: only a fight with first-Wound steps marks its first Wound.
   if (value.firstWound !== undefined && !(combat.onFirstWound && isFirstWound(value.firstWound, sectionId, combat.rounds))) return false;
   // P39: only a fight with no single win destination stays here, marked won.
@@ -190,7 +213,8 @@ function isEdits(value: unknown, sectionId: string, book: Book): boolean {
 function isChanged(value: unknown, sectionId: string): boolean {
   if (value === null) return true;
   if (!isRecord(value) || value.sectionId !== sectionId) return false;
-  const allowed = new Set(["sectionId", "gold", "short", "talent", "talentFloor", "talentAsked", "talentCeiling", "talentGiven", "vitality", "vitalityCeiling", "vitalityGiven", "items", "notes"]);
+  const allowed = new Set(["sectionId", "gold", "short", "talent", "talentFloor", "talentAsked", "talentCeiling", "talentGiven", "vitality", "vitalityCeiling", "vitalityGiven", "items", "notes", "more"]);
+  if ("more" in value && !isRecord(value.more)) return false;
   if (Object.keys(value).some((key) => !allowed.has(key))) return false;
   const whole = (entry: unknown) => typeof entry === "number" && Number.isSafeInteger(entry);
   if (!whole(value.gold) || !whole(value.talent) || !whole(value.vitality)) return false;
@@ -281,4 +305,65 @@ function isNamed(value: unknown): boolean {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** P43: worn armour, or none. */
+function isArmour(value: unknown): boolean {
+  if (value === null) return true;
+  if (!isRecord(value) || Object.keys(value).length !== 2 || !isArmourKind(value.kind)) return false;
+  const left = value.left;
+  return typeof left === "number" && Number.isInteger(left) && left >= 0 && left <= ARMOUR_RATING[value.kind];
+}
+
+/** P43: a lasting change in effect, on a known stat, ending at sections of this book or by hand. */
+function isLasting(value: unknown, book: Book, system: SystemDef): boolean {
+  if (!isRecord(value)) return false;
+  for (const key of Object.keys(value)) if (!["id", "stat", "by", "endsAt", "label", "item", "from", "off"].includes(key)) return false;
+  if (typeof value.id !== "string" || !ID.test(value.id) || !system.stats.some((stat) => stat.id === value.stat)) return false;
+  if (typeof value.by !== "number" || !Number.isInteger(value.by) || value.by === 0 || Math.abs(value.by) > 20) return false;
+  if (typeof value.label !== "string" || value.label.length === 0 || value.label.length > 120) return false;
+  if (typeof value.from !== "string" || !sectionMap(book).has(value.from)) return false;
+  if (value.off !== undefined && value.off !== true) return false;
+  if (value.item !== undefined && (typeof value.item !== "string" || value.item.length > 40)) return false;
+  if (value.endsAt === "manual") return typeof value.item === "string";
+  return Array.isArray(value.endsAt) && value.endsAt.length > 0 && value.endsAt.length <= 6 && value.endsAt.every((id) => typeof id === "string" && sectionMap(book).has(id));
+}
+
+/** P43: the sheet before a result's steps, a payment or a series test. */
+function isBase(value: unknown, book: Book, system: SystemDef): boolean {
+  if (!isRecord(value) || Object.keys(value).length !== 7) return false;
+  if (!isRecord(value.stats) || !system.stats.every((stat) => typeof (value.stats as Record<string, unknown>)[stat.id] === "number")) return false;
+  if (typeof value.gold !== "number" || !Number.isSafeInteger(value.gold) || value.gold < 0) return false;
+  if (!Array.isArray(value.items) || !value.items.every(isNamed) || !Array.isArray(value.keywords) || !value.keywords.every(isNamed)) return false;
+  if (!isRecord(value.ticks) || !isArmour(value.armour)) return false;
+  return Array.isArray(value.lasting) && value.lasting.length <= 12 && value.lasting.every((entry) => isLasting(entry, book, system));
+}
+
+/** P43: payments on this visit, by offer id on this section. */
+function isPaid(value: unknown, sectionId: string, book: Book, system: SystemDef): boolean {
+  if (value === null) return true;
+  if (!isRecord(value) || Object.keys(value).length !== 3 || value.sectionId !== sectionId || !isRecord(value.counts)) return false;
+  const offers = sectionMap(book).get(sectionId)?.offers ?? [];
+  const counts = Object.entries(value.counts);
+  if (counts.length === 0) return false;
+  if (!counts.every(([id, count]) => offers.some((offer) => offer.id === id) && typeof count === "number" && Number.isInteger(count) && count >= 1 && count <= 99)) return false;
+  return isBase(value.from, book, system);
+}
+
+/** P43: stand-in spell boxes ticked on this section. */
+function isCast(value: unknown, sectionId: string): boolean {
+  if (value === null) return true;
+  if (!isRecord(value) || Object.keys(value).length !== 2 || value.sectionId !== sectionId) return false;
+  return Array.isArray(value.spells) && value.spells.length >= 1 && value.spells.length <= 4 && value.spells.every((spell) => typeof spell === "string" && ID.test(spell));
+}
+
+/** P43: the series test's rolls on this section. */
+function isSeries(value: unknown, sectionId: string, book: Book, system: SystemDef): boolean {
+  if (value === null) return true;
+  const series = sectionMap(book).get(sectionId)?.seriesTest;
+  if (!series || !isRecord(value) || Object.keys(value).length !== 4 || value.sectionId !== sectionId) return false;
+  if (!Array.isArray(value.rolls) || value.rolls.length === 0 || value.rolls.length > series.times || !value.rolls.every((roll) => isRoll(roll) && roll.id === series.id)) return false;
+  const last = value.rolls[value.rolls.length - 1] as RollRecord;
+  if (value.selected !== null && !(typeof value.selected === "number" && Number.isInteger(value.selected) && value.selected >= 0 && value.selected < last.faces.length)) return false;
+  return isBase(value.base, book, system);
 }

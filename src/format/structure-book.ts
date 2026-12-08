@@ -1,4 +1,6 @@
-import type { Book, Choice, CombatDef, Condition, Effect, FightEdge, KeywordBonus, Section, SectionEnter, SystemDef, TestBranch, TestDef } from "./types";
+import type { Book, Choice, CombatDef, Condition, Effect, FightEdge, KeywordBonus, Offer, Section, SectionEnter, SeriesTest, SystemDef, TestBranch, TestDef, WoundHook } from "./types";
+import { arrivalExtras, edgeUnlessTest, lastingStep, offersIn, seriesTest, unlessTestLasting, WOUND_TURN, woundTest } from "./read-armour";
+import { ARMOUR_SKILLS } from "../engine/armour";
 import { BookValidationError, sectionDestinations, validateBook } from "./validate";
 import { AMOUNT, amountValue, arrivalSteps, byHandStep, goldGate, INSTEAD_PRICE, itemId, RESULT_DRAIN, RESULT_GOLD } from "./read-gold";
 
@@ -51,6 +53,24 @@ export interface DraftStep {
   advantage?: boolean;
   /** Why the app is not sure of this step. */
   unsure?: string;
+  /** P43: a Vitality loss read as a Wound ("Take a Wound"), which armour can ignore unless `ignoresArmour`. */
+  wound?: boolean;
+  ignoresArmour?: boolean;
+}
+
+/**
+ * P43: what the converter wires that the review shows read-only: steps on arrival beyond the P41 list (a
+ * restore to the maximum, an armour repair, a lasting change), Pay here offers, a fight's Wound hook, a test
+ * taken twice, and a stand-in spell box that counts as a pass.
+ */
+export interface DraftMore {
+  enter?: Effect[];
+  offers?: Offer[];
+  onWound?: WoundHook;
+  series?: SeriesTest;
+  castInstead?: { spell: string; label: string };
+  /** For the converter report: what was read, by printed wording. */
+  read?: string[];
 }
 
 /** P38: "+1 bonus if you have the keyword X". */
@@ -169,6 +189,8 @@ export interface DraftSection {
    * applied yet line and Adjust your sheet.
    */
   byHand?: { kind: "lasting" | "case"; by: number };
+  /** P43: see `DraftMore`. */
+  more?: DraftMore;
   pageIndex: number;
   flags: string[];
   checked: boolean;
@@ -526,6 +548,21 @@ export interface DraftRouting {
   plainVitalityRestores: string[];
   /** P42: a Talent change Not applied yet, as "235: lasting". */
   notAppliedYet: string[];
+  /** P43, one line per printed wording. Section numbers only. */
+  armourDamage: string[];
+  armourRepaired: string[];
+  armourRepairOffers: string[];
+  woundsArmourCanIgnore: string[];
+  woundsIgnoringArmour: string[];
+  armourSkillTests: string[];
+  restoresToMax: string[];
+  payHere: string[];
+  lastingUntil: string[];
+  lastingWhileUsing: string[];
+  woundTests: string[];
+  woundEndsFight: string[];
+  edgeTests: string[];
+  testTwice: string[];
 }
 
 export function routeDraft(draft: DraftBook, system: SystemDef): DraftRouting {
@@ -547,12 +584,32 @@ export function routeDraft(draft: DraftBook, system: SystemDef): DraftRouting {
     plainRestores: [],
     plainVitalityRestores: [],
     notAppliedYet: [],
+    armourDamage: [],
+    armourRepaired: [],
+    armourRepairOffers: [],
+    woundsArmourCanIgnore: [],
+    woundsIgnoringArmour: [],
+    armourSkillTests: [],
+    restoresToMax: [],
+    payHere: [],
+    lastingUntil: [],
+    lastingWhileUsing: [],
+    woundTests: [],
+    woundEndsFight: [],
+    edgeTests: [],
+    testTwice: [],
   };
   const blocked = new Set(sectionsToCheck(draft, system));
   for (const section of draft.sections) {
     const number = section.number;
+    // P43: a test with a skill armour hinders, wired or played by hand.
+    const skills = [section.skill, section.orSkill, section.more?.series?.skill ?? "", ...section.choices.map((choice) => choice.test?.skill ?? "")];
+    if (skills.some((skill) => ARMOUR_SKILLS.includes(skill.toLowerCase()))) routing.armourSkillTests.push(number);
     if (blocked.has(number)) routing.blocksImport.push(number);
-    if (section.ending === "won" && noWayOn(section)) routing.won.push(number);
+    if (section.ending === "won" && noWayOn(section)) {
+      routing.won.push(number);
+      readMoreRouting(section, routing);
+    }
     else if (section.ending === "back" && noWayOn(section)) routing.backMatter.push(number);
     else if (isManual(section)) routing.manual.push(number);
     else {
@@ -579,9 +636,36 @@ export function routeDraft(draft: DraftBook, system: SystemDef): DraftRouting {
       }
       if (section.sawFight && section.firstWound !== undefined) routing.poisonFights.push(number);
       if (section.byHand) routing.notAppliedYet.push(`${number}: ${section.byHand.kind}`);
+      readMoreRouting(section, routing);
     }
   }
   return routing;
+}
+
+/** P43: the report lines for the printed wordings P43 wires. Section numbers only. */
+function readMoreRouting(section: DraftSection, routing: DraftRouting): void {
+  const number = section.number;
+  const read = section.more?.read ?? [];
+  if (section.enterSteps.some((step) => step.kind === "armour" && step.label.trim())) routing.armourDamage.push(number);
+  if (read.includes("repaired")) routing.armourRepaired.push(number);
+  if (read.includes("repairOffer")) routing.armourRepairOffers.push(number);
+  const wounds: Effect[] = [
+    ...section.enterSteps.map(stepEffect).filter((effect): effect is Effect => effect !== null),
+    ...section.passEffects,
+    ...section.failEffects,
+    ...section.choices.flatMap((choice) => choice.effects ?? []),
+  ].filter((effect) => effect.op === "wound");
+  if (wounds.some((effect) => effect.op === "wound" && !effect.ignoresArmour)) routing.woundsArmourCanIgnore.push(number);
+  if (wounds.some((effect) => effect.op === "wound" && effect.ignoresArmour) || section.more?.series?.ignoresArmour) routing.woundsIgnoringArmour.push(number);
+  if (read.includes("restoreMax")) routing.restoresToMax.push(number);
+  const rests = (section.more?.offers ?? []).filter((offer) => offer.effects.some((effect) => effect.op === "adjustStat"));
+  if (rests.length > 0) routing.payHere.push(`${number}: ${rests.length}`);
+  if (read.includes("until")) routing.lastingUntil.push(number);
+  if (read.includes("whileUsing")) routing.lastingWhileUsing.push(number);
+  if (read.includes("woundTest")) routing.woundTests.push(number);
+  if (read.includes("woundTurn")) routing.woundEndsFight.push(number);
+  if (read.includes("edgeTest")) routing.edgeTests.push(number);
+  if (read.includes("twice")) routing.testTwice.push(number);
 }
 
 /** P41: a section's wired gold changes, for convert:check. Numbers only. */
@@ -1276,6 +1360,8 @@ function parseSection(
     ...(step.ifSurvive ? { ifSurvive: true } : {}),
     ...(step.advantage ? { advantage: true } : {}),
     ...(step.unsure ? { unsure: step.unsure } : {}),
+    ...(step.wound ? { wound: true } : {}),
+    ...(step.ignoresArmour ? { ignoresArmour: true } : {}),
   }));
   // P42: a Talent loss Not applied yet, and the line under a single fight that its first Wound takes Talent.
   const byHand = byHandStep(units, skip);
@@ -1294,7 +1380,7 @@ function parseSection(
     if (at >= 0) flags.splice(at, 1);
   }
 
-  return {
+  const draft: DraftSection = {
     number: raw.number,
     title: "",
     passage,
@@ -1336,6 +1422,114 @@ function parseSection(
     flags,
     checked: false,
   };
+  readMore(draft, units, skip, sawFight && fights === 1 ? fightIndex : -1, system);
+  return draft;
+}
+
+function dropFlags(section: DraftSection, ...drop: string[]): void {
+  section.flags = section.flags.filter((flag) => !drop.includes(flag));
+}
+
+/**
+ * P43: the printed wordings P43 wires, read after the P32–P42 shapes: armour repairs and restores to the
+ * maximum on arrival, Pay here offers, a lasting Talent loss, a test after each Wound (§229's shape), a
+ * Wound that ends the fight (§322), a test before the fight whose fail sets its edge with a spell box (§354),
+ * a test taken twice (§388) and a test whose fail starts a lasting loss (§28). Anything else is left as it was.
+ */
+function readMore(section: DraftSection, units: readonly string[], skip: ReadonlySet<number>, fightIndex: number, system: SystemDef): void {
+  const more: DraftMore = {};
+  const read: string[] = [];
+  const known = (id: string) => id === "talent" || system.skills.some((skill) => skill.id === id);
+  const enter = arrivalExtras(units, skip);
+  if (enter.some((effect) => effect.op === "restoreMax")) read.push("restoreMax");
+  if (enter.some((effect) => effect.op === "armourRepair")) read.push("repaired");
+  const charged = section.enterSteps.some((step) => step.kind === "gold" && (stepAmount(step.amount) ?? 0) < 0);
+  const offers = offersIn(units, charged);
+  if (offers.length > 0) {
+    more.offers = offers;
+    if (offers.some((offer) => offer.effects.some((effect) => effect.op === "armourRepair"))) read.push("repairOffer");
+    if (offers.some((offer) => offer.effects.some((effect) => effect.op === "adjustStat"))) read.push("paidRest");
+  }
+  // A lasting loss P42 left Not applied yet, when its end is one choice or one item.
+  if (section.byHand?.kind === "lasting") {
+    const lasting = lastingStep(section.number, section.byHand.by, units, skip, section.choices);
+    if (lasting) {
+      enter.push(lasting);
+      read.push(lasting.endsAt === "manual" ? "whileUsing" : "until");
+      delete section.byHand;
+    }
+  }
+  if (enter.length > 0) more.enter = enter;
+  // §28's shape: one test, nothing on a pass, a lasting loss on a fail, with the choices beside it.
+  if (section.sawTest && !section.sawFight && !section.passTo && !section.failTo && section.choices.length > 0) {
+    const unit = units.find((entry) => /\bunless you\b/i.test(entry)) ?? "";
+    const shape = unlessTestLasting(section.number, unit, section.choices);
+    if (shape && known(shape.skill)) {
+      section.skill = shape.skill === "talent" ? "" : shape.skill;
+      section.testLabel = shape.skill === "talent" ? "Test your Talent" : `Test ${shape.skill.charAt(0).toUpperCase()}${shape.skill.slice(1)}`;
+      section.passEffects = [];
+      section.failEffects = [shape.fail];
+      if (shape.cast) more.castInstead = shape.cast;
+      read.push("until");
+      dropFlags(section, FLAG.noPass, FLAG.noFail, FLAG.mixedExits);
+    }
+  }
+  if (section.sawFight && fightIndex >= 0) {
+    const fightUnits = units.slice(fightIndex);
+    // §229's shape: a test after each Wound.
+    const hook = fightUnits.map((unit) => woundTest(unit)).find(Boolean);
+    if (hook && known(hook.skill) && section.choices.length === 0 && section.winTo) {
+      more.onWound = hook.hook;
+      section.sawTest = false;
+      section.testLabel = "";
+      section.skill = "";
+      section.testModifier = "";
+      section.passEffects = [];
+      section.failEffects = [];
+      read.push("woundTest");
+      dropFlags(section, FLAG.midFight, FLAG.mixedExits);
+    }
+    // §322's shape: "If you Take a Wound …, turn to N" beside the win link.
+    const turn = section.choices.findIndex((choice) => WOUND_TURN.test(choice.label.trim()));
+    if (turn >= 0 && section.choices.length === 1 && section.winTo && !section.sawTest) {
+      const to = WOUND_TURN.exec(section.choices[turn]?.label.trim() ?? "")?.[1] ?? "";
+      more.onWound = { turnTo: to };
+      section.choices.unshift({ label: `If you win, turn to ${section.winTo}.`, to: section.winTo });
+      section.winTo = "";
+      read.push("woundTurn");
+      dropFlags(section, FLAG.mixedExits, FLAG.noWin);
+    }
+    // §354's shape: the fight's edge unless a spell or a test, read as a test before the fight.
+    const edged = fightUnits.map((unit) => edgeUnlessTest(unit)).find(Boolean);
+    if (edged && known(edged.skill) && section.flags.includes(FLAG.midFight) && section.winTo && section.choices.length === 0) {
+      section.skill = edged.skill === "talent" ? "" : edged.skill;
+      section.testLabel = edged.skill === "talent" ? "Test your Talent" : `Test ${edged.skill.charAt(0).toUpperCase()}${edged.skill.slice(1)}`;
+      section.passEffects = [];
+      section.failEffects = [];
+      section.passEdge = "";
+      section.failEdge = edged.edge;
+      more.castInstead = edged.cast;
+      read.push("edgeTest");
+      dropFlags(section, FLAG.midFight, FLAG.mixedExits);
+    }
+  }
+  // §388's shape: a test taken twice, Wounds by how many failed.
+  if (section.sawTest && !section.sawFight && !section.passTo && !section.failTo) {
+    const series = seriesTest(units);
+    if (series && (!series.series.skill || known(series.series.skill)) && section.choices.length === 1) {
+      more.series = series.series;
+      section.sawTest = false;
+      section.testLabel = "";
+      section.skill = "";
+      section.testModifier = "";
+      section.passEffects = [];
+      section.failEffects = [];
+      read.push("twice");
+      dropFlags(section, FLAG.testTwice, FLAG.noPass, FLAG.noFail, FLAG.mixedExits, FLAG.noTest);
+    }
+  }
+  if (read.length > 0) more.read = read;
+  if (Object.keys(more).length > 0) section.more = more;
 }
 
 /**
@@ -1806,8 +2000,10 @@ function readEffects(text: string, number: string): { effects: Effect[]; rest: s
   for (const match of text.matchAll(/\b(?:lose|deduct)\s+(a|one|two|three|\d+)\s+vitality\b/gi)) {
     found.push({ at: match.index ?? 0, end: (match.index ?? 0) + match[0].length, effect: { op: "adjustStat", stat: "vitality", by: -amount(match[1] ?? "1") } });
   }
-  for (const match of text.matchAll(/\btake\s+(a|one|two|three|\d+)\s+wounds?\b/gi)) {
-    found.push({ at: match.index ?? 0, end: (match.index ?? 0) + match[0].length, effect: { op: "adjustStat", stat: "vitality", by: -amount(match[1] ?? "1") } });
+  // P43: a Wound is its own step, which armour can ignore unless the text says it ignores armour.
+  for (const match of text.matchAll(/\btake\s+(a|one|two|three|\d+)\s+wounds?\b(,?\s+(?:which ignores|ignoring) armou?r\b)?/gi)) {
+    const count = amount(match[1] ?? "1");
+    found.push({ at: match.index ?? 0, end: (match.index ?? 0) + match[0].length, effect: { op: "wound", count, ...(match[2] ? { ignoresArmour: true as const } : {}) } });
   }
   for (const match of text.matchAll(/\bgain the keyword ([A-Z][A-Za-z]{0,40}(?:-[A-Za-z]{1,40})?)\b/gi)) {
     const word = match[1] ?? "";
@@ -1947,7 +2143,8 @@ function goldValue(text: string | undefined): number | undefined {
  */
 export function stepDoubts(section: DraftSection): { steps: string[][]; choices: string[][] } {
   const steps = section.enterSteps.map((step) => {
-    if (step.kind === "armour") return step.label.trim() ? [ARMOUR_DOUBT] : [];
+    // P43: armour damage is applied now, so it needs no check.
+    if (step.kind === "armour") return [];
     const reasons: string[] = [];
     if (step.unsure) reasons.push(step.unsure);
     if (step.kind === "addItem" || step.kind === "removeItem") {
@@ -1967,6 +2164,9 @@ export const ARMOUR_DOUBT = "The app can't apply armour damage yet. Check this s
 /** P41: a draft step as a stored effect. Armour is not applied yet, so it has none. */
 function stepEffect(step: DraftStep): Effect | null {
   const by = stepAmount(step.amount) ?? 0;
+  // P43: a Wound is its own step; armour damage leaves no protection until repaired.
+  if (step.kind === "vitality" && step.wound && by < 0) return { op: "wound", count: Math.min(20, -by), ...(step.ignoresArmour ? { ignoresArmour: true as const } : {}) };
+  if (step.kind === "armour") return step.label.trim() ? { op: "armourDamage" } : null;
   if (step.kind === "talent" || step.kind === "vitality") return by ? { op: "adjustStat", stat: step.kind, by: Math.max(-20, Math.min(20, by)) } : null;
   if (step.kind === "gold") return by ? { op: "adjustGold", by } : null;
   const label = clip(step.label.trim(), 80);
@@ -2002,7 +2202,9 @@ function buildSection(section: DraftSection, system: SystemDef): { ok: true; sec
   if (!body) return { ok: false, step: 5, error: `Section ${number || "?"} needs a passage.` };
   const plain = { id: number, title: clip(section.title.trim(), 120), body };
   // P39: an ending and back matter have no way on.
-  if (section.ending === "won" && noWayOn(section)) return { ok: true, section: { ...plain, ending: "won" } };
+  // P43: an ending keeps a restore to the maximum or an armour repair on arrival.
+  const endingEnter = section.more?.enter?.length ? { enter: { effects: section.more.enter.slice(0, 8) } } : {};
+  if (section.ending === "won" && noWayOn(section)) return { ok: true, section: { ...plain, ...endingEnter, ending: "won" } };
   if (section.ending === "back" && noWayOn(section)) return { ok: true, section: { ...plain, backMatter: true } };
   if (isManual(section)) {
     // P39: played by hand. Every section it mentions is an open choice; none of the draft's hooks run.
@@ -2061,7 +2263,7 @@ function buildSection(section: DraftSection, system: SystemDef): { ok: true; sec
   const jumps = checks.map((check) => ({ when: enterCondition(check, box.id), to: check.to.trim() }));
   // P41: the box's tick first, as the book prints it, then the steps on arrival in printed order.
   const steps = section.enterSteps.map(stepEffect).filter((effect): effect is Effect => effect !== null);
-  const effects = [...(section.enterTick && tickTo ? [box] : []), ...steps];
+  const effects = [...(section.enterTick && tickTo ? [box] : []), ...steps, ...(section.more?.enter ?? [])];
   if (effects.length > 8) return { ok: false, step: 5, error: `Section ${number} has more steps on arrival than this format can store.` };
   const enter: SectionEnter | undefined =
     jumps.length > 0 || effects.length > 0 ? { ...(jumps.length > 0 ? { jumps } : {}), ...(effects.length > 0 ? { effects } : {}) } : undefined;
@@ -2072,6 +2274,8 @@ function buildSection(section: DraftSection, system: SystemDef): { ok: true; sec
     body,
     ...(enter ? { enter } : {}),
     ...(byHand ? { byHand } : {}),
+    ...(section.more?.offers?.length ? { offers: section.more.offers.slice(0, 8) } : {}),
+    ...(section.more?.castInstead ? { castInstead: section.more.castInstead } : {}),
   };
   let combat: CombatDef | undefined;
   if (fightOn) {
@@ -2099,6 +2303,7 @@ function buildSection(section: DraftSection, system: SystemDef): { ok: true; sec
       ...(section.firstWound !== undefined && section.firstWound < 0
         ? { onFirstWound: { effects: [{ op: "adjustStat" as const, stat: "talent", by: Math.max(-20, section.firstWound) }] } }
         : {}),
+      ...(section.more?.onWound ? { onWound: section.more.onWound } : {}),
     };
     if (!testOn && !section.winTo.trim()) {
       // P39: the win opens the section's choices, each with its own sentence.
@@ -2149,7 +2354,7 @@ function buildSection(section: DraftSection, system: SystemDef): { ok: true; sec
   }
   const built = buildChoices(choices, number, tickTo, box);
   if (!built.ok) return built;
-  return { ok: true, section: { ...base, choices: built.choices } };
+  return { ok: true, section: { ...base, choices: built.choices, ...(section.more?.series ? { seriesTest: section.more.series } : {}) } };
 }
 
 /**

@@ -1,5 +1,15 @@
-import type { KeywordBonus, NamedValue, SkillRank, SystemDef, TestDef } from "../format/types";
+import type { Armour, ArmourKind, KeywordBonus, LastingNow, NamedValue, SkillRank, SystemDef, TestDef } from "../format/types";
 import { skillAdjustment } from "./skills";
+import { armourPenalty, effectiveStat } from "./armour";
+
+/** The parts of the state a target reads. P43: armour worn and lasting changes too. */
+export type TargetState = {
+  stats: Record<string, number>;
+  skills: readonly SkillRank[];
+  keywords: readonly NamedValue[];
+  armour?: Armour | null;
+  lasting?: readonly LastingNow[];
+};
 
 /**
  * P38: the one place a test's target is worked out. The roll, a Fortune re-roll, held-roll restore and
@@ -50,29 +60,33 @@ export interface TargetParts {
   skillBonus: number;
   /** Bonuses for keywords the player holds, in the book's order. */
   keywords: KeywordBonus[];
+  /** P43: worn armour's penalty on Stealth, Swimming and Climbing, its full rating. Null when none applies. */
+  armour: { kind: ArmourKind; penalty: number } | null;
   target: number;
 }
 
 /** Every term of the target. Bonuses from several keywords add together, with no cap (P38). */
 export function targetParts(
-  test: TestDef,
-  state: { stats: Record<string, number>; skills: readonly SkillRank[]; keywords: readonly NamedValue[] },
+  test: Pick<TestDef, "stat" | "skill" | "skills" | "keywordBonuses" | "modifier">,
+  state: TargetState,
   system: SystemDef,
   pick?: string,
 ): TargetParts {
-  const stat = state.stats[test.stat];
-  if (stat === undefined) throw new Error(`Missing stat ${test.stat}`);
+  // P43: a lasting change counts, and the floor applies to the stat it leaves.
+  const stat = effectiveStat(system, state, test.stat);
   const skill = usedSkill(system, state.skills, test, pick);
   const skillBonus = skillAdjustment(system, state.skills, skill);
   const keywords = keywordTerms(test, state.keywords).filter((term) => term.held).map(({ held: _held, ...bonus }) => bonus);
   const modifier = test.modifier ?? 0;
-  const target = stat + modifier + skillBonus + keywords.reduce((sum, bonus) => sum + bonus.amount, 0);
-  return { stat, modifier, skill, skillBonus, keywords, target };
+  const penalty = armourPenalty(state.armour, skill);
+  const armour = penalty > 0 && state.armour ? { kind: state.armour.kind, penalty } : null;
+  const target = stat + modifier + skillBonus + keywords.reduce((sum, bonus) => sum + bonus.amount, 0) - penalty;
+  return { stat, modifier, skill, skillBonus, keywords, armour, target };
 }
 
 export function testTarget(
-  test: TestDef,
-  state: { stats: Record<string, number>; skills: readonly SkillRank[]; keywords: readonly NamedValue[] },
+  test: Pick<TestDef, "stat" | "skill" | "skills" | "keywordBonuses" | "modifier">,
+  state: TargetState,
   system: SystemDef,
   pick?: string,
 ): number {

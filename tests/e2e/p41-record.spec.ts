@@ -33,8 +33,8 @@ test("records P41: gold paid and charged, a price you cannot pay yet, lost Talen
   await demoHold(page, 1800);
   await nextFaces(page, 2, 3);
   await demoClick(page.getByTestId("roll-test"));
-  await expect(page.getByTestId("changed-here-line")).toHaveText("Changed here: Gold +15.");
-  await page.getByTestId("changed-here-line").hover();
+  await expect(page.getByTestId("test-live")).toHaveText("The test passed. You gain 3 gold: Gold 22 → 25. Then choose below.");
+  await page.getByTestId("test-live").hover();
   await demoHold(page, 2200);
   // Undo takes back the roll, then the arrival.
   await demoClick(page.getByTestId("undo"));
@@ -64,8 +64,8 @@ test("records P41: gold paid and charged, a price you cannot pay yet, lost Talen
   await demoClick(page.getByTestId("choice-smokehouse-fever"));
   await nextFaces(page, 6, 6);
   await demoClick(page.getByTestId("roll-test"));
-  await expect(page.getByTestId("changed-here-line")).toHaveText("Changed here: Talent −7 (the text asked for 8, Talent stops at 2).");
-  await page.getByTestId("changed-here-line").hover();
+  await expect(page.getByTestId("test-live")).toHaveText("The test failed. Talent stays at 2, the lowest it can go. Then choose below.");
+  await page.getByTestId("test-live").hover();
   await demoHold(page, 2600);
   await demoClick(page.getByTestId("undo"));
   await demoClick(page.getByTestId("undo"));

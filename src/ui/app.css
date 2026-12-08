@@ -3146,3 +3146,27 @@ button.die {
   font-weight: 700;
   color: var(--ink);
 }
+
+/* P43: a Wound's test inside the fight card, and the live lines. */
+.wound-test {
+  margin: 12px 0 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.wound-test h3 {
+  margin: 0 0 6px;
+  font: 600 15px var(--sans);
+}
+
+.wound-test .formula {
+  margin: 0 0 6px;
+}
+
+.fight-panel .live-line,
+.wound-test .live-line {
+  margin: 6px 0;
+  font-size: 14px;
+}

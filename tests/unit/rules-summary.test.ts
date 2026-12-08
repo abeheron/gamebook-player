@@ -39,8 +39,11 @@ describe("rules summary", () => {
       "pp. 10–11",
       "pp. 10–11",
       "pp. 10–11",
+      "p. 11",
     ]);
     expect(combat?.lines.some((line) => line.text.startsWith("A fumble") && line.status === "not-yet")).toBe(true);
+    // P43: armour protection is in the app.
+    expect(combat?.lines.find((line) => line.text.startsWith("Light, Medium, and Heavy armour"))?.status).toBe("in-app");
   });
 
   it("lists the ten skills and the basic bonus as rules this build uses", () => {
@@ -83,7 +86,7 @@ describe("rules summary", () => {
     expect(line("With Disadvantage")?.text).toContain("cancels them");
     expect(line("A two-handed weapon")).toMatchObject({ status: "in-app", page: "pp. 10–11" });
     expect(line("A two-handed weapon")?.text).toContain("first 6");
-    for (const start of ["A fumble", "Fighting unarmed", "Light, Medium, and Heavy armour"]) {
+    for (const start of ["A fumble", "Fighting unarmed"]) {
       expect(line(start)?.status).toBe("not-yet");
     }
   });
