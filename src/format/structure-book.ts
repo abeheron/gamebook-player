@@ -398,22 +398,51 @@ export function structurePages(
   meta: { title: string; author: string; source: BookFileKind },
   system: SystemDef,
 ): DraftBook {
-  const raws: { number: string; lines: string[]; pageIndex: number }[] = [];
-  let current: { number: string; lines: string[]; pageIndex: number } | null = null;
+  const raws: { number: string; lines: string[]; pageIndex: number; bold: string[] }[] = [];
+  let current: { number: string; lines: string[]; pageIndex: number; bold: string[] } | null = null;
   let previous = "";
+  // Follow-up 1: bold runs, joined when one ends a line and the next starts the next line (or page).
+  let open: string | null = null;
+  let endedLine = false;
+  const plainPages: SourcePage[] = [];
   pages.forEach((page, pageIndex) => {
-    for (const line of page.text.split(/\n/)) {
+    const plain: string[] = [];
+    for (const marked of page.text.split(/\n/)) {
+      const runs = boldRuns(marked);
+      const line = runs.text;
+      plain.push(line);
       const header = HEADER.exec(line.trim());
       const wrapped = /\bturn(?: to)?$/i.test(previous);
       if (line.trim()) previous = line.trim();
       if (header?.[1] && !wrapped) {
-        current = { number: header[1], lines: [], pageIndex };
+        if (open !== null) current?.bold.push(open);
+        open = null;
+        endedLine = false;
+        current = { number: header[1], lines: [], pageIndex, bold: [] };
         raws.push(current);
         continue;
       }
       current?.lines.push(line);
+      // Blank lines and bare page numbers do not break a run that goes on over the page.
+      if (!line.trim() || /^\d+$/.test(line.trim())) continue;
+      runs.runs.forEach((run, index) => {
+        const joins = index === 0 && run.start && endedLine && open !== null;
+        if (open !== null && !joins) current?.bold.push(open);
+        open = joins ? `${open} ${run.text}` : run.text;
+        if (!(index === runs.runs.length - 1 && run.end)) {
+          current?.bold.push(open);
+          open = null;
+        }
+      });
+      if (runs.runs.length === 0 && open !== null) {
+        current?.bold.push(open);
+        open = null;
+      }
+      endedLine = open !== null;
     }
+    plainPages.push({ ref: page.ref, text: plain.join("\n") });
   });
+  if (open !== null) (current as { bold: string[] } | null)?.bold.push(open);
   const sections = raws.map((raw) => parseSection(raw, system));
   const keywords: string[] = [];
   for (const raw of raws) {
@@ -431,10 +460,28 @@ export function structurePages(
     title: clean(meta.title, 120) || "Imported book",
     author: clean(meta.author, 120) || "Unknown",
     source: meta.source,
-    pages: pages.map((page) => ({ ref: page.ref, text: page.text })),
+    pages: plainPages,
     sections,
     keywords,
   };
+}
+
+/**
+ * Follow-up 1: a line's bold runs (marked by the PDF reader) and the line without the marks. `start` and `end`
+ * say whether the run touches the line's start or end, so a run can be joined across lines.
+ */
+export function boldRuns(marked: string): { text: string; runs: { text: string; start: boolean; end: boolean }[] } {
+  if (!/[\u0002\u0003]/.test(marked)) return { text: marked, runs: [] };
+  const runs: { text: string; start: boolean; end: boolean }[] = [];
+  const text = marked.replace(/[\u0002\u0003]/g, "");
+  for (const match of marked.matchAll(/\u0002([^\u0003]*)\u0003?/g)) {
+    const run = match[1]?.replace(/\s+/g, " ").trim() ?? "";
+    if (!run) continue;
+    const before = marked.slice(0, match.index).replace(/[\u0002\u0003]/g, "");
+    const after = marked.slice((match.index ?? 0) + match[0].length).replace(/[\u0002\u0003]/g, "");
+    runs.push({ text: run, start: before.trim() === "", end: after.trim() === "" });
+  }
+  return { text, runs };
 }
 
 export function countDraft(draft: DraftBook): ConvertCounts {
@@ -683,7 +730,10 @@ function goldSummary(section: DraftSection): string {
   result("pass", section.passEffects);
   result("fail", section.failEffects);
   const items = section.enterSteps.filter((step) => step.kind === "addItem" || step.kind === "removeItem");
+  // Follow-up 1: an Advantage item that became a Take row keeps its note in the report.
+  const rowAdvantage = (section.more?.items?.takes ?? []).some((take) => take.advantage);
   if (parts.length > 0 && items.length > 0) parts.push(`items ${items.map((step) => (step.kind === "addItem" ? "+" : "−")).join("")}${items.some((step) => step.advantage) ? " (Advantage note)" : ""}`);
+  else if (parts.length > 0 && rowAdvantage) parts.push("Take row (Advantage note)");
   return parts.join(", ");
 }
 
@@ -935,7 +985,7 @@ export function bookSlug(title: string): string {
 }
 
 function parseSection(
-  raw: { number: string; lines: string[]; pageIndex: number },
+  raw: { number: string; lines: string[]; pageIndex: number; bold?: string[] },
   system: SystemDef,
 ): DraftSection {
   const flags: string[] = [];
@@ -1434,7 +1484,7 @@ function parseSection(
     checked: false,
   };
   readMore(draft, units, skip, sawFight && fights === 1 ? fightIndex : -1, system);
-  readItemShapes(draft);
+  readItemShapes(draft, raw.bold ?? []);
   return draft;
 }
 
@@ -1446,6 +1496,7 @@ export function itemLines(draft: DraftBook): [string, string[]][] {
     "treasure sold",
     "optional finds (Take rows)",
     "items given, required Take",
+    "items given by hand, dragged with a rope (listed apart)",
     "items given, unsure (you find, no take)",
     "items lost on arrival",
     "item routes, wired",
@@ -1465,14 +1516,19 @@ export function itemLines(draft: DraftBook): [string, string[]][] {
     const items = section.more?.items;
     const number = section.number;
     // Items the P41 reader already gives beside a gold step count as given too.
+    // An item added beside a gold step counts as given; a spell or scroll added that way is not an item row.
+    const added = section.enterSteps.some((step) => step.kind === "addItem" && !/\b(?:spell|scroll)\b/i.test(step.label));
     if (!items) {
-      if (section.enterSteps.some((step) => step.kind === "addItem")) add("items given, required Take", number);
+      if (added) add("items given, required Take", number);
       continue;
     }
     if (items.buys.length > 0) add("shops (Buy rows)", number);
     if (items.sells) add("treasure sold", number);
     if (items.takes.some((take) => !take.required)) add("optional finds (Take rows)", number);
-    if (items.takes.some((take) => take.required) || section.enterSteps.some((step) => step.kind === "addItem")) add("items given, required Take", number);
+    const required = items.takes.filter((take) => take.required);
+    // §107's shape: a heavy gift dragged with a rope and handed on is wired by hand, and listed apart.
+    if (required.length > 0 && required.every((take) => take.item.drag)) add("items given by hand, dragged with a rope (listed apart)", number);
+    else if (required.length > 0 || added) add("items given, required Take", number);
     if (items.probable) add("items given, unsure (you find, no take)", number);
     if (items.losses.length > 0 || items.loseEither || section.enterSteps.some((step) => step.kind === "removeItem")) add("items lost on arrival", number);
     if (items.routes.length > 0 || items.obstacle) add("item routes, wired", number);
@@ -1494,8 +1550,9 @@ export function itemLines(draft: DraftBook): [string, string[]][] {
  * bow-or-spell obstacle before a fight (§563's) and a meal on arrival (§490's) are wired, so their flags and
  * the Talent step Not applied yet go.
  */
-function readItemShapes(section: DraftSection): void {
-  const items = readItems(section.passage, section.choices);
+function readItemShapes(section: DraftSection, bold: readonly string[] = []): void {
+  const items = readItems(section.passage, section.choices, bold);
+
   const any =
     items.buys.length || items.sells || items.takes.length || items.losses.length || items.loseEither || items.routes.length || items.eat || items.meal || items.weaponLost || items.unarmed || items.perHeavy || items.obstacle || items.pickUp || items.spells;
   if (!any) return;
@@ -2293,7 +2350,9 @@ function destinations(section: DraftSection): string[] {
 function buildSection(section: DraftSection, system: SystemDef): { ok: true; section: Section } | { ok: false; step: 5; error: string } {
   const built = buildPlainSection(section, system);
   const items = section.more?.items;
-  if (!built.ok || !items || built.section.manual || built.section.ending || built.section.backMatter) return built;
+  if (!built.ok || !items || built.section.manual || built.section.backMatter) return built;
+  // Follow-up 1: an ending keeps its shop, its sale and its gifts (§573's shape); it has no ways on to gate.
+  if (built.section.ending) return { ok: true, section: withItems(built.section, { ...items, routes: [], losses: [], meal: false, weaponLost: false, unarmed: false, perHeavy: false, obstacle: null, loseEither: null }) };
   return { ok: true, section: withItems(built.section, items) };
 }
 

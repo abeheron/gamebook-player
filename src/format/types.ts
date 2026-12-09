@@ -361,6 +361,8 @@ export interface Take {
   group?: string;
   needs?: { id: string; label: string };
   handTo?: string;
+  /** Follow-up 1: the book says the item grants Advantage in a fight; taking it shows the Not applied yet note. */
+  advantage?: true;
 }
 
 /** P44: an either-or loss on arrival (§178's shape): the player picks one row; every way on waits for it. */

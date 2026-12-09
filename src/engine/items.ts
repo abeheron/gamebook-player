@@ -270,6 +270,12 @@ export function takeRow(session: Session, book: Book, system: SystemDef, rowId: 
   const here = hereFor(state);
   here.taken.push(row.id);
   here.events.push({ kind: "take", row: row.id, heavy: [before, heavyCount(state)], ...(!armed && state.weapon !== null ? { weapon: true as const } : {}) });
+  if (row.advantage) {
+    // Follow-up 1: an item that grants Advantage says so when it is taken, as the arrival add did.
+    const changed = state.changed && state.changed.sectionId === state.sectionId ? state.changed : emptyChanged(state.sectionId);
+    if (!changed.notes.includes("advantageNotApplied")) changed.notes.push("advantageNotApplied");
+    state.changed = changed;
+  }
   if (row.handTo) {
     // §107's shape: the item is handed on as soon as it is carried there.
     removeFromSheet(state, row.item.id, row.item.count ?? 1);

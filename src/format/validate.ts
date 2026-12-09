@@ -332,7 +332,9 @@ function validateSection(input: unknown, path: string, system: SystemDef): Secti
     if (!section.combat || section.combat.then !== undefined || !section.choices) fail(`${path}.obstacle`, "an obstacle needs a fight whose win opens the choices");
   }
   validateExits(section, path);
-  if ((section.manual || section.ending || section.backMatter) && (section.offers || section.seriesTest || section.takes)) fail(path, "Pay here, Items here and a series test are not on a Manual section or an ending");
+  if ((section.manual || section.backMatter) && (section.offers || section.seriesTest || section.takes)) fail(path, "Pay here, Items here and a series test are not on a Manual section or an ending");
+  // Follow-up 1: a won ending may keep its shop (Buy rows only), its sale and its gifts (§573's shape).
+  if (section.ending && (section.seriesTest || (section.offers ?? []).some((offer) => !offer.buy))) fail(path, "Pay here, Items here and a series test are not on a Manual section or an ending");
   if (section.seriesTest && (section.test || section.combat || !section.choices || section.choices.some((choice) => choice.test))) {
     fail(`${path}.seriesTest`, "a series test needs plain choices beside it and no other test or fight");
   }
@@ -620,7 +622,7 @@ function validateItemSpec(root: Record<string, unknown>, path: string): ItemSpec
 /** P44: one Items here row. */
 function validateTake(input: unknown, path: string): Take {
   const root = record(input, path);
-  requireKeys(root, ["id", "item", "required", "group", "needs", "handTo"], path, ["required", "group", "needs", "handTo"]);
+  requireKeys(root, ["id", "item", "required", "group", "needs", "handTo", "advantage"], path, ["required", "group", "needs", "handTo", "advantage"]);
   const take: Take = { id: identifier(root.id, `${path}.id`), item: validateItemSpec(record(root.item, `${path}.item`), `${path}.item`) };
   if ("required" in root) {
     if (root.required !== true) fail(`${path}.required`, "expected true");
@@ -633,6 +635,10 @@ function validateTake(input: unknown, path: string): Take {
     take.needs = { id: identifier(needs.id, `${path}.needs.id`), label: text(needs.label, `${path}.needs.label`, 1, 80) };
   }
   if ("handTo" in root) take.handTo = text(root.handTo, `${path}.handTo`, 1, 40);
+  if ("advantage" in root) {
+    if (root.advantage !== true) fail(`${path}.advantage`, "expected true");
+    take.advantage = true;
+  }
   return take;
 }
 
