@@ -6,6 +6,7 @@ import { applyEffects, applyLive, applyTracked, cloneState, conditionHolds, empt
 import { ARMOUR_RATING, armourWoundCount, canIgnore, effectiveStat, fromBase, sheetBase, withIgnored } from "./armour";
 import { advantageUsed, edgeNow, fightFor, fightLocked, fightTestResult } from "./fight-edge";
 import { sectionMap } from "../format/validate";
+import { addedWeight, countOf, removeFromSheet, roomNeeded, waysOnBlock, type RoomNeed } from "./items";
 import type {
   ArmourKind,
   Book,
@@ -82,6 +83,8 @@ function enterSection(book: Book, system: SystemDef, state: GameState, carried: 
   state.paid = null;
   state.cast = null;
   state.series = null;
+  // P44: takes, drops, a meal and picks are reported on the visit that made them.
+  state.here = null;
   // P43: a lasting change ends on arriving at a section it names, before anything else here.
   const ending = state.lasting.filter((entry) => Array.isArray(entry.endsAt) && entry.endsAt.includes(state.sectionId));
   if (ending.length > 0) {
@@ -354,8 +357,10 @@ export function undo(session: Session): Session {
   };
 }
 
-export function visibleChoices(section: Section, state: GameState): Choice[] {
+export function visibleChoices(section: Section, state: GameState, system?: SystemDef): Choice[] {
   if (lostHere(section, state) || woundAtZero(section, state) || fellByHand(section, state) || state.forced || !choicesOpen(section, state)) return [];
+  // P44: a required Take, an either-or loss or a lowered limit mutes every way on.
+  if (system && waysOnBlock(system, section, state)) return [];
   // P39: on a Manual section every option is open.
   if (section.manual) return [...(section.choices ?? [])];
   return (section.choices ?? []).filter((choice) => (!choice.when || conditionHolds(choice.when, state, section)) && woundChoiceOpen(section, state, choice));
@@ -384,7 +389,7 @@ export function fightWoundEnded(section: Section, state: GameState): boolean {
 export function choicesOpen(section: Section, state: GameState): boolean {
   const pending = state.pending;
   // P39: a fight whose win opens the choices keeps them closed until it is won. P43: or a Wound ends it.
-  if (section.combat && section.combat.then === undefined) return !pending && (fightWon(section, state) || fightWoundEnded(section, state));
+  if (section.combat && section.combat.then === undefined) return !pending && (fightWon(section, state) || fightWoundEnded(section, state) || obstacleCleared(section, state));
   // P43: a series test's choices wait for every test.
   if (section.seriesTest && !seriesDone(section, state)) return false;
   if (!pending) return true;
@@ -397,11 +402,16 @@ export function choicesOpen(section: Section, state: GameState): boolean {
   return resultBranch(test, pending.roll.success)?.to === undefined;
 }
 
-export function choose(session: Session, book: Book, system: SystemDef, choiceId: string): Session {
+/**
+ * `force` is dev mode's Flag this (P44): every choice in the section is open for the test run, whatever its
+ * condition. Steps the choice takes take only what the sheet holds.
+ */
+export function choose(session: Session, book: Book, system: SystemDef, choiceId: string, force = false): Session {
   const section = requireSection(book, session.state.sectionId);
   if (session.state.forced) throw new Error("This section's jump must be taken.");
   if (!choicesOpen(section, session.state)) throw new Error("Finish the current action before choosing.");
-  const choice = visibleChoices(section, session.state).find((entry) => entry.id === choiceId);
+  if (waysOnBlock(system, section, session.state)) throw new Error("Take the items first.");
+  const choice = (force ? (section.choices ?? []).filter((entry) => !entry.test && woundChoiceOpen(section, session.state, entry)) : visibleChoices(section, session.state, system)).find((entry) => entry.id === choiceId);
   if (!choice) throw new Error("That choice is not available.");
   const to = choice.to;
   if (to === undefined) throw new Error("That option starts a test. Roll it instead.");
@@ -432,9 +442,16 @@ function stayEffects(section: Section, test: TestDef, success: boolean): Effect[
  * P43: a result's steps, applied as soon as the result is final on this section, whether it stays here or
  * moves on. Before a fight (P35) they still wait for the result to be taken.
  */
-export function liveEffects(section: Section, test: TestDef, success: boolean): Effect[] {
+export function liveEffects(section: Section, test: TestDef, success: boolean, margin = 0): Effect[] {
   if (section.combat) return [];
-  return resultBranch(test, success)?.effects ?? [];
+  const loss: Effect[] = !success && test.marginLoss && margin > 0 ? [{ op: "adjustStat", stat: test.marginLoss, by: -Math.min(20, margin) }] : [];
+  return [...loss, ...(resultBranch(test, success)?.effects ?? [])];
+}
+
+/** P44, §489's shape: how far a roll is above its target, for a fail that costs one per number. */
+export function testMargin(test: TestDef, roll: Pick<RollRecord, "total" | "success">, state: GameState, system: SystemDef, skill?: string): number {
+  if (!test.marginLoss || roll.success) return 0;
+  return Math.max(0, roll.total - targetFor(test, state, system, skill));
 }
 
 /** P43: a result's steps on the sheet, with the Wounds the player ignores with armour. Not on Changed here. */
@@ -496,7 +513,7 @@ export function holdTestRoll(
   const picked = pickFor(test, session.state, system, skill);
   const roll = judgeTest(session, test, system, rng, faces, picked);
   // P43: the result's steps apply now, so the card and the sheet show them while the result is held.
-  const state = applyResult(session.state, system, liveEffects(section, test, roll.success), []);
+  const state = applyResult(session.state, system, liveEffects(section, test, roll.success, testMargin(test, roll, session.state, system, picked)), []);
   state.pending = { kind: "test", sectionId: section.id, roll, selected: null, ...(picked ? { skill: picked } : {}), ...(section.combat ? {} : { base: sheetBase(session.state), ignored: [] }) };
   return commit(session, state);
 }
@@ -608,16 +625,19 @@ export function rerollTestDie(
   const spend: Effect = { op: "adjustStat", stat: system.fortuneStat, by: -system.fortuneRerollCost };
   const same = success === pending.roll.success;
   let state: GameState;
+  const margin = test.marginLoss ? Math.max(0, success ? 0 : rolled.total - targetFor(test, session.state, system, pending.skill)) : 0;
+  const was = test.marginLoss ? Math.max(0, pending.roll.success ? 0 : pending.roll.total - targetFor(test, session.state, system, pending.skill)) : 0;
   if (pending.base) {
-    // P43: a flip works the result's steps out again from the sheet before them; toggles start off.
+    // P43: a flip works the result's steps out again from the sheet before them; toggles start off. P44: so does a
+    // new margin on a fail that costs one per number.
     const spent = applyEffects(session.state, system, [spend]);
-    state = same ? spent : applyResult(fromBase(spent, pending.base, system.fortuneStat), system, liveEffects(section, test, success), []);
+    state = same && margin === was ? spent : applyResult(fromBase(spent, pending.base, system.fortuneStat), system, liveEffects(section, test, success, margin), []);
   } else state = same ? applyEffects(session.state, system, [spend]) : resettle(session, system, section, test, pending.roll.success, success);
   state.pending = {
     ...pending,
     selected: null,
     roll: { ...pending.roll, faces: rolled.faces, total: rolled.total, success },
-    ...(pending.base && !same ? { ignored: [] } : {}),
+    ...(pending.base && (!same || margin !== was) ? { ignored: [] } : {}),
   };
   return commit(session, state);
 }
@@ -633,7 +653,7 @@ export function toggleTestWound(session: Session, book: Book, system: SystemDef,
   const section = requireSection(book, pending.sectionId);
   const test = heldTestDef(section, pending);
   if (!test) throw new Error("This section has no test.");
-  const effects = liveEffects(section, test, pending.roll.success);
+  const effects = liveEffects(section, test, pending.roll.success, testMargin(test, pending.roll, fromBase(session.state, pending.base, system.fortuneStat), system, pending.skill));
   if (!Number.isInteger(index) || index < 0 || index >= armourWoundCount(effects)) throw new Error("There is no such Wound.");
   const was = pending.ignored ?? [];
   const ignored = on ? [...new Set([...was, index])].sort((a, b) => a - b) : was.filter((entry) => entry !== index);
@@ -782,7 +802,9 @@ export function rollCombatRound(session: Session, book: Book, system: SystemDef,
   // Scanned after Disadvantage, so a 6 that Disadvantage rolled is the first 6 too.
   if (session.state.weapon === "two-handed") autoReroll(faces, rerolls, (face) => face === 6, "two-handed", parsed.sides, rng);
   if (fightFor(session.state, section.id)?.hookDue !== undefined) throw new Error("Take the test for this Wound first.");
-  const roll = judgeRound(session.state, combat, faces, rerolls, system);
+  if (section.obstacle && !obstacleFight(section, session.state)) throw new Error("This fight is not needed now.");
+  if (waysOnBlock(system, section, session.state)) throw new Error("Take the items first.");
+  const roll = judgeRound(session.state, combat, faces, rerolls, system, noWeaponPenalty(section, session.state));
   const { state, carried } = resolveRound(session.state, section, combat, roll, system);
   return commit(session, state.sectionId === section.id ? state : arrive(book, system, state, carried));
 }
@@ -804,7 +826,61 @@ function autoReroll(
   rerolls.push({ index, from, to, by });
 }
 
-function judgeRound(start: GameState, combat: CombatDef, faces: readonly number[], rerolls: readonly DieReroll[], system: SystemDef): RollRecord {
+/**
+ * P44: −1 on every round while Weapon is None, unless the fight's own penalty already counts it (§421, §361) or
+ * dev mode flagged this fight's No weapon line.
+ */
+export function noWeaponPenalty(section: Section, state: GameState): number {
+  const combat = section.combat;
+  if (!combat || state.weapon !== null || combat.unarmed) return 0;
+  return fightFor(state, section.id)?.devArmed ? 0 : -1;
+}
+
+/** P44, dev mode: Flag this on the fight card's No weapon line. This fight is played without the −1. Not an undo step. */
+export function flagNoWeapon(session: Session, book: Book): Session {
+  const section = requireSection(book, session.state.sectionId);
+  if (!section.combat || session.state.weapon !== null) return session;
+  const state = cloneState(session.state);
+  state.fight = { ...(fightFor(state, section.id) ?? { sectionId: section.id, ticked: [] }), devArmed: true };
+  return { bookId: session.bookId, state, undo: session.undo };
+}
+
+/** P44, §563's shape: the obstacle is cleared by the spell box or a passed item test. */
+export function obstacleCleared(section: Section, state: GameState): boolean {
+  const obstacle = section.obstacle;
+  if (!obstacle) return false;
+  if (conditionHolds({ op: "canCast", spell: obstacle.spell.spell }, state)) return true;
+  return state.here?.sectionId === section.id && state.here.obstacle?.success === true;
+}
+
+/** P44: the fight is fought only when neither the spell nor the item worked: no spell, and no item or a failed test. */
+export function obstacleFight(section: Section, state: GameState): boolean {
+  const obstacle = section.obstacle;
+  if (!obstacle) return true;
+  if (obstacleCleared(section, state)) return false;
+  const rolled = state.here?.sectionId === section.id ? state.here.obstacle : undefined;
+  return rolled !== undefined || !conditionHolds({ op: "hasItem", id: obstacle.item.id }, state);
+}
+
+/** P44: rolls the obstacle's item test (Use your bow). One undo step. */
+export function rollObstacle(session: Session, book: Book, system: SystemDef, rng: Rng, faces?: readonly number[]): Session {
+  const section = requireSection(book, session.state.sectionId);
+  const obstacle = section.obstacle;
+  if (!obstacle) throw new Error("There is nothing to deal with here.");
+  if (session.state.forced || session.state.pending) throw new Error("Finish the current action first.");
+  if (!conditionHolds({ op: "hasItem", id: obstacle.item.id }, session.state)) throw new Error(`You don't have a ${obstacle.item.label}.`);
+  if (obstacleCleared(section, session.state) || (session.state.here?.sectionId === section.id && session.state.here.obstacle)) throw new Error("This is already settled.");
+  if (session.state.pending !== null || fightFor(session.state, section.id)?.won) throw new Error("The fight has started.");
+  const test: TestDef = { id: "obstacle", label: obstacle.test.label, dice: obstacle.test.dice, stat: obstacle.test.stat, ...(obstacle.test.skill ? { skill: obstacle.test.skill } : {}), ...(obstacle.test.modifier ? { modifier: obstacle.test.modifier } : {}) };
+  const roll = judgeTest(session, test, system, rng, faces);
+  const state = cloneState(session.state);
+  state.rolls = recordRoll(state, roll);
+  const here = state.here?.sectionId === section.id ? state.here : { sectionId: section.id, taken: [], events: [] };
+  state.here = { ...here, obstacle: roll };
+  return commit(session, state);
+}
+
+function judgeRound(start: GameState, combat: CombatDef, faces: readonly number[], rerolls: readonly DieReroll[], system: SystemDef, unarmed = 0): RollRecord {
   const rolled = rollFaces(parseDice(combat.dice), faces);
   // P43: a lasting change counts in a fight too.
   const stat = effectiveStat(system, start, combat.stat);
@@ -816,7 +892,7 @@ function judgeRound(start: GameState, combat: CombatDef, faces: readonly number[
     dice: combat.dice,
     faces: rolled.faces,
     total: rolled.total,
-    success: rolled.total <= stat + (combat.modifier ?? 0) + bonus,
+    success: rolled.total <= stat + (combat.modifier ?? 0) + bonus + unarmed,
     ...(rerolls.length > 0 ? { rerolls: rerolls.map((entry) => ({ ...entry })) } : {}),
   };
 }
@@ -1092,7 +1168,7 @@ function rerolledRound(
   const faces = last.faces.slice();
   const from = faces[index] ?? 0;
   faces[index] = nextFace;
-  return judgeRound(start, combat, faces, [...(last.rerolls ?? []), { index, from, to: nextFace, by }], system);
+  return judgeRound(start, combat, faces, [...(last.rerolls ?? []), { index, from, to: nextFace, by }], system, noWeaponPenalty(section, start));
 }
 
 /**
@@ -1185,11 +1261,29 @@ export type OfferBlock =
   | { kind: "armourKind"; worn: ArmourKind; only: ArmourKind[] }
   | { kind: "armourFull" }
   | { kind: "atMax"; stat: string; max: number }
-  | { kind: "limit"; limit: number };
+  | { kind: "limit"; limit: number }
+  /** P44: a Buy row that is not repeated was bought here. */
+  | { kind: "bought" }
+  /** P44: a shield goes only with a one-handed weapon (P31). */
+  | { kind: "shield" }
+  /** P44: buying it would go over the heavy limit. */
+  | { kind: "heavy"; room: RoomNeed; label: string; weight: number };
+
+/** P44: the item or armour a Buy row puts on the sheet. */
+export function offerItem(offer: Offer): (Effect & { op: "addItem" }) | null {
+  const first = offer.effects.find((effect) => effect.op === "addItem");
+  return first?.op === "addItem" ? first : null;
+}
 
 export function offerBlocks(system: SystemDef, state: GameState, offer: Offer, paidHere: number): OfferBlock[] {
   const blocks: OfferBlock[] = [];
+  if (offer.buy && !offer.repeat && paidHere >= 1) return [{ kind: "bought" }];
   if (state.gold < offer.price) blocks.push({ kind: "gold", have: state.gold, need: offer.price });
+  if (offer.effects.some((effect) => effect.op === "addShield") && state.weapon !== "one-handed") blocks.push({ kind: "shield" });
+  const item = offerItem(offer);
+  const weight = item ? addedWeight(state, item) : offer.effects.some((effect) => effect.op === "wear") && !state.armour ? 1 : offer.effects.some((effect) => effect.op === "addShield") && !state.shield ? 1 : 0;
+  const room = roomNeeded(system, state, weight);
+  if (room) blocks.push({ kind: "heavy", room, label: item?.label ?? (offer.effects.some((effect) => effect.op === "wear") ? "armour" : "shield"), weight });
   if (offer.limit !== undefined && paidHere >= offer.limit) blocks.push({ kind: "limit", limit: offer.limit });
   const repair = offer.effects.find((effect) => effect.op === "armourRepair");
   if (repair && repair.op === "armourRepair") {
@@ -1228,7 +1322,52 @@ export function payOffer(session: Session, book: Book, system: SystemDef, offerI
   const count = paid?.counts[offer.id] ?? 0;
   if (offerBlocks(system, session.state, offer, count).length > 0) throw new Error("This can't be paid for now.");
   const state = applyLive(session.state, system, withIgnored([{ op: "adjustGold", by: -offer.price }, ...offer.effects], []));
-  state.paid = { sectionId: section.id, counts: { ...(paid?.counts ?? {}), [offer.id]: count + 1 }, from: paid?.from ?? sheetBase(session.state) };
+  // P44: the newest purchase of a Buy row, for its live line.
+  const item = offerItem(offer);
+  const last = offer.buy
+    ? {
+        ...(paid?.last ?? {}),
+        [offer.id]: {
+          gold: [session.state.gold, state.gold] as [number, number],
+          count: [item ? countOf(session.state, item.id) : 0, item ? countOf(state, item.id) : 0] as [number, number],
+          ...(session.state.weapon === null && state.weapon !== null ? { weapon: state.weapon } : {}),
+        },
+      }
+    : paid?.last;
+  state.paid = {
+    sectionId: section.id,
+    counts: { ...(paid?.counts ?? {}), [offer.id]: count + 1 },
+    from: paid?.from ?? sheetBase(session.state),
+    ...(last ? { last } : {}),
+    ...(paid?.sold ? { sold: paid.sold } : {}),
+  };
+  if (paid) return { bookId: session.bookId, state, undo: session.undo };
+  return commit(session, state);
+}
+
+/**
+ * P44, Sell: one treasure from the sheet for its stated value, where treasure sells. Like a payment, the first
+ * sale or purchase on a visit is a turn and later ones edit it.
+ */
+export function sellTreasure(session: Session, book: Book, system: SystemDef, itemId: string): Session {
+  const section = requireSection(book, session.state.sectionId);
+  if (!section.sells) throw new Error("Nothing sells here.");
+  if (session.state.forced) throw new Error("This section's jump must be taken.");
+  if (adventureOver(book, session.state)) throw new Error("The adventure is over.");
+  const item = session.state.items.find((entry) => entry.id === itemId);
+  if (!item || item.treasure === undefined) throw new Error("That is not treasure.");
+  void system;
+  const paid = session.state.paid?.sectionId === section.id ? session.state.paid : null;
+  const state = cloneState(session.state);
+  removeFromSheet(state, itemId, 1);
+  state.gold += item.treasure;
+  state.paid = {
+    sectionId: section.id,
+    counts: { ...(paid?.counts ?? {}) },
+    from: paid?.from ?? sheetBase(session.state),
+    ...(paid?.last ? { last: paid.last } : {}),
+    sold: [...(paid?.sold ?? []), { label: item.label, value: item.treasure, gold: [session.state.gold, state.gold] }],
+  };
   if (paid) return { bookId: session.bookId, state, undo: session.undo };
   return commit(session, state);
 }
@@ -1323,9 +1462,11 @@ export function rerollSeriesDie(session: Session, book: Book, system: SystemDef,
  */
 export function tickCast(session: Session, book: Book, spell: string, ticked: boolean, system: SystemDef): Session {
   const section = requireSection(book, session.state.sectionId);
-  const known = section.seriesTest?.canCast?.spell === spell || section.castInstead?.spell === spell;
+  const known = section.seriesTest?.canCast?.spell === spell || section.castInstead?.spell === spell || section.obstacle?.spell.spell === spell;
   if (!known || session.state.pending) return session;
   if (session.state.series?.sectionId === section.id && session.state.series.rolls.length > 0) return session;
+  // P44: the obstacle's spell box is set before the item test or the fight.
+  if (section.obstacle?.spell.spell === spell && ((session.state.here?.sectionId === section.id && session.state.here.obstacle) || fightFor(session.state, section.id)?.won)) return session;
   const now = session.state.cast?.sectionId === section.id ? session.state.cast.spells : [];
   const spells = now.filter((entry) => entry !== spell);
   if (ticked) spells.push(spell);

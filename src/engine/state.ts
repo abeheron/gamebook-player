@@ -1,6 +1,7 @@
 import type { ChangedArmour, ChangedHere, Character, Condition, Effect, GameState, Section, Session, SystemDef } from "../format/types";
 import { allChoiceTestsFailed } from "./launched";
 import { ARMOUR_RATING, canIgnore } from "./armour";
+import { addToSheet, countOf, loseWeapon, plural, removeFromSheet } from "./items";
 
 const ROLL_LIMIT = 40;
 
@@ -15,8 +16,9 @@ export function initialState(sectionId: string, character: Character): GameState
     maxima: { ...character.maxima },
     skills: character.skills.map((skill) => ({ id: skill.id, bonus: skill.bonus })),
     gold: character.gold,
-    items: character.items.map((item) => ({ id: item.id, label: item.label })),
+    items: character.items.map((item) => ({ ...item })),
     weapon: character.weapon,
+    wielding: null,
     shield: character.shield,
     keywords: [],
     ticks: {},
@@ -33,6 +35,8 @@ export function initialState(sectionId: string, character: Character): GameState
     paid: null,
     cast: null,
     series: null,
+    drops: [],
+    here: null,
   };
 }
 
@@ -47,7 +51,11 @@ export function initialSession(bookId: string, sectionId: string, character: Cha
 export function conditionHolds(condition: Condition, state: GameState, section?: Section): boolean {
   switch (condition.op) {
     case "hasItem":
-      return state.items.some((item) => item.id === condition.id);
+      return countOf(state, condition.id) >= (condition.count ?? 1);
+    case "any":
+      return condition.conditions.some((entry) => conditionHolds(entry, state, section));
+    case "hasWeapon":
+      return state.weapon !== null;
     case "keyword":
       return state.keywords.some((keyword) => keyword.id === condition.id);
     case "ticked": {
@@ -147,12 +155,42 @@ export function applyTracked(state: GameState, system: SystemDef, effects: reado
     } else if (effect.op === "addItem") {
       const held = next.items.some((item) => item.id === effect.id);
       applyEffect(next, system, effect);
-      if (!held) changed.items.push({ label: effect.label, added: true });
+      // P44: a counted item says how many: "Rations +2".
+      if (effect.count !== undefined && effect.count > 1) changed.items.push({ label: plural(effect.label), added: true, by: effect.count });
+      else if (!held) changed.items.push({ label: effect.label, added: true });
       if (effect.advantage && !changed.notes.includes("advantageNotApplied")) changed.notes.push("advantageNotApplied");
     } else if (effect.op === "removeItem") {
       const item = next.items.find((entry) => entry.id === effect.id);
+      const had = countOf(next, effect.id);
       applyEffect(next, system, effect);
-      if (item) changed.items.push({ label: item.label, added: false });
+      const moved = had - countOf(next, effect.id);
+      // P44: an amount says how many went: "Rations −2 (ruined)". A plain removal names the item.
+      if (item && effect.amount !== undefined) changed.items.push({ label: plural(item.label), added: false, by: -moved, ...(effect.why ? { why: effect.why } : {}) });
+      else if (item) changed.items.push({ label: item.label, added: false, ...(effect.why ? { why: effect.why } : {}) });
+    } else if (effect.op === "meal") {
+      // P44, §490's shape: one ration eaten, or the stat moves when there is none.
+      const had = countOf(next, effect.item);
+      const label = next.items.find((entry) => entry.id === effect.item)?.label ?? "Ration";
+      if (had > 0) {
+        removeFromSheet(next, effect.item, 1);
+        changed.items.push({ label: plural(label), added: false, by: -1 });
+      } else {
+        const before = next.stats[effect.stat] ?? 0;
+        applyEffect(next, system, { op: "adjustStat", stat: effect.stat, by: effect.by });
+        const moved = (next.stats[effect.stat] ?? 0) - before;
+        if (effect.stat === TALENT) changed.talent += moved;
+        else if (effect.stat === VITALITY) changed.vitality += moved;
+        moreFor(changed).hungry = effect.stat;
+      }
+    } else if (effect.op === "loseWeapon") {
+      const shield = next.shield;
+      const label = loseWeapon(next);
+      if (label) moreFor(changed).weaponLost = { label, shield };
+    } else if (effect.op === "adjustMax") {
+      applyEffect(next, system, effect);
+      const def = system.stats.find((stat) => stat.id === effect.stat);
+      const more = moreFor(changed);
+      more.maxLowered = [...(more.maxLowered ?? []), { stat: effect.stat, to: Math.min(def?.max ?? 0, next.maxima[effect.stat] ?? def?.max ?? 0) }];
     } else if (effect.op === "wound") {
       // P43: a Wound on arrival is noted as Vitality; one ignored with armour moves nothing.
       const had = next.stats[VITALITY] ?? 0;
@@ -229,19 +267,47 @@ export function changedNothing(changed: ChangedHere): boolean {
     !changed.more?.armour &&
     (changed.more?.started ?? []).length === 0 &&
     (changed.more?.ended ?? []).length === 0 &&
-    (changed.more?.restored ?? []).length === 0
+    (changed.more?.restored ?? []).length === 0 &&
+    !changed.more?.weaponLost &&
+    !changed.more?.hungry &&
+    (changed.more?.handed ?? []).length === 0 &&
+    (changed.more?.maxLowered ?? []).length === 0
   );
 }
 
 function applyEffect(state: GameState, system: SystemDef, effect: Effect): void {
   switch (effect.op) {
-    case "addItem":
-      if (!state.items.some((item) => item.id === effect.id)) {
-        state.items.push({ id: effect.id, label: effect.label });
-      }
+    case "addItem": {
+      // P44: a held id adds to its count only when the step gives a count; older single items stay single.
+      const { op: _op, advantage: _advantage, ...spec } = effect;
+      if (state.items.some((item) => item.id === effect.id) && effect.count === undefined) return;
+      addToSheet(state, spec);
       return;
+    }
     case "removeItem":
-      state.items = state.items.filter((item) => item.id !== effect.id);
+      removeFromSheet(state, effect.id, effect.amount ?? "all");
+      return;
+    case "loseWeapon":
+      loseWeapon(state);
+      return;
+    case "wear":
+      state.armour = { kind: effect.kind, left: ARMOUR_RATING[effect.kind] };
+      return;
+    case "addShield":
+      state.shield = true;
+      return;
+    case "adjustMax": {
+      const def = system.stats.find((stat) => stat.id === effect.stat);
+      if (!def) throw new Error(`Unknown stat ${effect.stat}`);
+      const max = Math.max(def.min, Math.min(def.max, (state.maxima[effect.stat] ?? def.max) + effect.by));
+      state.maxima[effect.stat] = max;
+      const current = state.stats[effect.stat];
+      if (current !== undefined && current > max) state.stats[effect.stat] = max;
+      return;
+    }
+    case "meal":
+      if (countOf(state, effect.item) > 0) removeFromSheet(state, effect.item, 1);
+      else applyEffect(state, system, { op: "adjustStat", stat: effect.stat, by: effect.by });
       return;
     case "gainKeyword":
       if (!state.keywords.some((keyword) => keyword.id === effect.id)) {

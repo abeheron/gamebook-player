@@ -44,8 +44,12 @@ export type Effect =
    * P41: `advantage` marks an item the book says grants Advantage in a fight. The app does not apply
    * that yet, so taking it adds a second sentence to Changed here.
    */
-  | { op: "addItem"; id: string; label: string; advantage?: true }
-  | { op: "removeItem"; id: string }
+  | ({ op: "addItem"; advantage?: true } & ItemSpec)
+  /**
+   * P44: `amount` takes that many (or "all"); without it the item goes. `why` is the book's reason, for Changed
+   * here: "Rations −2 (ruined)".
+   */
+  | { op: "removeItem"; id: string; amount?: number | "all"; why?: string }
   | { op: "gainKeyword"; id: string; label: string }
   /**
    * P40: `max` is how many times the box can be ticked, when more than once. A box without it is
@@ -72,7 +76,40 @@ export type Effect =
    * of `endsAt`, or (`"manual"`) when the player puts the `item` away. The same `id` never stacks.
    * `label` finishes "until …" or "while …", as "until you leave by the yard door".
    */
-  | { op: "lasting"; id: string; stat: string; by: number; endsAt: string[] | "manual"; label: string; item?: string };
+  | { op: "lasting"; id: string; stat: string; by: number; endsAt: string[] | "manual"; label: string; item?: string }
+  /** P44: the weapon in use is lost ("cross it off"). Weapon becomes None; a shield stays. */
+  | { op: "loseWeapon" }
+  /** P44: armour bought or taken: worn armour becomes this kind at full protection. */
+  | { op: "wear"; kind: ArmourKind }
+  /** P44: a shield bought or taken. Only with a one-handed weapon (P31). */
+  | { op: "addShield" }
+  /** P44: a maximum moves, as "lose one from your maximum Vitality". The stat never stays above it. */
+  | { op: "adjustMax"; stat: string; by: number }
+  /**
+   * P44: a meal on arrival: one `item` is eaten if held; with none, `stat` moves by `by` instead (§490's shape,
+   * "if you have no rations, lose one Talent").
+   */
+  | { op: "meal"; item: string; stat: string; by: number };
+
+/**
+ * P44: an item as the book gives it. `count` is how many (default 1); `heavy` is the weight of one (the stuffed
+ * jaguar counts as two); `treasure` is its value in gold; `weapon` makes it a weapon of that type; `held` marks a
+ * use effect the app does not apply yet; `drag` names an item that lets it be dragged along, so it does not count
+ * towards the heavy limit while that item is held (the rope in §107's shape). `armour` and `shield` are worn, not
+ * listed as items.
+ */
+export interface ItemSpec {
+  id: string;
+  label: string;
+  count?: number;
+  heavy?: number;
+  treasure?: number;
+  weapon?: WeaponType;
+  held?: true;
+  drag?: string;
+  armour?: ArmourKind;
+  shield?: true;
+}
 
 /** P43: armour as the player wears it. Protection (and the skill penalty) is 1, 2 or 3. */
 export type ArmourKind = "light" | "medium" | "heavy";
@@ -96,7 +133,15 @@ export interface LastingNow {
 }
 
 export type Condition =
-  | { op: "hasItem"; id: string }
+  /**
+   * P44: `label` names the item in a reason ("you don't have the glass of marsh-oil"); `count` asks for at least
+   * that many.
+   */
+  | { op: "hasItem"; id: string; label?: string; count?: number }
+  /** P44: "If you have either item": at least one holds. */
+  | { op: "any"; conditions: Condition[] }
+  /** P44: a weapon is in use ("a weapon to work on"). */
+  | { op: "hasWeapon" }
   /** `label` is the keyword as the book prints it, for reasons such as "You do not have the keyword Reed-mark". */
   | { op: "keyword"; id: string; label?: string }
   | { op: "ticked"; id: string }
@@ -208,6 +253,10 @@ export interface TestDef {
    * takes the fail result without a roll, so the fight has no success modifier.
    */
   optional?: boolean;
+  /** P44: a modifier for each heavy item carried, as −1 (§489's shape). */
+  perHeavy?: number;
+  /** P44: a fail costs one of this stat for each number the roll is above the target. */
+  marginLoss?: string;
 }
 
 export interface CombatDef {
@@ -254,6 +303,8 @@ export interface CombatDef {
    * choice to this section (the win choice is muted). A Wound that takes Vitality to 0 does none of these.
    */
   onWound?: WoundHook;
+  /** P44: the fight's own penalty already counts having no weapon (§421, §361), so no weapon adds nothing. */
+  unarmed?: true;
 }
 
 /** P43: see `CombatDef.onWound`. */
@@ -290,6 +341,42 @@ export interface Offer {
   price: number;
   effects: Effect[];
   limit?: number;
+  /**
+   * P44: a shop row ("Buy"): its first step is the item or armour bought. `repeat` keeps it open after a
+   * purchase (rations).
+   */
+  buy?: true;
+  repeat?: true;
+}
+
+/**
+ * P44: one row of the Items here card. `required` rows are gifts: every way on waits until they are taken.
+ * Rows sharing a `group` are an either-or (one only). `needs` is an item the row uses up (the empty bottle that
+ * becomes a potion). `handTo` hands the item on as soon as it is taken (§107's egg, "handed to the dragon").
+ */
+export interface Take {
+  id: string;
+  item: ItemSpec;
+  required?: true;
+  group?: string;
+  needs?: { id: string; label: string };
+  handTo?: string;
+}
+
+/** P44: an either-or loss on arrival (§178's shape): the player picks one row; every way on waits for it. */
+export interface LoseOne {
+  options: { id: string; label: string; effect: Effect }[];
+}
+
+/**
+ * P44: §563's shape. A spell box clears the obstacle; else a test with an item (a bow) can; the section's fight is
+ * fought only when neither worked. The way on waits until it is cleared or the fight is won.
+ */
+export interface Obstacle {
+  label: string;
+  spell: { spell: string; label: string };
+  item: { id: string; label: string };
+  test: { label: string; stat: string; skill?: string; dice: string; modifier?: number };
 }
 
 /** A section picture. The id names a bundled sample drawing. */
@@ -363,6 +450,18 @@ export interface Section {
    * pass, so no roll is needed.
    */
   castInstead?: { spell: string; label: string };
+  /** P44: Items here: what the section gives, in printed order. */
+  takes?: Take[];
+  /** P44: treasure sells here at its stated value ("Buy and sell here"). */
+  sells?: true;
+  /** P44: Eat here: one ration may be eaten here for 1 Vitality. */
+  eat?: true;
+  /** P44: items dropped on these sections can be picked up again here. */
+  pickUp?: string[];
+  /** P44: an either-or loss on arrival. */
+  loseOne?: LoseOne;
+  /** P44: see `Obstacle`. Only with a fight whose win opens the choices. */
+  obstacle?: Obstacle;
 }
 
 /** P42: see `Section.byHand`. `by` is the change the text asks for, such as −1 Talent. */
@@ -382,10 +481,59 @@ export interface Book {
   sections: Section[];
 }
 
+/** A keyword, or (P44) an item with its count, weight, value and kind. A missing count is 1. */
 export interface NamedValue {
   id: string;
   label: string;
+  count?: number;
+  heavy?: number;
+  treasure?: number;
+  weapon?: WeaponType;
+  held?: true;
+  drag?: string;
+  /** P44, only on a dropped thing: worn armour as it was, or the shield. */
+  armour?: Armour;
+  shield?: true;
 }
+
+/** P44: the newest purchase of a shop row, for its live line: gold and the count of the item, before and after. */
+export interface PaidLast {
+  gold: [number, number];
+  count: [number, number];
+  /** The weapon in use went from None to this type. */
+  weapon?: WeaponType;
+}
+
+/** P44: a treasure sold on this visit, for its live line. */
+export interface SoldLine {
+  label: string;
+  value: number;
+  gold: [number, number];
+}
+
+/** P44: something dropped, with the section where it was dropped. */
+export interface Drop {
+  id: string;
+  at: string;
+  item: NamedValue;
+}
+
+/** P44: what was done on this visit's Items here, Pick up again, Eat here and either-or cards, for live lines. */
+export interface HereState {
+  sectionId: string;
+  /** Take rows taken, and either-or loss rows picked. */
+  taken: string[];
+  events: HereEvent[];
+  ate?: { rations: [number, number]; vitality: [number, number] };
+  /** §563's shape: the item test rolled here. */
+  obstacle?: RollRecord;
+}
+
+export type HereEvent =
+  | { kind: "take"; row: string; heavy: [number, number]; weapon?: true }
+  | { kind: "drop"; label: string; heavy: [number, number]; row?: string }
+  | { kind: "pickUp"; label: string; heavy: [number, number]; row: string; weapon?: true }
+  | { kind: "lose"; row: string };
 
 export interface TickMark {
   label: string;
@@ -497,6 +645,8 @@ export interface FightState {
   hooks?: HookRoll[];
   /** P43: the first Wound ended the fight (`onWound.turnTo`) in this round. */
   woundEnded?: number;
+  /** P44, dev mode: the No weapon line was flagged, so this fight is played without the −1. */
+  devArmed?: true;
 }
 
 /** P43: one Wound hook test. `before` is the stat before its fail took steps. */
@@ -550,7 +700,7 @@ export interface ChangedHere {
   /** P42: the maximum cut a Vitality restore short: the Vitality the text gave in all. */
   vitalityGiven?: number;
   /** Items in the order they changed. */
-  items: { label: string; added: boolean }[];
+  items: { label: string; added: boolean; by?: number; why?: string }[];
   /**
    * "advantageNotApplied": an item that grants Advantage in a fight was added, and that is not applied yet.
    * P42, "poisonedByFirstWound": a fight's first Wound took its Talent too.
@@ -574,10 +724,18 @@ export interface ChangedArmour {
   restored?: { stat: string; from: number; to: number }[];
   /** P43: arrival Wounds the player ignores with armour, by order. */
   ignored?: number[];
+  /** P44: the weapon lost here, by name, and whether a shield stays. */
+  weaponLost?: { label: string; shield: boolean };
+  /** P44: a meal with nothing to eat moved a stat instead: the stat. */
+  hungry?: string;
+  /** P44: items handed on as soon as they were taken, with who took them. */
+  handed?: { label: string; to: string }[];
+  /** P44: a maximum lowered here: stat and the new maximum. */
+  maxLowered?: { stat: string; to: number }[];
 }
 
-/** The starting weapon is stored by type only. It has no name or bonus. */
-export type WeaponType = "one-handed" | "long" | "two-handed";
+/** The starting weapon is stored by type only. It has no name or bonus. P44: a bow is ranged. */
+export type WeaponType = "one-handed" | "long" | "two-handed" | "ranged";
 
 /** Everything a new game needs from character creation, before the start section's hook runs. */
 export interface Character {
@@ -624,7 +782,10 @@ export interface GameState {
   /** Coin pouch. The rules give it no capacity. */
   gold: number;
   items: NamedValue[];
-  weapon: WeaponType;
+  /** P44: the weapon in use. Null is None: every fight round is at −1 until a weapon is on the sheet. */
+  weapon: WeaponType | null;
+  /** P44: the item in use as the weapon; null is the unnamed weapon from creation (or none). */
+  wielding: string | null;
   shield: boolean;
   keywords: NamedValue[];
   ticks: Record<string, TickMark>;
@@ -647,11 +808,15 @@ export interface GameState {
   /** P43: lasting changes in effect, oldest first. */
   lasting: LastingNow[];
   /** P43: Pay here payments on this visit, by offer id. Null when none. */
-  paid: { sectionId: string; counts: Record<string, number>; from: SheetBase } | null;
+  paid: { sectionId: string; counts: Record<string, number>; from: SheetBase; last?: Record<string, PaidLast>; sold?: SoldLine[] } | null;
   /** P43: stand-in spell boxes ticked on this visit. Null when none. */
   cast: { sectionId: string; spells: string[] } | null;
   /** P43: the series test on this section: rolls so far (the last may be re-rolled with Fortune). */
   series: { sectionId: string; rolls: RollRecord[]; selected: number | null; base: SheetBase } | null;
+  /** P44: everything dropped, oldest first, each with its section. */
+  drops: Drop[];
+  /** P44: this visit's takes, drops, meal and picks. Null when none. */
+  here: HereState | null;
 }
 
 export interface Session {
