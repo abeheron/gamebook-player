@@ -3205,13 +3205,15 @@ button.die {
 .flags-screen {
   max-width: 72ch;
 }
-.flag-list {
+/* Follow-up 1: the Flagged problems list has its own style, with no height cap (the import review's list has one). */
+.flagged-list {
   padding-left: 20px;
 }
-.flag-list li {
+.flagged-list li {
   margin-bottom: 12px;
+  overflow-wrap: anywhere;
 }
-.flag-list p {
+.flagged-list p {
   margin: 0 0 2px;
 }
 .flag-actions {

@@ -2,7 +2,7 @@
   import { onDestroy, onMount } from "svelte";
   import { demoBook, demoSystem, gladeBook, marshBook, p37Book, p38Book, p39Book, p40Book, p41Book, p42Book, p43Book, p44Book, ravineBook } from "../format/demo";
   import { exploredSections } from "../format/import-book";
-  import type { ArmourKind, Book, Character, Condition, GameState, Illustration, RollRecord, SheetBase, Session, TestDef } from "../format/types";
+  import type { ArmourKind, Book, Character, Condition, Effect, GameState, Illustration, RollRecord, SheetBase, Session, TestDef } from "../format/types";
   import { fixtureCharacter, gladeCharacter, marshCharacter, p38Character, p41Character, p42Character, p43Character, p44Character } from "../engine/creation";
   import { ARMOUR_LABEL, effectiveStat } from "../engine/armour";
   import { arrivalArmourWounds, armourLocked, fightWoundEnded, liveEffects, offerBlocks, payOffer, rerollSeriesDie, resultBranch, rollSeries, rollWoundTest, selectSeriesDie, seriesDone, seriesRollsNeeded, setArmour, setLastingOff, tickCast, toggleArrivalWound, toggleFinalRoundArmour, toggleRoundArmour, toggleTestWound, woundChoiceOpen } from "../engine/rules";
@@ -12,9 +12,9 @@
   import ItemsHere from "./ItemsHere.svelte";
   import MakeRoom from "./MakeRoom.svelte";
   import DealWith from "./DealWith.svelte";
-  import { countLabel, countOf, dropsHere, dropThing, dropWeight, eatBlocks, eatRation, heavyCarried, loseOne, loseOpen, pickUp, RATION, roomNeeded, takeBlock, takeRow, treasureHeld, useWeapon, waysOnBlock, addedWeight } from "../engine/items";
+  import { countOf, dropsHere, dropThing, dropWeight, eatBlocks, eatRation, heavyCarried, loseOne, loseOpen, pickUp, roomNeeded, takeBlock, takeRow, treasureHeld, useWeapon, waysOnBlock, addedWeight } from "../engine/items";
   import { flagNoWeapon, noWeaponPenalty, obstacleCleared, obstacleFight, offerItem, rollObstacle, sellTreasure } from "../engine/rules";
-  import { ateLine, boughtLine, buyGives, dragLine, dropLine, EAT_BUTTON, EAT_TITLE, EATEN_BUTTON, eatWhy, droppedAtLine, heldSummary, isItemGate, ITEMS_HERE_NOTE, ITEMS_HERE_TITLE, LOSE_FIRST, LOSE_NOTE, LOSE_TITLE, makeRoomNote, makeRoomTitle, needsSummary, overLimitReason, partsReason, PICK_UP_TITLE, roomReason, routeFacts, routeReason, shopNote, shopTitle, soldLine, TAKE_FIRST, takeGives, takeLine, takeName, weightTag } from "./items-wording";
+  import { ateLine, boughtLine, buyGives, dragLine, dropLine, EAT_BUTTON, EAT_TITLE, EATEN_BUTTON, eatWhy, droppedAtLine, giveUpLine, heldSummary, isItemGate, ITEMS_HERE_NOTE, ITEMS_HERE_TITLE, LOSE_FIRST, LOSE_NOTE, LOSE_TITLE, makeRoomNote, makeRoomTitle, needsSummary, overLimitReason, partsReason, PICK_UP_TITLE, roomReason, routeFacts, routeReason, shopNote, shopTitle, soldLine, TAKE_FIRST, takeGives, takeLine, takeName, weightTag } from "./items-wording";
   import { DEV_BAR_TAIL, devModeOn, flaggedLine, readFlags, sheetSnapshot, writeFlags, type DevFlag } from "./dev-flags";
   import SeriesCard from "./SeriesCard.svelte";
   import { choiceTests, failedChoiceTests } from "../engine/launched";
@@ -774,6 +774,9 @@
         ...(offer.buy ? { gives: buyGives(offer) } : {}),
         why: held ? null : offerWhy(blocks.map((block) => (block.kind === "armourKind" ? { ...block, worn: ARMOUR_LABEL[block.worn], only: block.only.map((kind) => ARMOUR_LABEL[kind]) } : block)), name),
         paid: count > 0 ? (offer.buy && paid?.last?.[offer.id] ? boughtLine(offer, paid.last[offer.id]!) : paidLine(offer.price * count, total)) : null,
+        // Follow-up 1: a Buy over the heavy limit has Make room, as Take does, and the same live line after a drop.
+        room: !held && Boolean(offer.buy) && blocks.some((block) => block.kind === "heavy"),
+        live: (here?.events ?? []).flatMap((event) => (event.kind === "drop" && event.row === offer.id ? [dropLine(event.label, event.heavy)] : [])),
       };
     });
   });
@@ -810,7 +813,8 @@
       return {
         id: row.id,
         name: takeName(row.item),
-        tag: weightTag(dragged ? 0 : weight),
+        // Follow-up 1: the heavy tag stays with a rope; the rope line says it doesn't count.
+        tag: weightTag(weight),
         gives: takeGives(row.item),
         ...(row.item.drag && dragged ? { extra: dragLine(labelOf(row.item.drag)) } : {}),
         button: block?.kind === "taken" ? "Taken" : "Take",
@@ -865,6 +869,12 @@
     });
   });
   const pickNote = $derived(droppedAtLine(section.pickUp ?? []));
+  /** Follow-up 1: what is left after giving one up (the live line shows one more before it). */
+  function givenAfter(effect: Effect): number {
+    return effect.op === "adjustGold" ? session.state.gold : effect.op === "removeItem" ? countOf(session.state, effect.id) : 0;
+  }
+  /** Follow-up 1: the Give one up note goes once the player has chosen. */
+  const loseNote = $derived((section.loseOne?.options ?? []).some((option) => (here?.taken ?? []).includes(option.id)) ? "" : LOSE_NOTE);
   /** P44: an either-or loss on arrival (§178's shape). */
   const loseRows = $derived.by(() => {
     const options = section.loseOne?.options ?? [];
@@ -879,7 +889,7 @@
       available: !chosen && loseOpen(session.state, option.effect),
       why: !chosen && !loseOpen(session.state, option.effect) ? plainReason("You have none to give up.") : null,
       room: false,
-      live: chosen?.id === option.id ? [plainReason(`You give up ${option.label.toLowerCase()}.`)] : [],
+      live: chosen?.id === option.id ? [giveUpLine(option.label, option.effect.op === "adjustGold", givenAfter(option.effect) + 1, givenAfter(option.effect))] : [],
     }));
   });
   /** P44, Eat here: one row, Eat a ration. */
@@ -887,13 +897,13 @@
     if (!section.eat) return [];
     const blocks = eatBlocks(demoSystem, session.state);
     const ate = here?.ate;
-    const rations = countOf(session.state, RATION);
     return [
       {
         id: "ration",
-        name: rations > 0 ? countLabel({ label: "Ration", count: rations }) : "Rations",
+        // Follow-up 1: as the reference: "Eat a ration / Restores 1 Vitality".
+        name: EAT_BUTTON,
         tag: "",
-        gives: "Eat one ration for 1 Vitality.",
+        gives: "Restores 1 Vitality",
         button: ate ? EATEN_BUTTON : EAT_BUTTON,
         available: blocks.length === 0,
         why: ate ? null : eatWhy(blocks, vitalityMax),
@@ -1905,7 +1915,7 @@
               <LiveResult blocks={arrivalLive} {ready} onToggle={onArrivalWound} testid="arrival-live" />
             {/if}
             {#if (section.offers?.length || section.sells) && !manual && !gameOver}
-              <PayHere rows={payRows} ready={ready && !forced} {onPay} title={shopHead.title} note={shopHead.note} sells={sellRows} sold={soldLines} {onSell} />
+              <PayHere rows={payRows} ready={ready && !forced} {onPay} title={shopHead.title} note={shopHead.note} sells={sellRows} sold={soldLines} {onSell} onRoom={(id) => onRoom("buy", id)} />
             {/if}
             {#if takeRows.length > 0 && !manual && !gameOver}
               <!-- P44: Items here, between the passage and the choices. -->
@@ -1915,7 +1925,7 @@
               <ItemsHere kind="pickup" dashed title={PICK_UP_TITLE} note={pickNote} rows={pickRows} ready={cardsReady} onTake={onPickUp} onRoom={(id) => onRoom("pickup", id)} />
             {/if}
             {#if loseRows.length > 0 && !manual && !gameOver}
-              <ItemsHere kind="lose" dashed title={LOSE_TITLE} note={LOSE_NOTE} rows={loseRows} ready={cardsReady} onTake={onLose} onRoom={() => {}} />
+              <ItemsHere kind="lose" dashed title={LOSE_TITLE} note={loseNote} rows={loseRows} ready={cardsReady} onTake={onLose} onRoom={() => {}} />
             {/if}
             {#if eatRows.length > 0 && !manual && !gameOver}
               <ItemsHere kind="eat" title={EAT_TITLE} note="One ration here. Saved as you go. Undo turn takes it back." rows={eatRows} ready={cardsReady} onTake={onEat} onRoom={() => {}} />
@@ -2019,7 +2029,7 @@
         {#if devFlags.length === 0}
           <p data-testid="flags-empty">Nothing flagged.</p>
         {:else}
-          <ol class="flag-list">
+          <ol class="flagged-list" data-testid="flagged-list">
             {#each devFlags as flag, index (index)}
               <li data-testid="flag-entry">
                 <p><strong>§{flag.section}</strong> · {flag.kind === "fight" ? `Fight: ${flag.fight}` : `${flag.choice?.label} → §${flag.choice?.to}`}</p>

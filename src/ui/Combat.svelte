@@ -392,3 +392,22 @@
     {/if}
   {/if}
 </section>
+
+<style>
+  /* Follow-up 1: Flag this has a 44px hit area; the negative margin keeps the No weapon line and the Dev note close. */
+  .no-weapon {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 14px;
+  }
+  .no-weapon .flag-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin: -12px 0;
+  }
+  .no-weapon + .dev-line {
+    margin-top: -4px;
+  }
+</style>

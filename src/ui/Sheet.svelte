@@ -162,7 +162,7 @@
   {:else}
     <ul class="plain">
       {#each plainItems as item (item.id)}
-        <li data-testid="sheet-item-{item.id}">{countLabel(item)}{#if weightTag(item.heavy ?? 0)}<span class="tag"> · {weightTag(item.heavy ?? 0)}</span>{/if}{#if item.held}<span class="held-note"> {HELD_NOTE}</span>{/if}</li>
+        <li data-testid="sheet-item-{item.id}">{countLabel(item)}{#if weightTag(item.heavy ?? 0)}<span class="tag">{" · "}{weightTag(item.heavy ?? 0)}</span>{/if}{#if item.held}<span class="held-note"> {HELD_NOTE}</span>{/if}</li>
       {/each}
     </ul>
   {/if}

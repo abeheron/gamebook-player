@@ -6,7 +6,8 @@
    * P43, Pay here: what the player can pay for on this section. Each payment is saved as it is made; Undo
    * turn takes back every payment made here. A row that can't be paid for now says why, the whole chain.
    */
-  type Row = { id: string; label: string; gives: string; button: string; available: boolean; why: ReasonText | null; paid: ReasonText | null };
+  /** Follow-up 1: `room` is a Buy over the heavy limit: its button is Make room. `live` are its drop lines. */
+  type Row = { id: string; label: string; gives: string; button: string; available: boolean; why: ReasonText | null; paid: ReasonText | null; room?: boolean; live?: ReasonText[] };
   type SellRow = { id: string; label: string; gives: string };
   let {
     rows,
@@ -17,6 +18,7 @@
     sells = [],
     sold = [],
     onSell,
+    onRoom,
   }: {
     rows: Row[];
     ready: boolean;
@@ -29,6 +31,8 @@
     /** P44: live lines of the treasure sold on this visit. */
     sold?: ReasonText[];
     onSell?: (id: string) => void;
+    /** Follow-up 1: Make room on a Buy row over the heavy limit. */
+    onRoom?: (id: string) => void;
   } = $props();
 </script>
 
@@ -47,8 +51,15 @@
           {#if !row.available && row.why}
             <p class="pay-why" data-testid="offer-{row.id}-why"><Reason reason={row.why} /></p>
           {/if}
+          {#each row.live ?? [] as line, index (index)}
+            <p class="pay-done" data-testid="offer-{row.id}-live"><Reason reason={line} /></p>
+          {/each}
         </div>
-        <button type="button" class="btn" class:ghost={!row.available} data-testid="pay-{row.id}" disabled={!ready || !row.available} onclick={() => onPay(row.id)}>{row.button}</button>
+        {#if row.room}
+          <button type="button" class="btn" data-testid="make-room-{row.id}" disabled={!ready} onclick={() => onRoom?.(row.id)}>Make room</button>
+        {:else}
+          <button type="button" class="btn" class:ghost={!row.available} data-testid="pay-{row.id}" disabled={!ready || !row.available} onclick={() => onPay(row.id)}>{row.button}</button>
+        {/if}
       </li>
     {/each}
     {#each sells as row (row.id)}

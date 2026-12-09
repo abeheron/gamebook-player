@@ -49,7 +49,9 @@
 
 <section class="card items-here" class:dashed data-testid={testid} aria-label={title}>
   <h2 data-testid="{testid}-title">{title}</h2>
-  <p class="note" data-testid="{testid}-note">{note}</p>
+  {#if note}
+    <p class="note" data-testid="{testid}-note">{note}</p>
+  {/if}
   <ul class="take-rows">
     {#each rows as row (row.id)}
       <li class="take-row" data-testid="take-{row.id}">
