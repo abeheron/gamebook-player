@@ -82,6 +82,8 @@ async function extractPdf(
   const task = getDocument({
     data: copyBytes(data),
     disableFontFace: true,
+    // Follow-up 1: font names (for bold runs) are only kept with the extra properties.
+    fontExtraProperties: true,
     useSystemFonts: false,
     verbosity: 0,
     standardFontDataUrl: fontBase,
@@ -95,8 +97,9 @@ async function extractPdf(
     for (let number = 1; number <= pdf.numPages; number += 1) {
       const page = await pdf.getPage(number);
       const content = await page.getTextContent();
-      const text = linesFromItems(content.items).join("\n");
-      characters += text.replace(/\s/g, "").length;
+      const bold = await boldFonts(page, content.items);
+      const text = linesFromItems(content.items, bold).join("\n");
+      characters += text.replace(/[\s\u0002\u0003]/g, "").length;
       pages.push({ ref: `Page ${number}`, text });
     }
     if (characters === 0) return { ok: false, step: 2, error: SCANNED_PDF };
@@ -175,7 +178,30 @@ export function xhtmlToText(xml: string): string {
     .trim();
 }
 
-function linesFromItems(items: unknown[]): string[] {
+/** Bold markers in page text: structurePages strips them and keeps the runs. */
+export const BOLD_OPEN = "\u0002";
+export const BOLD_CLOSE = "\u0003";
+
+/** Follow-up 1: the pdf.js font ids whose font name contains "Bold". */
+async function boldFonts(page: { getOperatorList(): Promise<unknown>; commonObjs: { has(id: string): boolean; get(id: string): unknown } }, items: unknown[]): Promise<Set<string>> {
+  const ids = new Set<string>();
+  for (const item of items) if (isGlyph(item) && item.fontName) ids.add(item.fontName);
+  const bold = new Set<string>();
+  if (ids.size === 0) return bold;
+  try {
+    await page.getOperatorList();
+    for (const id of ids) {
+      if (!page.commonObjs.has(id)) continue;
+      const font = page.commonObjs.get(id) as { name?: unknown } | null;
+      if (typeof font?.name === "string" && /bold/i.test(font.name)) bold.add(id);
+    }
+  } catch {
+    // No font names: the text is read without bold runs.
+  }
+  return bold;
+}
+
+function linesFromItems(items: unknown[], bold: ReadonlySet<string> = new Set()): string[] {
   const rows = new Map<number, { x: number; text: string }[]>();
   for (const item of items) {
     if (!isGlyph(item) || item.str === "") continue;
@@ -188,7 +214,8 @@ function linesFromItems(items: unknown[]): string[] {
       }
     }
     const row = rows.get(key) ?? [];
-    row.push({ x: item.transform[4] ?? 0, text: item.str });
+    const marked = item.fontName && bold.has(item.fontName) && item.str.trim() ? `${BOLD_OPEN}${item.str}${BOLD_CLOSE}` : item.str;
+    row.push({ x: item.transform[4] ?? 0, text: marked });
     rows.set(key, row);
   }
   return [...rows.entries()]
@@ -199,12 +226,14 @@ function linesFromItems(items: unknown[]): string[] {
         .map((glyph) => glyph.text)
         .join(" ")
         .replace(/\s+/g, " ")
+        // Neighbouring bold items are one run.
+        .replace(new RegExp(`${BOLD_CLOSE}(\\s*)${BOLD_OPEN}`, "g"), "$1")
         .trim(),
     )
     .filter(Boolean);
 }
 
-function isGlyph(item: unknown): item is { str: string; transform: number[] } {
+function isGlyph(item: unknown): item is { str: string; transform: number[]; fontName?: string } {
   if (item === null || typeof item !== "object") return false;
   const record = item as { str?: unknown; transform?: unknown };
   return typeof record.str === "string" && Array.isArray(record.transform);
