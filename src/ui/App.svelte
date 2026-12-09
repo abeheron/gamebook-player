@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
-  import { demoBook, demoSystem, gladeBook, marshBook, p37Book, p38Book, p39Book, p40Book, p41Book, p42Book, p43Book, ravineBook } from "../format/demo";
+  import { demoBook, demoSystem, gladeBook, marshBook, p37Book, p38Book, p39Book, p40Book, p41Book, p42Book, p43Book, p44Book, ravineBook } from "../format/demo";
   import { exploredSections } from "../format/import-book";
   import type { ArmourKind, Book, Character, Condition, GameState, Illustration, RollRecord, SheetBase, Session, TestDef } from "../format/types";
-  import { fixtureCharacter, gladeCharacter, marshCharacter, p38Character, p41Character, p42Character, p43Character } from "../engine/creation";
+  import { fixtureCharacter, gladeCharacter, marshCharacter, p38Character, p41Character, p42Character, p43Character, p44Character } from "../engine/creation";
   import { ARMOUR_LABEL, effectiveStat } from "../engine/armour";
   import { arrivalArmourWounds, armourLocked, fightWoundEnded, liveEffects, offerBlocks, payOffer, rerollSeriesDie, resultBranch, rollSeries, rollWoundTest, selectSeriesDie, seriesDone, seriesRollsNeeded, setArmour, setLastingOff, tickCast, toggleArrivalWound, toggleFinalRoundArmour, toggleRoundArmour, toggleTestWound, woundChoiceOpen } from "../engine/rules";
   import { armourToggles, liveReported, resultBlocks, type LiveBlock, type LiveSheet } from "./live-result";
@@ -138,12 +138,13 @@
    * player cannot pay yet, and lost Talent. ?fixture=p42 opens The Salt Marsh (P42 edition) on its causeway post
    * (§384): Talent lost on arrival, on a test that moves on and to a fight's first Wound, a loss Not applied yet,
    * and a restore at the maximum. ?fixture=p43 opens The Salt Marsh (P43 edition) on its tide-post (§414):
-   * armour, Pay here, lasting changes, Wound hooks in fights and a test taken twice.
+   * armour, Pay here, lasting changes, Wound hooks in fights and a test taken twice. ?fixture=p44 opens The Salt
+   * Marsh (P44 edition) on its packing section (§440): items, shops, the heavy limit, item gates and the weapon.
    * Players never see these books: they are not Library cards, and a plain first launch has no book in play.
    */
   const fixtureName = typeof location !== "undefined" ? new URLSearchParams(location.search).get("fixture") : null;
   const testFixture =
-    fixtureName === "demo" || fixtureName === "p32" || fixtureName === "p33" || fixtureName === "p35" || fixtureName === "p37" || fixtureName === "p38" || fixtureName === "p39" || fixtureName === "p40" || fixtureName === "p41" || fixtureName === "p42" || fixtureName === "p43";
+    fixtureName === "demo" || fixtureName === "p32" || fixtureName === "p33" || fixtureName === "p35" || fixtureName === "p37" || fixtureName === "p38" || fixtureName === "p39" || fixtureName === "p40" || fixtureName === "p41" || fixtureName === "p42" || fixtureName === "p43" || fixtureName === "p44";
   const fixtureBook =
     fixtureName === "p32"
       ? gladeBook
@@ -165,7 +166,9 @@
                       ? p42Book
                       : fixtureName === "p43"
                         ? p43Book
-                        : demoBook;
+                        : fixtureName === "p44"
+                          ? p44Book
+                          : demoBook;
   const fixtureHero =
     fixtureName === "p32"
       ? gladeCharacter
@@ -183,7 +186,9 @@
                   ? p42Character
                   : fixtureName === "p43"
                     ? p43Character
-                    : fixtureCharacter;
+                    : fixtureName === "p44"
+                      ? p44Character
+                      : fixtureCharacter;
 
   /** Keeps the derived views valid while no game is running. It is never shown or saved. */
   function placeholder(target: Book): Session {

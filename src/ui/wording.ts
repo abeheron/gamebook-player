@@ -415,17 +415,28 @@ export function changedLine(changed: ChangedHere, talentFloor: number, talentMax
     parts.push({ name: `Talent ${signed(changed.talent)}`, tail: ` (the text asked for ${changed.talentAsked}, Talent stops at ${talentFloor})` });
   } else if (changed.talent > 0 && changed.talentGiven !== undefined && changed.talentGiven > changed.talent) {
     parts.push({ name: `Talent ${signed(changed.talent)}`, tail: ` (the text gave ${changed.talentGiven}, Talent stops at ${talentMax})` });
-  } else if (changed.talent !== 0) parts.push({ name: `Talent ${signed(changed.talent)}`, tail: "" });
+  } else if (changed.talent !== 0) parts.push({ name: `Talent ${signed(changed.talent)}`, tail: changed.more?.hungry === "talent" ? " (you had no rations to eat)" : "" });
   else if (changed.talentFloor) parts.push({ name: `Talent stays at ${talentFloor}`, tail: ", the lowest it can go" });
   else if (changed.talentCeiling) parts.push({ name: `Talent stays at ${talentMax}`, tail: ", its maximum" });
   if (changed.vitality > 0 && changed.vitalityGiven !== undefined && changed.vitalityGiven > changed.vitality) {
     parts.push({ name: `Vitality ${signed(changed.vitality)}`, tail: ` (the text gave ${changed.vitalityGiven}, Vitality stops at ${vitalityMax})` });
   } else if (changed.vitality !== 0) parts.push({ name: `Vitality ${signed(changed.vitality)}`, tail: "" });
   else if (changed.vitalityCeiling) parts.push({ name: `Vitality stays at ${vitalityMax}`, tail: ", its maximum" });
-  for (const item of changed.items) parts.push({ name: item.label, tail: item.added ? " added" : " removed" });
+  // P44: a counted item says how many moved ("Rations −2 (ruined)"); a plain one is added or removed.
+  for (const item of changed.items) {
+    const why = item.why ? ` (${item.why})` : "";
+    if (item.by !== undefined) parts.push({ name: `${item.label} ${signed(item.by)}`, tail: why });
+    else parts.push({ name: item.label, tail: (item.added ? " added" : " removed") + why });
+  }
   // P43: restores to the maximum, armour, and lasting changes that start or end here, each its own sentence.
   const sentences: { name: string; tail: string }[] = [];
   const more = changed.more;
+  // P44: a lost weapon, an item handed on, and a lowered maximum, each its own sentence.
+  if (more?.weaponLost) {
+    sentences.push({ name: "Weapon lost", tail: `: ${more.weaponLost.label} crossed off. You fight at −1 until you have a weapon again.${more.weaponLost.shield ? " Your shield stays." : ""}` });
+  }
+  for (const entry of more?.handed ?? []) sentences.push({ name: entry.label, tail: ` handed to ${entry.to}.` });
+  for (const entry of more?.maxLowered ?? []) sentences.push({ name: `Maximum ${context?.statName(entry.stat) ?? entry.stat} ${entry.to}`, tail: "." });
   if (more && context) {
     for (const entry of more.restored ?? []) {
       const label = context.statName(entry.stat);

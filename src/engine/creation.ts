@@ -189,6 +189,11 @@ export function p43Character(system: SystemDef): Character {
   };
 }
 
+/** P44: the P43 hero with a shield and 12 gold, so §440's packing takes the hero to the heavy limit. */
+export function p44Character(system: SystemDef): Character {
+  return { ...p43Character(system), shield: true, gold: 12 };
+}
+
 export function p38Character(system: SystemDef): Character {
   const base = fixtureCharacter(system);
   return {

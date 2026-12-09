@@ -9,6 +9,7 @@ import rawP40 from "../../tests/fixtures/p40-marsh.json";
 import rawP41 from "../../tests/fixtures/p41-marsh.json";
 import rawP42 from "../../tests/fixtures/p42-marsh.json";
 import rawP43 from "../../tests/fixtures/p43-marsh.json";
+import rawP44 from "../../tests/fixtures/p44-marsh.json";
 import { gnatDemoSystem } from "../systems/gnat";
 import { validateBook } from "./validate";
 
@@ -76,6 +77,16 @@ export const p42Book = validateBook(rawP42, demoSystem);
  * links to each.
  */
 export const p43Book = validateBook(rawP43, demoSystem);
+/**
+ * Hidden P44 test fixture: original sample text (The Salt Marsh, P44 edition). The hero packs to the heavy limit
+ * (§440), then the quay (§441) and the marsh gate (§442) link to: Eat here (§415), a meal on arrival (§416), item
+ * gates (§417 → §418, §419, §420), a lost weapon (§421) and a fight with none (§422), a test with a modifier per
+ * heavy item (§423), a shop that buys treasure (§424), gifts and an optional find (§425), a weapon bought (§426),
+ * a bow-or-spell obstacle before a fight (§428), a heavy gift (§430), an egg the rope drags (§432 → §434, Pick up
+ * again), a rope (§435), a lower maximum Vitality (§436), a loss (§437), an either-or loss (§438) and an
+ * either-or find (§439).
+ */
+export const p44Book = validateBook(rawP44, demoSystem);
 
 /**
  * Opens The Salt Marsh, P37 edition (original sample text), with the P32 hero (Climbing and Naturalist +2,

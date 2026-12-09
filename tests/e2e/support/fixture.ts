@@ -93,3 +93,10 @@ export const P42_FIXTURE_URL = "/?fixture=p42";
  * §413 is Test Swimming twice. Not linked anywhere.
  */
 export const P43_FIXTURE_URL = "/?fixture=p43";
+
+/**
+ * Opens The Salt Marsh, P44 edition (original sample text), on its packing section (§440), with the P43 hero
+ * plus a shield and 12 gold (P44). Packing adds light armour, a lantern and a barrel of salt, so the hero carries
+ * 6 of 6 heavy items. The quay (§441) and the marsh gate (§442) link to every P44 shape. Not linked anywhere.
+ */
+export const P44_FIXTURE_URL = "/?fixture=p44";
