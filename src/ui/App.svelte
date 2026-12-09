@@ -532,7 +532,10 @@
     const value = effectiveStat(demoSystem, session.state, combat.stat);
     const held = keywordTerms(combat, session.state.keywords).filter((term) => term.held);
     // P44: −1 on every round while Weapon is None.
-    return formulaTerms(combat.dice, statLabel(demoSystem, combat.stat), value ?? 0, (combat.modifier ?? 0) + noWeaponPenalty(section, session.state), undefined, held);
+    const terms = formulaTerms(combat.dice, statLabel(demoSystem, combat.stat), value ?? 0, (combat.modifier ?? 0) + noWeaponPenalty(section, session.state), undefined, held);
+    // P44, dev mode: a fight flagged for No weapon reads "2d6 ≤ Talent 9 = 9", without the −1.
+    if (terms.length === 1 && fightFor(session.state, section.id)?.devArmed) terms.push([{ text: `= ${value ?? 0}` }]);
+    return terms;
   });
   /** P39: one line per keyword bonus on the fight, held (ok colour) or not (muted). */
   const combatKeywordLines = $derived.by(() => {
@@ -992,7 +995,9 @@
       : rolled?.success
         ? `Your ${obstacle.item.label} clears the way. There is no fight.`
         : obstacleFight(section, session.state)
-          ? "Neither the spell nor the bow worked, so you fight."
+          ? rolled
+            ? `The ${obstacle.item.label} failed, so you fight.`
+            : `With no spell and no ${obstacle.item.label}, you fight.`
           : "";
     return {
       title: obstacle.label,

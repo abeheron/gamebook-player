@@ -464,7 +464,7 @@
       "id": "426",
       "title": "The weapon-seller",
       "body": [
-        "A weapon-seller has set out a short sword on a cloth. He wants twenty gold pieces for it. When you have finished here, turn to §441."
+        "A weapon-seller has set out a short sword and a hunting bow on a cloth. He wants twenty gold pieces for each. When you have finished here, turn to §441."
       ],
       "offers": [
         {
@@ -478,6 +478,21 @@
               "id": "short-sword",
               "label": "Short sword",
               "weapon": "one-handed",
+              "heavy": 1
+            }
+          ]
+        },
+        {
+          "id": "bow",
+          "label": "Hunting bow (ranged weapon)",
+          "price": 20,
+          "buy": true,
+          "effects": [
+            {
+              "op": "addItem",
+              "id": "bow",
+              "label": "Hunting bow",
+              "weapon": "ranged",
               "heavy": 1
             }
           ]
