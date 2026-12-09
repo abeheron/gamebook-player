@@ -4,7 +4,7 @@ import { basename } from "node:path";
 import { pathToFileURL } from "node:url";
 import { demoSystem } from "../src/format/demo";
 import { convertBytes, useNodePdf } from "../src/format/extract-book";
-import { countDraft, formatCounts, routeDraft } from "../src/format/structure-book";
+import { countDraft, formatCounts, itemLines, routeDraft } from "../src/format/structure-book";
 
 const file = process.argv[2];
 if (!file) {
@@ -60,6 +60,8 @@ const lines: [string, string[]][] = [
   ["wound ends the fight (If you Take a Wound … turn to N), wired", routing.woundEndsFight],
   ["test before the fight with a spell box, wired", routing.edgeTests],
   ["test taken twice (Test X twice), wired", routing.testTwice],
+  // P44: items, section numbers only.
+  ...itemLines(result.draft),
   ["CHECK", routing.blocksImport],
 ];
 for (const [label, list] of lines) process.stdout.write(`${label}: ${list.length}${list.length > 0 ? ` (${list.join(list.some((entry) => entry.includes(":")) ? "; " : ", ")})` : ""}\n`);

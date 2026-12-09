@@ -289,7 +289,7 @@ function validateSection(input: unknown, path: string, system: SystemDef): Secti
   if ("illustration" in root) section.illustration = validateIllustration(root.illustration, `${path}.illustration`);
   if ("offers" in root) {
     // P43: Pay here.
-    const offers = arrayOf(root.offers, `${path}.offers`, 1, 8).map((entry, index) => validateOffer(entry, `${path}.offers[${index}]`, system));
+    const offers = arrayOf(root.offers, `${path}.offers`, 1, 12).map((entry, index) => validateOffer(entry, `${path}.offers[${index}]`, system));
     if (new Set(offers.map((offer) => offer.id)).size !== offers.length) fail(`${path}.offers`, "duplicate offer id");
     section.offers = offers;
   }
