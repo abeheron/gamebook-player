@@ -136,7 +136,13 @@ export const rulesSummary: readonly RuleSection[] = [
         status: "not-yet",
       },
       {
-        text: "Fighting unarmed is an extra −1. A shield lowers the combat penalty by 1, or by 2 against more than one opponent.",
+        // P44: Weapon None shows −1 on every fight round until a weapon is on the sheet.
+        text: "Fighting unarmed is an extra −1.",
+        page: "pp. 10–11",
+        status: "in-app",
+      },
+      {
+        text: "A shield lowers the combat penalty by 1, or by 2 against more than one opponent.",
         page: "pp. 10–11",
         status: "not-yet",
       },
@@ -159,12 +165,19 @@ export const rulesSummary: readonly RuleSection[] = [
         status: "in-app",
       },
       {
+        // P44: Items here and Make room enforce the limit on every Take, Pick up and purchase.
         text: "Ordinary items are not counted against a limit. The coin pouch has no capacity. Heavy items, including every weapon, shield, and armour, are limited to twice maximum Vitality.",
         page: "p. 12",
-        status: "not-yet",
+        status: "in-app",
       },
       {
-        text: "Treasure is sold where the book allows and is not spent as coins. If several items bonus the same skill, only the highest applies.",
+        // P44: Buy and sell here sells treasure at its stated value; treasure is its own list on the sheet.
+        text: "Treasure is sold where the book allows and is not spent as coins.",
+        page: "p. 12",
+        status: "in-app",
+      },
+      {
+        text: "If several items bonus the same skill, only the highest applies.",
         page: "p. 12",
         status: "not-yet",
       },
