@@ -19,9 +19,15 @@
     hint?: ReasonText & { held: boolean };
     /** P39, Manual: where a destination held only in a draft field came from, such as "the way on after the fight". */
     source?: string;
+    /** P44, dev mode: Flag this under a muted choice whose reason is a failed sheet check. */
+    flag?: boolean;
   };
 
-  let { rows, ready, onChoose, lead = "", forcedTo = "", onContinue, onPick, card, footnote = "" }: {
+  let { rows, ready, onChoose, lead = "", forcedTo = "", onContinue, onPick, card, footnote = "", onFlag, devLine = "" }: {
+    /** P44, dev mode: Flag this records the problem and opens every choice here. */
+    onFlag?: (choiceId: string) => void;
+    /** P44, dev mode: the line under the choices once a choice here was flagged. */
+    devLine?: string;
     rows: Row[];
     ready: boolean;
     onChoose: (choiceId: string) => void;
@@ -86,13 +92,28 @@
             <span class="to" data-testid="choice-to-{row.id}">§{row.to}</span>
           {/if}
         </button>
+        {#if row.flag && onFlag && !row.available}
+          <button type="button" class="illus-link flag-link" data-testid="flag-{row.id}" onclick={() => onFlag?.(row.id)}>Flag this</button>
+        {/if}
         {#if row.picked && card}
           {@render card()}
         {/if}
       </li>
     {/each}
   </ul>
+  {#if devLine}
+    <p class="rule-note dev-line" data-testid="dev-flagged-line">{devLine}</p>
+  {/if}
   {#if footnote}
     <p class="rule-note" data-testid="choices-footnote">{footnote}</p>
   {/if}
 {/if}
+
+<style>
+  .flag-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin: -4px 0 4px 14px;
+  }
+</style>

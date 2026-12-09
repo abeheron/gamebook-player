@@ -33,7 +33,7 @@
     onTake,
     onRoom,
   }: {
-    kind?: "items" | "pickup" | "lose";
+    kind?: "items" | "pickup" | "lose" | "eat";
     title: string;
     note: string;
     rows: Row[];
@@ -44,7 +44,7 @@
     onTake: (id: string) => void;
     onRoom: (id: string) => void;
   } = $props();
-  const testid = $derived(kind === "items" ? "items-here" : kind === "pickup" ? "pick-up-again" : "lose-one");
+  const testid = $derived(kind === "items" ? "items-here" : kind === "pickup" ? "pick-up-again" : kind === "eat" ? "eat-here" : "lose-one");
 </script>
 
 <section class="card items-here" class:dashed data-testid={testid} aria-label={title}>
@@ -122,8 +122,7 @@
   }
   .heavy-tag {
     font: 600 11px var(--sans);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    letter-spacing: 0.02em;
     color: var(--muted);
     border: 1px solid var(--line);
     border-radius: 999px;

@@ -21,6 +21,9 @@
   import { sectionDestination, totalTerm, type ReasonText, type TextPart } from "./wording";
 
   let {
+    noWeapon = null,
+    devMode = false,
+    onFlagWeapon,
     combat,
     formula,
     round,
@@ -122,6 +125,10 @@
     onAdvantage?: () => void;
     onRoll: () => void;
     onContinue: () => void;
+    /** P44: Weapon is None: −1 on every round. `flagged` is dev mode's Flag this on the line. */
+    noWeapon?: { flagged: boolean } | null;
+    devMode?: boolean;
+    onFlagWeapon?: () => void;
   } = $props();
 
   const marks = $derived(roundMarks(rolls.map((entry) => entry.success), rounds, held || won || woundEnded));
@@ -224,6 +231,17 @@
           >{#each term as part, at (at)}{#if part.strong}<strong>{part.text}</strong>{:else}{part.text}{/if}{/each}</span
         >{/each}</p
     >
+    {#if noWeapon}
+      <p class="note no-weapon" data-testid="combat-no-weapon">
+        <span><strong>No weapon:</strong> −1 on every round until you have a weapon.</span>
+        {#if devMode && !noWeapon.flagged && !muted}
+          <button type="button" class="illus-link flag-link" data-testid="flag-no-weapon" onclick={() => onFlagWeapon?.()}>Flag this</button>
+        {/if}
+      </p>
+      {#if noWeapon.flagged}
+        <p class="note dev-line" data-testid="combat-dev-flagged">Dev: Flagged. This fight is played without the −1.</p>
+      {/if}
+    {/if}
     {#each keywordLines as line, index (index)}
       <p class="keyword-line" class:held={line.held} data-testid="combat-keyword-line" data-held={line.held ? "true" : "false"}
         >{line.lead}<strong>{line.name}</strong>{line.tail}</p

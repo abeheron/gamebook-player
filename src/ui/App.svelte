@@ -9,13 +9,20 @@
   import { armourToggles, liveReported, resultBlocks, type LiveBlock, type LiveSheet } from "./live-result";
   import LiveResult from "./LiveResult.svelte";
   import PayHere from "./PayHere.svelte";
+  import ItemsHere from "./ItemsHere.svelte";
+  import MakeRoom from "./MakeRoom.svelte";
+  import DealWith from "./DealWith.svelte";
+  import { countLabel, countOf, dropsHere, dropThing, dropWeight, eatBlocks, eatRation, heavyCarried, loseOne, loseOpen, pickUp, RATION, roomNeeded, takeBlock, takeRow, treasureHeld, useWeapon, waysOnBlock, addedWeight } from "../engine/items";
+  import { flagNoWeapon, noWeaponPenalty, obstacleCleared, obstacleFight, offerItem, rollObstacle, sellTreasure } from "../engine/rules";
+  import { ateLine, boughtLine, buyGives, dragLine, dropLine, EAT_BUTTON, EAT_TITLE, EATEN_BUTTON, eatWhy, droppedAtLine, heldSummary, isItemGate, ITEMS_HERE_NOTE, ITEMS_HERE_TITLE, LOSE_FIRST, LOSE_NOTE, LOSE_TITLE, makeRoomNote, makeRoomTitle, needsSummary, overLimitReason, partsReason, PICK_UP_TITLE, roomReason, routeFacts, routeReason, shopNote, shopTitle, soldLine, TAKE_FIRST, takeGives, takeLine, takeName, weightTag } from "./items-wording";
+  import { DEV_BAR_TAIL, devModeOn, flaggedLine, readFlags, sheetSnapshot, writeFlags, type DevFlag } from "./dev-flags";
   import SeriesCard from "./SeriesCard.svelte";
   import { choiceTests, failedChoiceTests } from "../engine/launched";
   import { keywordTerms, targetParts, usedSkill } from "../engine/target";
   import { autoRerolledDie, edgeNow, fightFor, fightLocked, fightTestResult } from "../engine/fight-edge";
   import { canRestore } from "../engine/restore";
   import { applyEffects, conditionHolds, initialSession } from "../engine/state";
-  import { acceptTest, adjustSheet, adventureOver, adventureWon, choicesOpen, fightWon, sheetBounds, sheetValue, type SheetValue, choose, combatRoundStart, currentSection, endedBy, holdTestRoll, keywordLabel, multiTicks, rerollCombatDie, rerollFinalRound, rerollTestDie, rollChoiceTest, rollCombatRound, selectTestDie, skipTest, startChoiceTest, startSession, takeJump, tickFightBox, undo, withSkips, woundHeld, type SkipMode } from "../engine/rules";
+  import { tickLabel, acceptTest, adjustSheet, adventureOver, adventureWon, choicesOpen, fightWon, sheetBounds, sheetValue, type SheetValue, choose, combatRoundStart, currentSection, endedBy, holdTestRoll, keywordLabel, multiTicks, rerollCombatDie, rerollFinalRound, rerollTestDie, rollChoiceTest, rollCombatRound, selectTestDie, skipTest, startChoiceTest, startSession, takeJump, tickFightBox, undo, withSkips, woundHeld, type SkipMode } from "../engine/rules";
   import { BEFORE_WIN_WHY, fightKeywordLine, outcomeLabel, rerollOrder, skippedLine, stake, waitingLine, WON_LEAD } from "./fight-wording";
   import { skillAdjustment } from "../engine/skills";
   import { playDiceSound, stopDiceSound } from "./dice-audio";
@@ -43,7 +50,7 @@
   import { formulaText, liveChangeLine, offerEffect, offerGives, offerWhy, paidLine, thenLine, woundLine, WON_UNHURT_WHY, WOUND_ENDED_WHY, type ChangedContext } from "./wording";
   import { allFailedReason, blockedBecause, FAILED_TEST_WHY, FIGHT_OVER_WHY, formulaTerms, gameOverLine, keywordBonusLine, missingKeywordReason, mustGoReason, PICK_TEST_HINT, plainReason, resultTerms, rolledWithLine, sectionTitle, skippedNote, statLabel, testName, testOptionLabel, ticksOnSection, woundHeldHint, woundOverLine, WOUND_HELD_STAKE, WOUND_OVER_WHY, askLine, ADVANTAGE_NOT_APPLIED, changedLine, changedTerms, DIE_TABLE_LINE, goldReason, stakesLine, moveOnStakesLine, byHandLine, firstWoundStakes, firstWoundLine, lowerWhy, MANUAL_OVER_WHY, raiseWhy, wonLine, type ReasonText } from "./wording";
 
-  type ViewName = "read" | "sheet" | "test" | "log" | "rules" | "library";
+  type ViewName = "read" | "sheet" | "test" | "log" | "rules" | "library" | "flags";
   type ViewMark = { view: ViewName; scroll: number };
   /** A fight round that ends the fight, held until the player continues. `base` is the state before that round. */
   type Arrival = { kind: "combat"; session: Session; base: GameState };
@@ -430,10 +437,19 @@
         // P43: on a fight whose first Wound ends it, the Wound's choice opens only after a Wound, the win's after a win.
         const turnTo = section.combat?.onWound?.turnTo;
         const woundShut = turnTo !== undefined && !woundChoiceOpen(section, session.state, choice);
-        const available = !arrival && !forced && (open || picked) && meets && !failed && !woundShut;
+        // P44, dev mode: Flag this opened every choice in this section for the visit.
+        const unlocked = devOpen === section.id && !choice.test;
+        const available = !arrival && !forced && !waysBlock && (open || picked) && (meets || unlocked) && !failed && !woundShut;
         let because: ReasonText | null = null;
+        let sheetCheck = false;
         if (forced) because = mustGoReason(forced.because, forced.to);
         else if (arrival) because = plainReason("Take the turn from this roll first.");
+        // P44: a required Take, an either-or loss or a lowered limit mutes every way on.
+        else if (waysBlock?.kind === "take") because = plainReason(TAKE_FIRST);
+        else if (waysBlock?.kind === "lose") because = plainReason(LOSE_FIRST);
+        else if (waysBlock?.kind === "room") because = overLimitReason(waysBlock.now, waysBlock.limit);
+        // P44, §563's shape: the way on waits until the obstacle is gone.
+        else if (section.obstacle && !open) because = plainReason(obstacleWhy(section.obstacle.label));
         else if (failed) because = plainReason(FAILED_TEST_WHY);
         else if (woundShut && fightWoundEnded(section, session.state)) because = plainReason(WOUND_ENDED_WHY);
         else if (woundShut && fightWon(section, session.state)) because = plainReason(WON_UNHURT_WHY);
@@ -441,17 +457,24 @@
         else if (section.combat && section.combat.then === undefined && !fightWon(section, session.state)) because = plainReason(BEFORE_WIN_WHY);
         // A held result that names a section must be taken first (P37: a muted control gives a reason).
         else if (!open && !picked) because = plainReason("Take the turn from this roll first.");
-        else if (!meets && choice.when?.op === "keyword") because = missingKeywordReason(choice.when.label ?? keywordLabel(book, choice.when.id));
+        else if (unlocked) because = null;
+        // P44: an item route names every failing check.
+        else if (!meets && isItemGate(choice.when) && choice.when) {
+          because = routeReason(routeFacts(choice.when, session.state, (id) => keywordLabel(book, id), (id) => tickLabel(book, id)), choice.when);
+          sheetCheck = true;
+        } else if (!meets && choice.when?.op === "keyword") because = missingKeywordReason(choice.when.label ?? keywordLabel(book, choice.when.id));
         // P41: a price the player cannot pay yet: "You have 12 gold and need 20."
         else if (!meets && goldNeed(choice.when) !== null && session.state.gold < (goldNeed(choice.when) ?? 0)) because = goldReason(session.state.gold, goldNeed(choice.when) ?? 0);
         else if (!meets && needsAllFailed(choice.when)) because = plainReason(allFailedReason(launchedTests.length));
         else if (!meets && choice.when) because = plainReason(blockedBecause(choice.when, section.test ? testName(demoSystem, section.test) : undefined));
+        if (!meets && !available && choice.when && because && !sheetCheck && (choice.when.op === "keyword" || choice.when.op === "ticked" || goldNeed(choice.when) !== null) && open && !arrival && !forced && !waysBlock) sheetCheck = true;
         return {
           id: choice.id,
           label: choice.label,
           to: choice.to ?? "",
           available,
           because,
+          ...(devMode && sheetCheck && !available ? { flag: true } : {}),
           ...(choice.test ? { test: testOptionLabel(demoSystem, choice.test), picked } : {}),
         };
       }),
@@ -508,7 +531,8 @@
     // P43: a lasting change counts in a fight too.
     const value = effectiveStat(demoSystem, session.state, combat.stat);
     const held = keywordTerms(combat, session.state.keywords).filter((term) => term.held);
-    return formulaTerms(combat.dice, statLabel(demoSystem, combat.stat), value ?? 0, combat.modifier ?? 0, undefined, held);
+    // P44: −1 on every round while Weapon is None.
+    return formulaTerms(combat.dice, statLabel(demoSystem, combat.stat), value ?? 0, (combat.modifier ?? 0) + noWeaponPenalty(section, session.state), undefined, held);
   });
   /** P39: one line per keyword bonus on the fight, held (ok colour) or not (muted). */
   const combatKeywordLines = $derived.by(() => {
@@ -742,12 +766,317 @@
         id: offer.id,
         label: offer.label,
         gives: offerEffect(offer.effects, name),
-        button: offer.price > 0 ? `Pay ${offer.price} gold` : "Take it, free",
+        button: offer.buy ? "Buy" : offer.price > 0 ? `Pay ${offer.price} gold` : "Take it, free",
         available: !held && blocks.length === 0,
+        ...(offer.buy ? { gives: buyGives(offer) } : {}),
         why: held ? null : offerWhy(blocks.map((block) => (block.kind === "armourKind" ? { ...block, worn: ARMOUR_LABEL[block.worn], only: block.only.map((kind) => ARMOUR_LABEL[kind]) } : block)), name),
-        paid: count > 0 ? paidLine(offer.price * count, total) : null,
+        paid: count > 0 ? (offer.buy && paid?.last?.[offer.id] ? boughtLine(offer, paid.last[offer.id]!) : paidLine(offer.price * count, total)) : null,
       };
     });
+  });
+  /** P44: the shop card's title and note, its Sell rows and this visit's sales. */
+  const shopHead = $derived({ title: shopTitle(section.offers ?? [], Boolean(section.sells)), note: shopNote(section.offers ?? [], Boolean(section.sells)) });
+  const sellRows = $derived(
+    section.sells && !forced && !arrival ? treasureHeld(session.state).map((item) => ({ id: item.id, label: takeName(item), gives: `Sells for ${item.treasure ?? 0} gold.` })) : [],
+  );
+  const soldLines = $derived(
+    session.state.paid?.sectionId === section.id ? (session.state.paid.sold ?? []).map((entry) => soldLine(entry.label, entry.value, entry.gold)) : [],
+  );
+
+  /** P44: why every way on is muted now (a required Take, an either-or loss, a lowered limit). */
+  const waysBlock = $derived(phase === "play" && !manual ? waysOnBlock(demoSystem, section, session.state) : null);
+  const here = $derived(session.state.here?.sectionId === section.id ? session.state.here : null);
+  /** P44, Items here: one row per item the section gives, printed order. */
+  const takeRows = $derived.by(() => {
+    const rows = section.takes ?? [];
+    const events = here?.events ?? [];
+    return rows.map((row) => {
+      const block = takeBlock(demoSystem, session.state, section, row);
+      const take = events.find((event) => event.kind === "take" && event.row === row.id);
+      const live: ReasonText[] = [];
+      for (const event of events) {
+        if (event.kind === "drop" && event.row === row.id) live.push(dropLine(event.label, event.heavy));
+        if (event === take && take.kind === "take") live.push(takeLine(row.item, take.heavy, take.weapon ? (row.item.weapon ?? null) : null));
+      }
+      const dragged = row.item.drag && countOf(session.state, row.item.drag) > 0;
+      const weight = row.item.heavy ?? 0;
+      let why: ReasonText | null = null;
+      if (block?.kind === "room") why = roomReason("taking", row.item.label, block.weight, block.room);
+      else if (block?.kind === "needs") why = partsReason(["You need the ", { b: block.label }, " for this."]);
+      else if (block?.kind === "other") why = partsReason(["You took the ", { b: block.label }, "; this is one or the other."]);
+      return {
+        id: row.id,
+        name: takeName(row.item),
+        tag: weightTag(dragged ? 0 : weight),
+        gives: takeGives(row.item),
+        ...(row.item.drag && dragged ? { extra: dragLine(labelOf(row.item.drag)) } : {}),
+        button: block?.kind === "taken" ? "Taken" : "Take",
+        available: block === null,
+        why,
+        room: block?.kind === "room",
+        live,
+      };
+    });
+  });
+  function labelOf(id: string): string {
+    return session.state.items.find((item) => item.id === id)?.label ?? id;
+  }
+  /** Card-level drop lines: drops made from the Make room button on a section over its lowered limit. */
+  const hereDropLines = $derived((here?.events ?? []).flatMap((event) => (event.kind === "drop" && !event.row ? [dropLine(event.label, event.heavy)] : [])));
+  /** P44, Pick up again: what was dropped on the sections this one names. */
+  const pickRows = $derived.by(() => {
+    const drops = dropsHere(section, session.state);
+    const events = here?.events ?? [];
+    const picked = events.filter((event) => event.kind === "pickUp");
+    const shown = [...drops.map((drop) => ({ drop, done: false })), ...picked.map((event) => ({ drop: null, done: true, event }))];
+    return shown.map((entry) => {
+      if (entry.drop) {
+        const weight = dropWeight(session.state, entry.drop);
+        const room = roomNeeded(demoSystem, session.state, weight);
+        const live: ReasonText[] = [];
+        for (const event of events) if (event.kind === "drop" && event.row === entry.drop.id) live.push(dropLine(event.label, event.heavy));
+        return {
+          id: entry.drop.id,
+          name: takeName(entry.drop.item),
+          tag: weightTag(entry.drop.item.heavy ?? 0),
+          gives: "",
+          button: "Pick up",
+          available: room === null,
+          why: room ? roomReason("picking up", entry.drop.item.label, weight, room) : null,
+          room: room !== null,
+          live,
+        };
+      }
+      const event = "event" in entry ? entry.event : undefined;
+      return {
+        id: event?.kind === "pickUp" ? event.row : "picked",
+        name: event?.kind === "pickUp" ? event.label : "",
+        tag: "",
+        gives: "",
+        button: "Picked up",
+        available: false,
+        why: null,
+        room: false,
+        live: event?.kind === "pickUp" ? [partsReason([`You pick up the ${event.label.toLowerCase()}: Heavy items `, { b: `${event.heavy[0]} → ${event.heavy[1]}` }, "."])] : [],
+      };
+    });
+  });
+  const pickNote = $derived(droppedAtLine(section.pickUp ?? []));
+  /** P44: an either-or loss on arrival (§178's shape). */
+  const loseRows = $derived.by(() => {
+    const options = section.loseOne?.options ?? [];
+    const taken = here?.taken ?? [];
+    const chosen = options.find((option) => taken.includes(option.id));
+    return options.map((option) => ({
+      id: option.id,
+      name: option.label,
+      tag: "",
+      gives: "",
+      button: chosen?.id === option.id ? "Given up" : "Give up",
+      available: !chosen && loseOpen(session.state, option.effect),
+      why: !chosen && !loseOpen(session.state, option.effect) ? plainReason("You have none to give up.") : null,
+      room: false,
+      live: chosen?.id === option.id ? [plainReason(`You give up ${option.label.toLowerCase()}.`)] : [],
+    }));
+  });
+  /** P44, Eat here: one row, Eat a ration. */
+  const eatRows = $derived.by(() => {
+    if (!section.eat) return [];
+    const blocks = eatBlocks(demoSystem, session.state);
+    const ate = here?.ate;
+    const rations = countOf(session.state, RATION);
+    return [
+      {
+        id: "ration",
+        name: rations > 0 ? countLabel({ label: "Ration", count: rations }) : "Rations",
+        tag: "",
+        gives: "Eat one ration for 1 Vitality.",
+        button: ate ? EATEN_BUTTON : EAT_BUTTON,
+        available: blocks.length === 0,
+        why: ate ? null : eatWhy(blocks, vitalityMax),
+        room: false,
+        live: ate ? [ateLine(ate.rations, ate.vitality)] : [],
+      },
+    ];
+  });
+  const cardsReady = $derived.by(() => ready && !forced && !arrival && !adventureOver(book, session.state) && !diceRolling);
+
+  /** P44, Make room (Option A): what it makes room for. Null when closed. */
+  let roomFor = $state<{ row: string; label: string; weight: number } | null>(null);
+  const roomNeed = $derived.by(() => {
+    if (!roomFor) return null;
+    if (roomFor.row === "@section") return waysBlock?.kind === "room" ? { now: waysBlock.now, limit: waysBlock.limit, after: waysBlock.now, drop: waysBlock.now - waysBlock.limit } : null;
+    return roomNeeded(demoSystem, session.state, roomFor.weight);
+  });
+  // The panel closes itself once there is room.
+  $effect(() => {
+    if (roomFor && !roomNeed) roomFor = null;
+  });
+  const roomRows = $derived(heavyCarried(session.state).map((entry) => ({ key: entry.key, label: entry.label, tag: weightTag(entry.weight) })));
+  function onRoom(kind: "take" | "pickup" | "buy" | "section", id: string): void {
+    if (kind === "take") {
+      const row = section.takes?.find((entry) => entry.id === id);
+      if (row) roomFor = { row: id, label: row.item.label, weight: addedWeight(session.state, row.item) };
+    } else if (kind === "pickup") {
+      const drop = dropsHere(section, session.state).find((entry) => entry.id === id);
+      if (drop) roomFor = { row: id, label: drop.item.label, weight: dropWeight(session.state, drop) };
+    } else if (kind === "buy") {
+      const offer = section.offers?.find((entry) => entry.id === id);
+      const item = offer ? offerItem(offer) : null;
+      if (offer) roomFor = { row: id, label: item?.label ?? offer.label, weight: item ? addedWeight(session.state, item) : 1 };
+    } else roomFor = { row: "@section", label: "", weight: 0 };
+  }
+  function onDrop(key: string): void {
+    if (!cardsReady || !roomFor) return;
+    session = dropThing(plainSession(), book, key, roomFor.row === "@section" ? undefined : roomFor.row);
+  }
+  function onTake(id: string): void {
+    if (!cardsReady) return;
+    try {
+      session = takeRow(plainSession(), book, demoSystem, id);
+    } catch {
+      /* the row can't be taken now */
+    }
+  }
+  function onPickUp(id: string): void {
+    if (!cardsReady) return;
+    try {
+      session = pickUp(plainSession(), book, demoSystem, id);
+    } catch {
+      /* no room */
+    }
+  }
+  function onLose(id: string): void {
+    if (!cardsReady) return;
+    try {
+      session = loseOne(plainSession(), book, demoSystem, id);
+    } catch {
+      /* already given up */
+    }
+  }
+  function onEat(): void {
+    if (!cardsReady) return;
+    try {
+      session = eatRation(plainSession(), book, demoSystem);
+    } catch {
+      /* can't eat now */
+    }
+  }
+  function onSell(id: string): void {
+    if (!cardsReady) return;
+    session = sellTreasure(plainSession(), book, demoSystem, id);
+  }
+  function onUseWeapon(id: string): void {
+    if (!ready || diceRolling) return;
+    session = useWeapon(plainSession(), id);
+  }
+
+  /** P44, §563's shape: "The guards are still there. Clear them with the spell, the bow or the fight." */
+  function obstacleWhy(label: string): string {
+    const who = label.replace(/^Deal with\s+/i, "");
+    const item = section.obstacle?.item.label ?? "item";
+    return `${who.charAt(0).toUpperCase()}${who.slice(1)} ${/s$/i.test(who) ? "are" : "is"} still there. Clear them with the spell, the ${item} or the fight.`;
+  }
+  const dealView = $derived.by(() => {
+    const obstacle = section.obstacle;
+    if (!obstacle) return null;
+    const rolled = here?.obstacle ?? null;
+    const hasItem = countOf(session.state, obstacle.item.id) > 0;
+    const castOn = conditionHolds({ op: "canCast", spell: obstacle.spell.spell }, session.state);
+    const fightStarted = Boolean(fightFor(session.state, section.id)) || session.state.pending?.kind === "combat";
+    const cleared = obstacleCleared(section, session.state);
+    const parts = targetParts({ stat: obstacle.test.stat, ...(obstacle.test.skill ? { skill: obstacle.test.skill } : {}), ...(obstacle.test.modifier ? { modifier: obstacle.test.modifier } : {}) }, session.state, demoSystem);
+    const formula = formulaText(formulaTerms(obstacle.test.dice, statLabel(demoSystem, obstacle.test.stat), parts.stat, parts.modifier));
+    const line = castOn
+      ? "The spell clears the way. There is no fight."
+      : rolled?.success
+        ? `Your ${obstacle.item.label} clears the way. There is no fight.`
+        : obstacleFight(section, session.state)
+          ? "Neither the spell nor the bow worked, so you fight."
+          : "";
+    return {
+      title: obstacle.label,
+      spell: { label: obstacle.spell.label, checked: castOn, locked: rolled !== null || fightStarted },
+      test: {
+        label: obstacle.test.label,
+        formula,
+        available: hasItem && !rolled && !castOn && !fightStarted && !cleared,
+        why: hasItem ? null : partsReason(["You don't have a ", { b: obstacle.item.label }, "."]),
+        roll: rolled,
+      },
+      line,
+    };
+  });
+  function onRollObstacle(): void {
+    if (!cardsReady || rollBusy) return;
+    const next = rollObstacle(plainSession(), book, demoSystem, Math.random);
+    const roll = next.state.here?.obstacle;
+    if (!roll) return;
+    startRoll(roll.faces, () => {
+      session = next;
+    });
+  }
+
+  /** P44, dev mode: ?dev=1, remembered for this browser tab. Regular players never see any of it. */
+  const devMode = typeof location !== "undefined" && devModeOn(location.search, typeof sessionStorage === "undefined" ? null : sessionStorage);
+  let devFlags = $state<DevFlag[]>(devMode && typeof localStorage !== "undefined" ? readFlags(localStorage) : []);
+  /** The section every choice is open on, after Flag this, until the player leaves it. */
+  let devOpen = $state<string | null>(null);
+  let devNeeds = $state("");
+  $effect(() => {
+    if (devOpen !== null && devOpen !== section.id) {
+      devOpen = null;
+      devNeeds = "";
+    }
+  });
+  const BUILD = `gamebook-player 0.1.0 (${runtime})`;
+  function saveFlags(next: DevFlag[]): void {
+    devFlags = next;
+    writeFlags(typeof localStorage === "undefined" ? null : localStorage, next);
+  }
+  function onFlag(choiceId: string): void {
+    const choice = section.choices?.find((entry) => entry.id === choiceId);
+    if (!devMode || !choice?.when) return;
+    const facts = routeFacts(choice.when, session.state, (id) => keywordLabel(book, id), (id) => tickLabel(book, id));
+    const reasonText = (reason: ReasonText | null) => (reason ? `${reason.lead}${reason.name}${reason.tail}${(reason.more ?? []).map((part) => part.name + part.tail).join("")}` : "");
+    const flag: DevFlag = {
+      section: section.id,
+      kind: "choice",
+      choice: { id: choice.id, label: choice.label, to: choice.to ?? "" },
+      reason: heldSummary(facts),
+      otherMuted: choiceRows.filter((row) => row.id !== choiceId && !row.available).map((row) => ({ label: row.label, to: row.to, reason: reasonText(row.because) })),
+      sheet: sheetSnapshot(session.state),
+      time: new Date().toISOString(),
+      book: book.title,
+      build: BUILD,
+    };
+    saveFlags([...devFlags, flag]);
+    devOpen = section.id;
+    devNeeds = needsSummary(facts);
+  }
+  function onFlagWeapon(): void {
+    if (!devMode || !section.combat) return;
+    saveFlags([
+      ...devFlags,
+      { section: section.id, kind: "fight", fight: section.combat.label, reason: "no weapon on sheet", sheet: sheetSnapshot(session.state), time: new Date().toISOString(), book: book.title, build: BUILD },
+    ]);
+    session = flagNoWeapon(plainSession(), book);
+  }
+  const devLine = $derived(devOpen === section.id && devNeeds ? flaggedLine(section.id, devNeeds) : "");
+  function downloadFlags(): void {
+    const blob = new Blob([JSON.stringify(devFlags, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "flags.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  /** P44: the fight card's No weapon line, while Weapon is None and the fight does not already count it. */
+  const noWeaponView = $derived.by(() => {
+    const combat = section.combat;
+    if (!combat || session.state.weapon !== null || combat.unarmed) return null;
+    return { flagged: Boolean(fightFor(session.state, section.id)?.devArmed) };
   });
   /** P43: the series test card's parts. */
   const seriesView = $derived.by(() => {
@@ -1026,7 +1355,7 @@
     arrival = null;
     panelOpen = false;
     openChoice = null;
-    session = land(choose(plainSession(), book, demoSystem, choiceId));
+    session = land(choose(plainSession(), book, demoSystem, choiceId, devOpen === section.id));
   }
 
   /**
@@ -1468,6 +1797,7 @@
     if (name === "rules") return "rules";
     if (name === "test") return "test and fight";
     if (name === "library") return "library";
+    if (name === "flags") return "flagged problems";
     return "reading";
   }
 </script>
@@ -1533,6 +1863,10 @@
     {:else if creating}
       <Creation system={demoSystem} startSection={book.start} {onBegin} />
     {:else if view === "read"}
+      {#if devMode}
+        <!-- P44, dev mode: test runs only. -->
+        <p class="dev-bar" data-testid="dev-bar">Dev mode · <button type="button" class="illus-link dev-open" data-testid="dev-open-flags" onclick={() => show("flags")}>Flagged problems ({devFlags.length})</button> · {DEV_BAR_TAIL}</p>
+      {/if}
       <div class="layout">
         {#if gameOver}
           {@render gameOverCard()}
@@ -1565,8 +1899,36 @@
               <!-- P43: a Wound taken on arrival, with Ignore this Wound with armour. -->
               <LiveResult blocks={arrivalLive} {ready} onToggle={onArrivalWound} testid="arrival-live" />
             {/if}
-            {#if section.offers?.length && !manual && !gameOver}
-              <PayHere rows={payRows} ready={ready && !forced} {onPay} />
+            {#if (section.offers?.length || section.sells) && !manual && !gameOver}
+              <PayHere rows={payRows} ready={ready && !forced} {onPay} title={shopHead.title} note={shopHead.note} sells={sellRows} sold={soldLines} {onSell} />
+            {/if}
+            {#if takeRows.length > 0 && !manual && !gameOver}
+              <!-- P44: Items here, between the passage and the choices. -->
+              <ItemsHere title={ITEMS_HERE_TITLE} note={ITEMS_HERE_NOTE} rows={takeRows} lines={hereDropLines} ready={cardsReady} onTake={onTake} onRoom={(id) => onRoom("take", id)} />
+            {/if}
+            {#if pickRows.length > 0 && !manual && !gameOver}
+              <ItemsHere kind="pickup" dashed title={PICK_UP_TITLE} note={pickNote} rows={pickRows} ready={cardsReady} onTake={onPickUp} onRoom={(id) => onRoom("pickup", id)} />
+            {/if}
+            {#if loseRows.length > 0 && !manual && !gameOver}
+              <ItemsHere kind="lose" dashed title={LOSE_TITLE} note={LOSE_NOTE} rows={loseRows} ready={cardsReady} onTake={onLose} onRoom={() => {}} />
+            {/if}
+            {#if eatRows.length > 0 && !manual && !gameOver}
+              <ItemsHere kind="eat" title={EAT_TITLE} note="One ration here. Saved as you go. Undo turn takes it back." rows={eatRows} ready={cardsReady} onTake={onEat} onRoom={() => {}} />
+            {/if}
+            {#if waysBlock?.kind === "room" || (section.enter?.effects ?? []).some((effect) => effect.op === "adjustMax" && effect.by < 0) && hereDropLines.length > 0}
+              <!-- P44: a lowered maximum left the hero over the heavy limit: Make room on the section. -->
+              <div class="card section-room" data-testid="section-room">
+                {#if waysBlock?.kind === "room"}
+                  <p><Reason reason={overLimitReason(waysBlock.now, waysBlock.limit)} /></p>
+                  <button type="button" class="btn" data-testid="section-make-room" disabled={!cardsReady} onclick={() => onRoom("section", "")}>Make room</button>
+                {/if}
+                {#each hereDropLines as line, index (index)}
+                  <p class="ok-line" data-testid="section-room-live"><Reason reason={line} /></p>
+                {/each}
+              </div>
+            {/if}
+            {#if dealView && !manual && !gameOver && !forced}
+              <DealWith {...dealView} ready={cardsReady} onCast={(checked) => section.obstacle && onCast(section.obstacle.spell.spell, checked)} onRoll={onRollObstacle} />
             {/if}
             {#if byHand}
               <!-- P42: a change the app does not apply yet. Plain text, not a control; the card below makes the edit. -->
@@ -1592,14 +1954,16 @@
                 {@render testCard(true)}
               {/if}
               {#if section.combat}
-                {@render fightCard()}
+                {#if !section.obstacle || obstacleFight(section, session.state)}
+                  {@render fightCard()}
+                {/if}
                 {#if winOpensChoices}
                   <!-- P39: a won fight opens these; before the win they are muted with a reason. -->
-                  <Choices rows={choiceRows} {ready} {onChoose} lead={fightWoundEnded(section, session.state) ? "Choose:" : WON_LEAD} footnote={dieLine} />
+                  <Choices rows={choiceRows} {ready} {onChoose} {onFlag} {devLine} lead={fightWoundEnded(section, session.state) ? "Choose:" : WON_LEAD} footnote={dieLine} />
                 {/if}
               {:else if launchedTests.length > 0}
                 <!-- P38: options that start their own tests; the picked one's card opens under it. -->
-                <Choices rows={choiceRows} {ready} {onChoose} lead="Choose:" onPick={onPickTest} card={launchedCard} />
+                <Choices rows={choiceRows} {ready} {onChoose} {onFlag} {devLine} lead="Choose:" onPick={onPickTest} card={launchedCard} />
               {:else if seriesView}
                 <SeriesCard
                   {...seriesView}
@@ -1613,9 +1977,9 @@
                   onSelect={onSelectSeriesDie}
                   onReroll={onRerollSeries}
                 />
-                <Choices rows={choiceRows} {ready} {onChoose} lead="" />
+                <Choices rows={choiceRows} {ready} {onChoose} {onFlag} {devLine} lead="" />
               {:else if !section.test || (standingTest && !passWaiting && !heldWound)}
-                <Choices rows={choiceRows} {ready} {onChoose} lead={standingTest ? "Or choose:" : ""} />
+                <Choices rows={choiceRows} {ready} {onChoose} {onFlag} {devLine} lead={standingTest ? "Or choose:" : ""} />
               {/if}
             {/if}
           </div>
@@ -1643,6 +2007,32 @@
           {/if}
         </aside>
       </div>
+    {:else if view === "flags"}
+      <section class="card flags-screen" data-testid="flags-screen" aria-label="Flagged problems">
+        <h2>Flagged problems ({devFlags.length})</h2>
+        <p class="note">Dev mode only. Kept in this browser until cleared.</p>
+        {#if devFlags.length === 0}
+          <p data-testid="flags-empty">Nothing flagged.</p>
+        {:else}
+          <ol class="flag-list">
+            {#each devFlags as flag, index (index)}
+              <li data-testid="flag-entry">
+                <p><strong>§{flag.section}</strong> · {flag.kind === "fight" ? `Fight: ${flag.fight}` : `${flag.choice?.label} → §${flag.choice?.to}`}</p>
+                <p>{flag.reason}</p>
+                <p class="note">Sheet: Talent {flag.sheet.stats.talent ?? "–"}, Vitality {flag.sheet.stats.vitality ?? "–"}, gold {flag.sheet.gold}; weapon {flag.sheet.weapon || "None"}; items {flag.sheet.items.map((item) => (item.count > 1 ? `${item.label} ×${item.count}` : item.label)).join(", ") || "none"}{flag.sheet.treasure.length ? `; treasure ${flag.sheet.treasure.map((item) => `${item.label} (${item.value})`).join(", ")}` : ""}.</p>
+                {#if flag.otherMuted?.length}
+                  <p class="note">Also muted: {flag.otherMuted.map((row) => `${row.label} (§${row.to})`).join("; ")}</p>
+                {/if}
+                <p class="note">{new Date(flag.time).toLocaleString()} · {flag.book} · {flag.build}</p>
+              </li>
+            {/each}
+          </ol>
+        {/if}
+        <div class="flag-actions">
+          <button type="button" class="btn" data-testid="flags-download" disabled={devFlags.length === 0} onclick={downloadFlags}>Download flags.json</button>
+          <button type="button" class="btn ghost" data-testid="flags-clear" disabled={devFlags.length === 0} onclick={() => saveFlags([])}>Clear the list</button>
+        </div>
+      </section>
     {:else if view === "log"}
       <Log game={shownState} multi={tickMulti} />
     {:else if view === "rules"}
@@ -1716,7 +2106,7 @@
     {:else}
       <h1>Character</h1>
       <div data-testid="sheet-view">
-        <Sheet system={demoSystem} state={session.state} multi={tickMulti} {onArmour} armourLocked={armourWhy} {onLasting} />
+        <Sheet system={demoSystem} state={session.state} multi={tickMulti} {onArmour} armourLocked={armourWhy} {onLasting} {onUseWeapon} />
       </div>
     {/if}
     {#if phase === "play"}
@@ -1840,6 +2230,9 @@
       {onWoundTest}
       woundEnded={fightWoundEnded(section, combatSource)}
       woundTurnTo={section.combat?.onWound?.turnTo ?? ""}
+      noWeapon={noWeaponView}
+      {devMode}
+      {onFlagWeapon}
     />
   {/if}
 {/snippet}
@@ -1849,6 +2242,16 @@
 {#snippet padlock()}
   <svg class="lock" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><rect x="2.25" y="5.25" width="7.5" height="5.5" rx="1.1" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M4 5.25V3.7a2 2 0 0 1 4 0v1.55" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><circle cx="6" cy="8.1" r="0.7" fill="currentColor"/></svg>
 {/snippet}
+{#if roomFor && roomNeed && view === "read"}
+  <MakeRoom
+    title={makeRoomTitle(roomFor.label)}
+    note={makeRoomNote(roomNeed.now, roomNeed.limit, roomNeed.drop)}
+    rows={roomRows}
+    ready={cardsReady}
+    onDrop={onDrop}
+    onClose={() => (roomFor = null)}
+  />
+{/if}
 {#if viewer}
   <IllustrationViewer art={viewer} onClose={closeViewer} />
 {/if}
