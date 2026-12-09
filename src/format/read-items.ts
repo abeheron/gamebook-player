@@ -18,7 +18,7 @@ export interface ItemReading {
   probable: boolean;
   /** Losses on arrival, in printed order. */
   losses: Effect[];
-  /** An either-or loss ("either a ration or a gold piece"): the two things, as printed. */
+  /** An either-or loss on arrival (one of two things, the player picks): the two things, as printed. */
   loseEither: string[] | null;
   /** Item routes: destination → condition. */
   routes: { to: string; when: Condition }[];
@@ -123,7 +123,7 @@ export function readItems(passage: string, choices: readonly { label: string; to
   let mayTake = false;
   for (const sentence of list) {
     if (/\bYou can take it\b|\bif you want to take\b/i.test(sentence)) mayTake = true;
-    // A priced item in a sentence: "She can provide you with a stone amulet for eighty gold pieces".
+    // A priced item named in a sentence rather than a price line, with its price in gold pieces after it.
     const offer = new RegExp(String.raw`\b(?:provide you with|offer you|sell you|buy)\s+(?:a|an|the)\s+([a-z][a-z ]{2,30}?)(?=,| which| for)[^.]*?\bfor ${AMOUNT} gold pieces`, "i").exec(sentence);
     if (offer?.[1] && !/\b(blessing|service|restore)\b/i.test(offer[1])) {
       const spec = tagged(cleanName(offer[1]), "");
@@ -151,7 +151,7 @@ export function readItems(passage: string, choices: readonly { label: string; to
       const name = cleanName(treasure[1].replace(/^.*\b(?:as|find|take|of|is|are)\s+/i, ""));
       if (name) take(tagged(name, treasure[2]), !mayTake && !/\bif you (?:want|wish)|\byou can take\b|\byou may\b/i.test(sentence));
     }
-    // "You take the fish mask and the blue orchid and return …", "You take the ashes with you".
+    // A sentence that starts "You take the …" and names one or more things before the way on.
     const taken = /^You take (the [a-z].+?)(?: with you|,? and (?:return|with|head|go|leave|make)\b|[.,;])/i.exec(sentence);
     if (taken?.[1] && !/^the items?\b/i.test(taken[1])) for (const spec of namesIn(taken[1])) take(spec, true);
     // A find the player may take: "You can take …", "if you wish", "You can choose either A or B".
@@ -197,7 +197,7 @@ export function readItems(passage: string, choices: readonly { label: string; to
     if (/\bIf you (?:have|possess)\b/i.test(sentence) && named.length > 0) previous = named;
 
     if (/\beat (?:a |one |some )?(?:portion of )?rations?\b/i.test(sentence) && /\brestore\b/i.test(sentence) && !/\bmust eat\b/i.test(sentence)) reading.eat = true;
-    if (/\bmust eat a portion of rations?\b/i.test(sentence) && /\bif you don['’]t have any rations, you lose one Talent\b/i.test(sentence)) reading.meal = true;
+    if (/\bmust eat\b/i.test(sentence) && /\brations?\b/i.test(sentence) && /\b(?:no|any) rations?\b/i.test(sentence) && /\blose (?:one|1) Talent\b/i.test(sentence)) reading.meal = true;
     if (/\bpenalty for fighting unarmed is already taken into account\b|\bfight(?:ing)? unarmed\b[^.]*-1|\bunarmed\b[^.]*\bat -1\b/i.test(sentence)) reading.unarmed = true;
     if (/\bpenalty for each heavy item\b/i.test(sentence)) reading.perHeavy = true;
     if (/\bunless you have a rope\b/i.test(sentence)) reading.rope = true;
@@ -210,10 +210,10 @@ export function readItems(passage: string, choices: readonly { label: string; to
   }
   // Item routes, from the choices: "If you have a X (and a Y), turn to N", "If you don't have this item, …".
   for (const choice of choices) {
-    // "(you will need either a X or a Y)", "Unless you have already picked up a X", "rations (if you have any)".
+    // Three more shapes: an item named as needed in brackets, a route closed once an item is held, and rations asked for in brackets.
     const need = /\(you will need (either )?(.+?)(?:\)|;|$)/i.exec(choice.label);
     const unless = /\bUnless you have already picked up (.+?)(?:,|$)/i.exec(choice.label);
-    const any = /\b(?:portion of )?(rations?) \(if you have any\)/i.exec(choice.label);
+    const any = /\b(rations?) \(if you\b[^)]*\bany\)/i.exec(choice.label);
     const extra = need?.[2] ? { what: need[2], negative: false } : unless?.[1] ? { what: unless[1], negative: true } : any ? { what: "a ration", negative: false } : null;
     if (extra && choice.to) {
       const names = namesIn(extra.what.replace(/^either\s+/i, "")).map((spec) => spec.label);
@@ -233,14 +233,14 @@ export function readItems(passage: string, choices: readonly { label: string; to
     if (names.length === 0) continue;
     const checks: Condition[] = names.map((label) => ({ op: "hasItem", id: /^rations?$/i.test(label) ? "ration" : itemId(label), label: label.toLowerCase() }));
     const all: Condition = checks.length === 1 ? checks[0]! : /\beither\b|\bor\b/i.test(what) ? { op: "any", conditions: checks } : { op: "all", conditions: checks };
-    // §469's shape: "If you have the items but do not have enough gold": the items, and less gold than the priced choice asks.
+    // §469's shape: the items held but too little gold: the items, and less gold than the priced choice asks.
     const short = /\bnot have enough gold\b/i.test(choice.label) ? choices.find((other) => other !== choice && other.gold) : undefined;
     const price = short?.gold ? amountValue(short.gold) : NaN;
     const when: Condition = negative ? { op: "not", condition: all } : Number.isFinite(price) ? { op: "all", conditions: [...(all.op === "all" ? all.conditions : [all]), { op: "not", condition: { op: "goldAtLeast", value: price } }] } : all;
     reading.routes.push({ to: choice.to, when });
     if (!negative && !pronoun) previous = names;
   }
-  // §227's shape: "If you have a X and a Y he can enchant any weapon you have … for N gold pieces", on the priced choice.
+  // §227's shape: two items named in the passage for a priced service on a weapon, gated on the priced choice.
   const crafted = /\bIf you have (an? .+?) (?:he|she|they) can\b([^.]*)/i.exec(text);
   const priced = choices.find((choice) => choice.gold !== undefined);
   if (crafted?.[1] && priced && !reading.routes.some((route) => route.to === priced.to)) {

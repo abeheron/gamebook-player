@@ -355,7 +355,7 @@
       "id": "423",
       "title": "The rope bridge",
       "body": [
-        "The rope bridge sways. Test your Talent, with a −1 penalty for each heavy item you carry. If you pass, you cross. If you fail, you slip and lose one Vitality for each number you rolled above your Talent. If you are still alive, turn to §442."
+        "The rope bridge sways. Test your Talent at −1 for every heavy thing you carry. If you pass, you cross. If you fail, you slip and lose one Vitality for each number you rolled above your Talent. If you are still alive, turn to §442."
       ],
       "test": {
         "id": "test",
@@ -510,7 +510,7 @@
       "id": "428",
       "title": "The causeway guards",
       "body": [
-        "Two guards stand at the far end of the causeway. If you have a fireball spell, you may use it to clear them. If you have a bow and want to use it, Test your Talent; if you pass, the guards fall. If you have neither, or fail, you must rush them: Causeway guards. Fight one round at −2. When the guards are gone, turn to §429."
+        "Two guards stand at the far end of the causeway. If you have a fireball spell, you may use it to clear them. If you carry a bow and choose to shoot, Test your Talent; if you pass, the guards fall. If you have neither, or fail, you must rush them: Causeway guards. Fight one round at −2. When the guards are gone, turn to §429."
       ],
       "obstacle": {
         "label": "Deal with the guards",
@@ -567,7 +567,7 @@
       "id": "430",
       "title": "The vault under the tide-mill",
       "body": [
-        "You search the sealed vault under the old tide-mill. Behind a false panel in the floor you find a heap of old coins and rings, which you note down as vault riches (treasure, 50gp, heavy). You also find a brass-framed mirror. Taking your loot, you climb back up the steps. Turn to §431."
+        "You search the sealed vault under the old tide-mill. Behind a false panel in the floor you find a heap of old coins and rings, which you note down as vault riches (treasure, 50gp, heavy). You also find a brass-framed mirror. Taking your loot, you climb the steps again. Turn to §431."
       ],
       "takes": [
         {
@@ -592,7 +592,7 @@
       "choices": [
         {
           "id": "steps",
-          "label": "Taking your loot, you climb back up the steps",
+          "label": "Taking your loot, you climb the steps again",
           "to": "431"
         }
       ]
@@ -615,7 +615,7 @@
       "id": "432",
       "title": "The straw nest",
       "body": [
-        "At the end of the passage is a low cave with a nest of straw on the floor. In the nest lies the thing you came for, a brown oval marsh-wyrm egg. It is as long as your arm and, as you find when you lift it, heavy. You carry the egg back along the passage. If you are at the maximum for heavy items, you will have to leave one behind, unless you have a rope, in which case you can use it to drag the egg along. Further on, the wyrm is waiting for you and wants its egg. If you want to go on to the shore, turn to §433."
+        "At the end of the passage is a low cave with a nest of straw on the floor. In the nest lies the thing you came for, a brown oval marsh-wyrm egg. It is as long as your arm and, as you find when you lift it, heavy. You carry the egg back along the passage. Already carrying your limit of heavy things? Then something must stay here, though a rope would let you haul the egg behind you instead. Further on, the wyrm is waiting for you and wants its egg. If you want to go on to the shore, turn to §433."
       ],
       "takes": [
         {
@@ -656,7 +656,7 @@
       "id": "434",
       "title": "Back at the cave",
       "body": [
-        "You follow the tunnels back to the cave where you found the marsh-wyrm egg. If you had to drop any items to pick up the egg, you can now retrieve them. Then you go on down to the shore. Turn to §441."
+        "You follow the tunnels back to the cave where you found the marsh-wyrm egg. Anything you left here to make room for the egg is still lying where you put it, and you may gather it up. Then you go on down to the shore. Turn to §441."
       ],
       "pickUp": [
         "432"
@@ -744,7 +744,7 @@
       "id": "438",
       "title": "The toll-plank",
       "body": [
-        "A boy sits on the toll-plank and will not move until you give him either a ration or a gold piece. Turn to §442."
+        "A boy sits on the toll-plank and will not move until you hand over a ration or a single gold piece. Turn to §442."
       ],
       "loseOne": {
         "options": [

@@ -19,7 +19,7 @@ Turn to 421.
 You guess, and the boat grounds twice before the gully.
 Turn to 421.
 421.
-A wave fills the boat and your pack is soaked; any rations you carry are ruined (cross them off your Equipment List).
+A wave fills the boat and your pack is soaked; the rations in it spoil (cross them off your Equipment List).
 Turn to 422.
 422.
 The ferryman lights a fire on the shingle. Sit by it and eat a ration to restore one Vitality.

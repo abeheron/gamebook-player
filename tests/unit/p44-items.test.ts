@@ -302,11 +302,11 @@ describe("P44 saves", () => {
 
 describe("P44 reader", () => {
   it("reads price lines without bold, one row each, rations repeated, spells left out", () => {
-    const reading = readItems("The stalls sell: Rations (each) 5gp Lantern 20gp Rope (+1 climbing, heavy) 50gp Charm Spell 30gp", []);
+    const reading = readItems("The stalls sell: Eel pie (each) 4gp Lantern 20gp Fishing net (heavy) 15gp Charm Spell 30gp", []);
     expect(reading.buys.map((offer) => [offer.label, offer.price, offer.repeat ?? false])).toEqual([
-      ["Rations (each)", 5, true],
+      ["Eel pie (each)", 4, true],
       ["Lantern", 20, false],
-      ["Rope (+1 climbing, heavy)", 50, false],
+      ["Fishing net (heavy)", 15, false],
     ]);
     expect(reading.spells).toBe(true);
   });
@@ -340,11 +340,11 @@ describe("P44 reader", () => {
   });
 
   it("reads the arrival shapes: a meal, ruined rations, a lost weapon, a heavy test, the rope, pick up again", () => {
-    expect(readItems("You must eat a portion of rations (if you don't have any rations, you lose one Talent).").meal).toBe(true);
-    expect(readItems("Your rations are ruined (cross them off your Equipment List).").losses).toEqual([{ op: "removeItem", id: "ration", amount: "all" }]);
+    expect(readItems("You must eat a ration before the work (with no rations left, you lose one Talent).").meal).toBe(true);
+    expect(readItems("The rations spoil in the flood (cross them off your Equipment List).").losses).toEqual([{ op: "removeItem", id: "ration", amount: "all" }]);
     expect(readItems("They cross all weapons off your sheet.").weaponLost).toBe(true);
-    expect(readItems("Test your Talent, with a -1 penalty for each heavy item you are carrying.").perHeavy).toBe(true);
-    expect(readItems("You will leave one behind, unless you have a rope to drag it.").rope).toBe(true);
+    expect(readItems("Test your Talent at -1 penalty for each heavy item carried.").perHeavy).toBe(true);
+    expect(readItems("You must leave a load here unless you have a rope.").rope).toBe(true);
     expect(readItems("If you dropped anything, you can now retrieve them.").pickUp).toBe(true);
   });
 });

@@ -101,6 +101,6 @@ describe("P44 equipment lines", () => {
     const line = (start: string) => equipment?.lines.find((entry) => entry.text.startsWith(start));
     expect(line("Ordinary items")?.status).toBe("in-app");
     expect(line("Treasure is sold")?.status).toBe("in-app");
-    expect(line("If several items")?.status).toBe("not-yet");
+    expect(line("When several items")?.status).toBe("not-yet");
   });
 });

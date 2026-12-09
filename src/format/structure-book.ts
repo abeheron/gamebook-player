@@ -734,7 +734,7 @@ export function draftToBook(draft: DraftBook, system: SystemDef): BuiltBook {
     if (!built.ok) return built;
     sections.push(built.section);
   }
-  // P44: "If you had to drop any items to pick up the egg": the section where that heavy find is.
+  // P44: a retrieval section that names the heavy find: drops are picked up from the section where that find is.
   for (const section of sections) {
     if (!section.pickUp) continue;
     const passage = section.body.join(" ");

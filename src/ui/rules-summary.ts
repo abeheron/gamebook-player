@@ -177,7 +177,7 @@ export const rulesSummary: readonly RuleSection[] = [
         status: "in-app",
       },
       {
-        text: "If several items bonus the same skill, only the highest applies.",
+        text: "When several items give a bonus to one skill, only the highest counts.",
         page: "p. 12",
         status: "not-yet",
       },
