@@ -409,6 +409,19 @@
               "heavy": 1
             }
           ]
+        },
+        {
+          "id": "glass-of-marsh-oil",
+          "label": "Glass of marsh-oil",
+          "price": 15,
+          "buy": true,
+          "effects": [
+            {
+              "op": "addItem",
+              "id": "glass-of-marsh-oil",
+              "label": "Glass of marsh-oil"
+            }
+          ]
         }
       ],
       "choices": [

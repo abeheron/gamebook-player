@@ -165,13 +165,15 @@ export const rulesSummary: readonly RuleSection[] = [
         status: "in-app",
       },
       {
-        // P44: Items here and Make room enforce the limit on every Take, Pick up and purchase.
+        // P44: Items here and Make room enforce the limit on every Take, Pick up and purchase. Follow-up 1: a Buy
+        // over the limit has its own Make room button, as Take and Pick up do.
         text: "Ordinary items are not counted against a limit. The coin pouch has no capacity. Heavy items, including every weapon, shield, and armour, are limited to twice maximum Vitality.",
         page: "p. 12",
         status: "in-app",
       },
       {
         // P44: Buy and sell here sells treasure at its stated value; treasure is its own list on the sheet.
+        // Follow-up 1: an ending's shop and sale are kept, so they play too.
         text: "Treasure is sold where the book allows and is not spent as coins.",
         page: "p. 12",
         status: "in-app",
