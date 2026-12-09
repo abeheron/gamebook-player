@@ -1502,6 +1502,11 @@ function readItemShapes(section: DraftSection): void {
   // Losses the P41 reader already wires beside a gold step stay as they are; gifts it wires become Take rows.
   if (section.enterSteps.some((step) => step.kind === "removeItem")) items.losses = [];
   if (items.takes.length > 0) section.enterSteps = section.enterSteps.filter((step) => step.kind !== "addItem" || !items.takes.some((take) => take.item.id === itemId(step.label.trim())));
+  // Eat here restores the Vitality, so a restore read from the same sentence is not taken on arrival too.
+  if (items.eat) {
+    section.enterSteps = section.enterSteps.filter((step) => !(step.kind === "vitality" && (stepAmount(step.amount) ?? 0) > 0));
+    delete section.plainVitality;
+  }
   section.more = { ...(section.more ?? {}), items };
   if (items.perHeavy) dropFlags(section, FLAG.testModifier, FLAG.failExtra);
   if (items.obstacle && section.sawFight) {

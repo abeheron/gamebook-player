@@ -220,6 +220,29 @@
     if (more.series) lines.push(`${more.series.label}: ${more.series.woundsByFails.join(", ")} Wounds by fails${more.series.ignoresArmour ? ", ignoring armour" : ""}.`);
     const cast = more.castInstead ?? more.series?.canCast;
     if (cast) lines.push(`Spell box: ${cast.label}`);
+    // P44: what the item reader read, one plain line each.
+    const items = more.items;
+    if (items) {
+      for (const offer of items.buys) lines.push(`Buy here: ${offer.label}, ${offer.price} gold${offer.repeat ? ", repeatable" : ""}.`);
+      if (items.sells) lines.push("Treasure sells here at its stated value.");
+      for (const take of items.takes) {
+        const tags = [take.item.treasure !== undefined ? `treasure, ${take.item.treasure} gold` : "", take.item.heavy ? "heavy" : ""].filter(Boolean).join(", ");
+        lines.push(`Items here: ${take.item.label}${tags ? ` (${tags})` : ""}, ${take.required ? "required Take" : "optional Take"}.`);
+      }
+      if (items.probable) lines.push("Unsure: read from “you find” with no “take”, so taken as given.");
+      for (const loss of items.losses) if (loss.op === "removeItem") lines.push(`On arrival: ${loss.id === "ration" ? "rations" : loss.id.replace(/-/g, " ")} removed.`);
+      if (items.loseEither) lines.push(`On arrival: give up one, ${items.loseEither.join(" or ")}.`);
+      for (const route of items.routes) lines.push(`Item route to §${route.to}: ${route.when.op === "not" ? "when you don't hold it" : "needs what it names"}.`);
+      if (items.eat) lines.push("Eat here: one ration for 1 Vitality.");
+      if (items.meal) lines.push("On arrival: a ration eaten, or Talent −1 with none.");
+      if (items.weaponLost) lines.push("On arrival: the weapon is lost; fights at −1 until a weapon is on the sheet.");
+      if (items.unarmed) lines.push("The fight already counts having no weapon.");
+      if (items.perHeavy) lines.push("Test: −1 for each heavy item; a fail costs 1 Vitality per number above.");
+      if (items.obstacle) lines.push(`${items.obstacle.label}: spell box, ${items.obstacle.test.label}, else the fight.`);
+      if (items.rope) lines.push("A rope drags the heavy find.");
+      if (items.pickUp) lines.push("Pick up again here.");
+      if (items.spells) lines.push("Spell items here are not read.");
+    }
     return lines;
   }
   const STEP_UNIT: Record<DraftStep["kind"], string> = { talent: "Talent", vitality: "Vitality", gold: "gold", addItem: "", removeItem: "", armour: "" };

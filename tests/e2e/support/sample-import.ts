@@ -97,3 +97,13 @@ export const saltMarshP43Pdf = {
   mimeType: "application/pdf",
   buffer: readFileSync(new URL("../../fixtures/convert/salt-marsh-p43.pdf", import.meta.url)),
 };
+
+/**
+ * P44: an original draft with a shop that buys treasure (§415), a find (§416), a gift (§417), an item route and
+ * its negative (§418), rations ruined on arrival (§421) and a ration eaten (§422). Not published book text.
+ */
+export const saltMarshP44Pdf = {
+  name: "salt-marsh-p44.pdf",
+  mimeType: "application/pdf",
+  buffer: readFileSync(new URL("../../fixtures/convert/salt-marsh-p44.pdf", import.meta.url)),
+};
