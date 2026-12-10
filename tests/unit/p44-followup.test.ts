@@ -291,7 +291,7 @@ describe("Follow-up 2: a lasting change that starts with a Take (§85's shape)",
       `You take the marsh-glim. Talent −1 while you use the marsh-glim: Talent ${talent} → ${talent - 1}.`,
     );
     expect(lastingTakeText(lasting)).toBe("Talent −1 while you use the marsh-glim.");
-    expect(namesItem("orb", "Orb of the dark")).toBe(true);
-    expect(namesItem("orb", "Sorbet")).toBe(false);
+    expect(namesItem("glim", "Glim of the reeds")).toBe(true);
+    expect(namesItem("glim", "Glimmerwort")).toBe(false);
   });
 });

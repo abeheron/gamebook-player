@@ -28,7 +28,7 @@ export function canIgnore(armour: Armour | null | undefined): boolean {
 }
 
 /** The lasting changes in effect on a stat now (one put away does not count). */
-/** Follow-up 2: a lasting change's item ("orb") names this item ("Orb of …") as a whole word. */
+/** Follow-up 2: a lasting change's item ("glim") names this item ("Glim of …") as a whole word. */
 export function namesItem(lastingItem: string | undefined, label: string): boolean {
   if (!lastingItem) return false;
   const escaped = lastingItem.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
