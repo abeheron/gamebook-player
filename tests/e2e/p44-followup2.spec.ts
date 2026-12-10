@@ -76,6 +76,48 @@ test("Desktop: a live line spans the row under the button", async ({ page }) => 
   expect(Math.abs(live.width - row.width)).toBeLessThan(1);
 });
 
+test("A required Take that starts a lasting penalty: muted until taken, applied once, on the card, undone", async ({ page }) => {
+  await open(page);
+  const talent = page.getByTestId("sheet-stat-talent");
+  await go(page, "quay", "marsh", "well");
+  const before = Number(await talent.textContent());
+  await expect(page.getByTestId("choice-why-gate")).toHaveText("Take the item first.");
+  await expect(page.getByTestId("take-glim-extra")).toHaveText("Talent −1 while you use the marsh-glim.");
+  await expect(talent).toHaveText(String(before));
+  await page.getByTestId("take-btn-glim").click();
+  await expect(page.getByTestId("take-glim-live")).toHaveText(`You take the marsh-glim. Talent −1 while you use the marsh-glim: Talent ${before} → ${before - 1}.`);
+  await expect(talent).toHaveText(String(before - 1));
+  await expect(page.getByTestId("sheet-item-marsh-glim")).toHaveText("Marsh-glim · Talent −1 while you use it");
+  await expect(page.getByTestId("choice-gate")).toBeEnabled();
+  // P43's In effect buttons put it away and use it again.
+  const glim = page.getByTestId("lasting-marsh-glim-glow");
+  await expect(glim).toHaveText("Put the marsh-glim away");
+  await glim.click();
+  await expect(talent).toHaveText(String(before));
+  await expect(page.getByTestId("sheet-item-marsh-glim")).toHaveText("Marsh-glim · put away");
+  await glim.click();
+  await expect(talent).toHaveText(String(before - 1));
+  // Coming back does not stack it.
+  await go(page, "gate", "well");
+  await expect(talent).toHaveText(String(before - 1));
+  await expect(page.getByTestId("lasting-marsh-glim-glow")).toHaveCount(1);
+});
+
+test("Undo takes back the Take and its lasting penalty together", async ({ page }) => {
+  await open(page);
+  const talent = page.getByTestId("sheet-stat-talent");
+  await go(page, "quay", "marsh", "well");
+  const before = Number(await talent.textContent());
+  await page.getByTestId("take-btn-glim").click();
+  await expect(talent).toHaveText(String(before - 1));
+  await page.getByTestId("undo").click();
+  await expect(page.getByTestId("take-btn-glim")).toHaveText("Take");
+  await expect(talent).toHaveText(String(before));
+  await expect(page.getByTestId("lasting-marsh-glim-glow")).toHaveCount(0);
+  await expect(page.getByTestId("sheet-item-marsh-glim")).toHaveCount(0);
+  await expect(page.getByTestId("choice-why-gate")).toHaveText("Take the item first.");
+});
+
 test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
@@ -142,4 +184,20 @@ test("Import: a broken override file stops the import with its reason", async ({
   await expect(page.getByTestId("import-message")).toHaveText("Import stopped at step 3.");
   await expect(page.getByTestId("import-step-3")).toHaveAttribute("data-state", "fail");
   await expect(page.getByTestId("library")).toContainText("The item override file could not be used: it is not valid JSON.");
+});
+
+test.describe("phone, a lasting Take", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("The lasting Take row is two columns and the card line shows the penalty at 390px", async ({ page }) => {
+    await open(page);
+    await go(page, "quay", "marsh", "well");
+    await twoColumns(page, "glim");
+    await page.getByTestId("take-btn-glim").click();
+    await expect(page.getByTestId("take-glim-live")).toContainText("Talent −1 while you use the marsh-glim");
+    await noSideways(page);
+    await page.getByTestId("open-sheet").click();
+    await expect(page.getByTestId("sheet-item-marsh-glim")).toHaveText("Marsh-glim · Talent −1 while you use it");
+    await noSideways(page);
+  });
 });
