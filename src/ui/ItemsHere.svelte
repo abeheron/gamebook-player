@@ -62,15 +62,16 @@
           {#if !row.available && row.why}
             <p class="take-why" data-testid="take-{row.id}-why"><Reason reason={row.why} /></p>
           {/if}
-          {#each row.live as line, index (index)}
-            <p class="take-done" data-testid="take-{row.id}-live"><Reason reason={line} /></p>
-          {/each}
         </div>
         {#if row.room}
           <button type="button" class="btn" data-testid="make-room-{row.id}" disabled={!ready} onclick={() => onRoom(row.id)}>Make room</button>
         {:else}
           <button type="button" class="btn" class:ghost={!row.available} data-testid="take-btn-{row.id}" disabled={!ready || !row.available} onclick={() => onTake(row.id)}>{row.button}</button>
         {/if}
+        <!-- Follow-up 2: live lines sit after the button, the full width under the row. -->
+        {#each row.live as line, index (index)}
+          <p class="take-done" data-testid="take-{row.id}-live"><Reason reason={line} /></p>
+        {/each}
       </li>
     {/each}
   </ul>
@@ -99,6 +100,7 @@
   }
   .take-row {
     display: flex;
+    flex-wrap: wrap;
     gap: 12px;
     align-items: flex-start;
     justify-content: space-between;
@@ -140,6 +142,11 @@
   .take-done {
     color: var(--ok);
   }
+  .take-row > .take-done {
+    flex: 0 0 100%;
+    margin: -6px 0 0;
+    font-size: 14px;
+  }
   .card-line {
     margin: 8px 0 0;
     font-size: 14px;
@@ -149,10 +156,37 @@
     flex: 0 0 auto;
     white-space: nowrap;
   }
+  /* Follow-up 2: on a phone each row is two columns, the text left and an 88×44 button right. */
   @media (max-width: 430px) {
+    .items-here > h2:not(:has(+ .note)) {
+      margin-bottom: 0;
+    }
+    .items-here > .note {
+      margin-bottom: 0;
+    }
+    .take-rows {
+      margin-top: 0;
+    }
     .take-row {
-      flex-direction: column;
-      align-items: stretch;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      column-gap: 12px;
+      row-gap: 4px;
+      align-items: center;
+      padding: 12px 0;
+    }
+    .take-row > .btn {
+      margin-top: 0;
+    }
+    .take-row > .btn:not([data-testid^="make-room-"]) {
+      width: 88px;
+      height: 44px;
+      min-height: 44px;
+      padding: 0 8px;
+    }
+    .take-row > .take-done {
+      grid-column: 1 / -1;
+      margin: 0;
     }
   }
 </style>
