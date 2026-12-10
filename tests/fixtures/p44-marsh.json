@@ -96,6 +96,11 @@
           "id": "marsh",
           "label": "Go through the gate onto the marsh paths",
           "to": "442"
+        },
+        {
+          "id": "ferry-house",
+          "label": "Stop at the ferry-house",
+          "to": "444"
         }
       ]
     },
@@ -933,6 +938,114 @@
           }
         }
       ]
+    },
+    {
+      "id": "444",
+      "title": "The ferry-house",
+      "body": [
+        "The ferry-keeper's wife hands you a gull-bone whistle for the crossing and lets you have the spare oil-flask from the shelf if you want it. A pot of mussel broth hangs over the fire at five gold pieces a bowl. Her son mends armour: thirty gold pieces for a dented plate, nothing at all if it only wants its straps re-sewn. She also sells dried eel at five gold pieces a portion. When you are done here, turn to §441."
+      ],
+      "takes": [
+        {
+          "id": "whistle",
+          "required": true,
+          "item": {
+            "id": "gull-whistle",
+            "label": "Gull-bone whistle"
+          }
+        },
+        {
+          "id": "oil-flask",
+          "item": {
+            "id": "oil-flask",
+            "label": "Oil-flask"
+          }
+        },
+        {
+          "id": "pass",
+          "required": true,
+          "item": {
+            "id": "ferry-token",
+            "label": "Ferry token"
+          }
+        }
+      ],
+      "offers": [
+        {
+          "id": "broth",
+          "label": "Mussel broth",
+          "price": 5,
+          "effects": [
+            {
+              "op": "adjustStat",
+              "stat": "vitality",
+              "by": 1
+            }
+          ]
+        },
+        {
+          "id": "plate",
+          "label": "Mend a dented plate",
+          "price": 30,
+          "effects": [
+            {
+              "op": "armourRepair",
+              "only": [
+                "light",
+                "medium"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "straps",
+          "label": "Re-sew the straps",
+          "price": 0,
+          "effects": [
+            {
+              "op": "armourRepair"
+            }
+          ]
+        },
+        {
+          "id": "eel",
+          "label": "Dried eel (each)",
+          "price": 5,
+          "buy": true,
+          "repeat": true,
+          "effects": [
+            {
+              "op": "addItem",
+              "id": "ration",
+              "label": "Ration",
+              "count": 1
+            }
+          ]
+        }
+      ],
+      "choices": [
+        {
+          "id": "done",
+          "label": "When you are done here",
+          "to": "441"
+        }
+      ],
+      "enter": {
+        "effects": [
+          {
+            "op": "adjustGold",
+            "by": 25
+          },
+          {
+            "op": "adjustStat",
+            "stat": "vitality",
+            "by": -1
+          },
+          {
+            "op": "armourDamage"
+          }
+        ]
+      }
     }
   ]
 }

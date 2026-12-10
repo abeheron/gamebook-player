@@ -108,10 +108,10 @@ for (const viewport of [
       await go(page, "up", "The tide-post");
       await go(page, "inn", "The Heron's Rest");
       await expect(page.getByTestId("pay-stew")).toBeEnabled();
-      await expect(page.getByTestId("pay-stew")).toHaveText("Pay 5 gold");
+      await expect(page.getByTestId("pay-stew")).toHaveText("Restore");
       await expect(page.getByTestId("pay-bed")).toBeDisabled();
-      await expect(page.getByTestId("offer-stew-gives")).toHaveText("Restores 1 Vitality.");
-      await expect(page.getByTestId("offer-bed-gives")).toHaveText("Restores 1 Talent.");
+      await expect(page.getByTestId("offer-stew-gives")).toHaveText("Restores 1 Vitality · 5 gold");
+      await expect(page.getByTestId("offer-bed-gives")).toHaveText("Restores 1 Talent · 5 gold");
       await expect(page.getByTestId("offer-bed-why")).toHaveText("Talent is already at its maximum, 9.");
       await expect(page.getByTestId("offer-bed-why").locator("strong")).toHaveText("Talent");
       await noSidewaysScroll(page);
@@ -129,9 +129,9 @@ for (const viewport of [
       await openMarsh(page);
       await wear(page, "heavy");
       await go(page, "smithy", "The smith at the Salt Gate");
-      await expect(page.getByTestId("pay-repair")).toHaveText("Pay 30 gold");
+      await expect(page.getByTestId("pay-repair")).toHaveText("Repair");
       await expect(page.getByTestId("pay-repair")).toBeDisabled();
-      await expect(page.getByTestId("offer-repair-gives")).toHaveText("Light or Medium armour goes back to full protection.");
+      await expect(page.getByTestId("offer-repair-gives")).toHaveText("Light or Medium armour goes back to full protection · 30 gold");
       await expect(page.getByTestId("offer-repair-why")).toHaveText("You have 10 gold and need 30, and your armour is Heavy; the smith only repairs Light or Medium.");
       await expect(page.getByTestId("offer-repair-why").locator("strong")).toHaveText(["10", "30", "Heavy", "Light", "Medium"]);
       await noSidewaysScroll(page);

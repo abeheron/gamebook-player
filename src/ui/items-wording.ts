@@ -170,17 +170,35 @@ export function shopNote(offers: readonly Offer[], sells: boolean): string {
   return `Saved as you go. Undo turn takes back every ${list} made here.`;
 }
 
-/** "Adds 1 ration. 5 gold." or "Adds a short spear. 25 gold." */
+/** "Adds 1 ration · 5 gold" or "Adds a short spear · 25 gold" (P45: the price follows a middot, no full stop). */
 export function buyGives(offer: Offer): string {
   const wear = offer.effects.find((effect) => effect.op === "wear");
-  const price = `${offer.price} gold.`;
-  if (wear?.op === "wear") return `${capital(wear.kind)} armour, worn at full protection. ${price}`;
-  if (offer.effects.some((effect) => effect.op === "addShield")) return `Adds a shield. ${price}`;
+  const price = priceText(offer.price);
+  if (wear?.op === "wear") return `${capital(wear.kind)} armour, worn at full protection · ${price}`;
+  if (offer.effects.some((effect) => effect.op === "addShield")) return `Adds a shield · ${price}`;
   const item = offer.effects.find((effect) => effect.op === "addItem");
   if (item?.op !== "addItem") return price;
   const count = item.count ?? 1;
   const what = item.count !== undefined ? `${count} ${lowerFirst(count > 1 ? plural(item.label) : item.label)}` : `${/^[aeiou]/i.test(item.label) ? "an" : "a"} ${lowerFirst(item.label)}`;
-  return `Adds ${what}. ${price}${item.held ? ` ${HELD_NOTE}` : ""}`;
+  return `Adds ${what} · ${price}${item.held ? `. ${HELD_NOTE}` : ""}`;
+}
+
+/** P45: "5 gold", or "free" for a price of 0. */
+function priceText(price: number): string {
+  return price > 0 ? `${price} gold` : "free";
+}
+
+/** P45: the button names the action; the price stays in the row text. Buy, Repair (paid or free), Restore. */
+export function offerButton(offer: Offer): string {
+  if (offer.buy) return "Buy";
+  if (offer.effects.some((effect) => effect.op === "armourRepair")) return "Repair";
+  if (offer.effects.some((effect) => (effect.op === "adjustStat" && effect.by > 0) || effect.op === "restoreMax")) return "Restore";
+  return offer.price > 0 ? "Pay" : "Take";
+}
+
+/** P45: "Restores 1 Vitality · 5 gold" or "Your armour goes back to full protection · free". */
+export function withPrice(gives: string, price: number): string {
+  return `${gives.replace(/\.$/, "")} · ${priceText(price)}`;
 }
 
 /** "You pay 5 gold and take a ration: Gold 12 → 7, Rations 1 → 2." */
