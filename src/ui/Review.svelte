@@ -231,7 +231,7 @@
       }
       if (items.probable) lines.push("Unsure: read from “you find” with no “take”, so taken as given.");
       for (const loss of items.losses) if (loss.op === "removeItem") lines.push(`On arrival: ${loss.id === "ration" ? "rations" : loss.id.replace(/-/g, " ")} removed.`);
-      if (items.loseEither) lines.push(`On arrival: give up one, ${items.loseEither.join(" or ")}.`);
+      if (items.loseEither) lines.push(`On arrival: lose one, ${items.loseEither.join(" or ")}.`);
       for (const route of items.routes) lines.push(`Item route to §${route.to}: ${route.when.op === "not" ? "when you don't hold it" : "needs what it names"}.`);
       if (items.eat) lines.push("Eat here: one ration for 1 Vitality.");
       if (items.meal) lines.push("On arrival: a ration eaten, or Talent −1 with none.");

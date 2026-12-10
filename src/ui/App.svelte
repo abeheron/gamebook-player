@@ -14,7 +14,7 @@
   import DealWith from "./DealWith.svelte";
   import { countOf, dropsHere, dropThing, dropWeight, eatBlocks, eatRation, heavyCarried, loseOne, loseOpen, pickUp, roomNeeded, takeBlock, takeRow, treasureHeld, useWeapon, waysOnBlock, addedWeight } from "../engine/items";
   import { flagNoWeapon, noWeaponPenalty, obstacleCleared, obstacleFight, offerItem, rollObstacle, sellTreasure } from "../engine/rules";
-  import { ateLine, boughtLine, buyGives, dragLine, dropLine, EAT_BUTTON, EAT_TITLE, EATEN_BUTTON, eatWhy, droppedAtLine, giveUpLine, heldSummary, isItemGate, ITEMS_HERE_NOTE, ITEMS_HERE_TITLE, LOSE_FIRST, LOSE_NOTE, LOSE_TITLE, makeRoomNote, makeRoomTitle, needsSummary, overLimitReason, partsReason, PICK_UP_TITLE, roomReason, routeFacts, routeReason, shopNote, shopTitle, soldLine, TAKE_FIRST, takeGives, takeLine, takeName, weightTag } from "./items-wording";
+  import { ateLine, boughtLine, buyGives, dragLine, dropLine, EAT_BUTTON, EAT_TITLE, EATEN_BUTTON, eatWhy, droppedAtLine, heldSummary, isItemGate, ITEMS_HERE_NOTE, ITEMS_HERE_TITLE, LOSE_FIRST, LOSE_NOTE, LOSE_TITLE, loseLine, makeRoomNote, makeRoomTitle, needsSummary, overLimitReason, partsReason, PICK_UP_TITLE, roomReason, routeFacts, routeReason, shopNote, shopTitle, soldLine, TAKE_FIRST, takeGives, takeLine, takeName, weightTag } from "./items-wording";
   import { DEV_BAR_TAIL, devModeOn, flaggedLine, readFlags, sheetSnapshot, writeFlags, type DevFlag } from "./dev-flags";
   import SeriesCard from "./SeriesCard.svelte";
   import { choiceTests, failedChoiceTests } from "../engine/launched";
@@ -869,12 +869,16 @@
     });
   });
   const pickNote = $derived(droppedAtLine(section.pickUp ?? []));
-  /** Follow-up 1: what is left after giving one up (the live line shows one more before it). */
+  /** Follow-up 1: what is left after losing one (the live line shows one more before it). */
   function givenAfter(effect: Effect): number {
     return effect.op === "adjustGold" ? session.state.gold : effect.op === "removeItem" ? countOf(session.state, effect.id) : 0;
   }
-  /** Follow-up 1: the Give one up note goes once the player has chosen. */
-  const loseNote = $derived((section.loseOne?.options ?? []).some((option) => (here?.taken ?? []).includes(option.id)) ? "" : LOSE_NOTE);
+  /** Follow-up 1: the Lose one note goes once the player has chosen (follow-up 2: or when there is none to lose). */
+  const loseNote = $derived.by(() => {
+    const options = section.loseOne?.options ?? [];
+    const chosen = options.some((option) => (here?.taken ?? []).includes(option.id));
+    return chosen || !options.some((option) => loseOpen(session.state, option.effect)) ? "" : LOSE_NOTE;
+  });
   /** P44: an either-or loss on arrival (§178's shape). */
   const loseRows = $derived.by(() => {
     const options = section.loseOne?.options ?? [];
@@ -885,11 +889,11 @@
       name: option.label,
       tag: "",
       gives: "",
-      button: chosen?.id === option.id ? "Given up" : "Give up",
+      button: chosen?.id === option.id ? "Lost" : "Lose",
       available: !chosen && loseOpen(session.state, option.effect),
-      why: !chosen && !loseOpen(session.state, option.effect) ? plainReason("You have none to give up.") : null,
+      why: !chosen && !loseOpen(session.state, option.effect) ? plainReason("You have none to lose.") : null,
       room: false,
-      live: chosen?.id === option.id ? [giveUpLine(option.label, option.effect.op === "adjustGold", givenAfter(option.effect) + 1, givenAfter(option.effect))] : [],
+      live: chosen?.id === option.id ? [loseLine(option.label, option.effect.op === "adjustGold", givenAfter(option.effect) + 1, givenAfter(option.effect))] : [],
     }));
   });
   /** P44, Eat here: one row, Eat a ration. */

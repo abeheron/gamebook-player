@@ -43,10 +43,10 @@ export const EAT_TITLE = "Eat here";
 export const EAT_NOTE = "One ration here. Saved as you go. Undo turn takes it back.";
 export const EAT_BUTTON = "Eat a ration";
 export const EATEN_BUTTON = "Eaten here";
-export const LOSE_TITLE = "Give one up";
+export const LOSE_TITLE = "Lose one";
 /** Follow-up 1 (Ares approved): the note until the player has chosen; it goes once they have. */
-export const LOSE_NOTE = "Pick one to give up.";
-export const LOSE_FIRST = "Pick what you give up first.";
+export const LOSE_NOTE = "Pick one to lose.";
+export const LOSE_FIRST = "Pick what you lose first.";
 export const HELD_NOTE = "Its effect isn't applied yet.";
 export const NO_WEAPON_LINE: ReasonText = { lead: "", name: "No weapon:", tail: " −1 on every round until you have a weapon." };
 export const BACK_TO_NORMAL = "Fights are back to normal.";
@@ -370,11 +370,11 @@ export function countChange(label: string, by: number, why?: string): Part[] {
 }
 
 /**
- * Follow-up 1 (Ares approved), §178's shape: "You give up a ration: Rations 1 → 0." or "You give up a gold piece:
+ * Follow-up 1 (Ares approved), §178's shape: "You lose a ration: Rations 1 → 0." or "You lose a gold piece:
  * Gold 10 → 9." `label` is the option as built ("Ration", "A gold piece").
  */
-export function giveUpLine(label: string, gold: boolean, before: number, after: number): ReasonText {
+export function loseLine(label: string, gold: boolean, before: number, after: number): ReasonText {
   const thing = label.replace(/^(?:a|an|one)\s+/i, "").toLowerCase();
   const name = gold ? "Gold" : plural(thing.charAt(0).toUpperCase() + thing.slice(1));
-  return partsReason([`You give up ${/^[aeiou]/.test(thing) ? "an" : "a"} ${thing}: ${name} `, { b: `${before} → ${after}` }, "."]);
+  return partsReason([`You lose ${/^[aeiou]/.test(thing) ? "an" : "a"} ${thing}: ${name} `, { b: `${before} → ${after}` }, "."]);
 }

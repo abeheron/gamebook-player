@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { p44Character } from "../../src/engine/creation";
-import { takeRow } from "../../src/engine/items";
+import { loseOpen, takeRow, waysOnBlock } from "../../src/engine/items";
 import { startSession } from "../../src/engine/rules";
 import { demoSystem, p44Book } from "../../src/format/demo";
 import { convertBytes, useNodePdf } from "../../src/format/extract-book";
@@ -12,7 +12,7 @@ import { applyItemOverrides, OverrideError, parseItemOverrides } from "../../src
 import { readItems } from "../../src/format/read-items";
 import { boldRuns, draftToBook, itemLines, structurePages, type DraftBook } from "../../src/format/structure-book";
 import type { Book } from "../../src/format/types";
-import { giveUpLine, LOSE_NOTE } from "../../src/ui/items-wording";
+import { LOSE_FIRST, LOSE_NOTE, LOSE_TITLE, loseLine } from "../../src/ui/items-wording";
 import { reasonString } from "../../src/ui/wording";
 
 const require = createRequire(import.meta.url);
@@ -203,10 +203,12 @@ describe("Follow-up 1: the built book's gates (Sue's checks 8a and 8b)", () => {
 });
 
 describe("Follow-up 1: wording and rows", () => {
-  it("words the give-up line and note as Ares approved", () => {
-    expect(reasonString(giveUpLine("Ration", false, 1, 0))).toBe("You give up a ration: Rations 1 → 0.");
-    expect(reasonString(giveUpLine("A gold piece", true, 10, 9))).toBe("You give up a gold piece: Gold 10 → 9.");
-    expect(LOSE_NOTE).toBe("Pick one to give up.");
+  it("words the lose line, title, note and muted ways on (follow-up 2)", () => {
+    expect(reasonString(loseLine("Ration", false, 1, 0))).toBe("You lose a ration: Rations 1 → 0.");
+    expect(reasonString(loseLine("A gold piece", true, 10, 9))).toBe("You lose a gold piece: Gold 10 → 9.");
+    expect(LOSE_TITLE).toBe("Lose one");
+    expect(LOSE_NOTE).toBe("Pick one to lose.");
+    expect(LOSE_FIRST).toBe("Pick what you lose first.");
   });
 
   it("shows the Advantage note when an Advantage item's row is taken", () => {
@@ -226,5 +228,24 @@ describe("Follow-up 1: wording and rows", () => {
     const lines = Object.fromEntries(itemLines(book));
     expect(lines["items given by hand, dragged with a rope (listed apart)"]).toEqual(["1"]);
     expect(lines["items given, required Take"]).toEqual([]);
+  });
+});
+
+describe("Follow-up 2: the either-or loss", () => {
+  it("reads a bold either-or loss as the card alone, with no plain loss for the same sentence", () => {
+    const passage = "A toll-keeper bars the plank. Cross off either a **ration** or a **gold piece** from your Equipment List.";
+    const reading = readItems(passage.replace(/\*\*/g, ""), [], ["ration", "gold piece"]);
+    expect(reading.loseEither).toEqual(["ration", "gold piece"]);
+    expect(reading.losses).toEqual([]);
+  });
+
+  it("leaves the ways on open with an empty pack", () => {
+    const start = startSession(p44Book, demoSystem, p44Character(demoSystem));
+    const toll = p44Book.sections.find((entry) => entry.loseOne)!;
+    const state = { ...start.state, sectionId: toll.id, gold: 0, items: start.state.items.filter((item) => item.id !== "ration") };
+    expect(toll.loseOne!.options.every((option) => !loseOpen(state, option.effect))).toBe(true);
+    expect(waysOnBlock(demoSystem, toll, state)).toBeNull();
+    const fed = { ...state, gold: 1 };
+    expect(waysOnBlock(demoSystem, toll, fed)).toEqual({ kind: "lose" });
   });
 });
