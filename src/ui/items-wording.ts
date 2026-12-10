@@ -201,6 +201,11 @@ export function withPrice(gives: string, price: number): string {
   return `${gives.replace(/\.$/, "")} · ${priceText(price)}`;
 }
 
+/** P46 (Ares: Minimal): a Sell row reads "Sells for N gold", without a trailing full stop. */
+export function sellGives(item: NamedValue): string {
+  return `Sells for ${item.treasure ?? 0} gold`;
+}
+
 /** "You pay 5 gold and take a ration: Gold 12 → 7, Rations 1 → 2." */
 export function boughtLine(offer: Offer, last: PaidLast): ReasonText {
   const item = offer.effects.find((effect) => effect.op === "addItem");
