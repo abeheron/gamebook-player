@@ -142,6 +142,11 @@
           "to": "427"
         },
         {
+          "id": "lock",
+          "label": "Call at the lock-keeper's cottage",
+          "to": "443"
+        },
+        {
           "id": "quay",
           "label": "Go back to the quay",
           "to": "441"
@@ -859,6 +864,71 @@
           "id": "gate",
           "label": "Turn to §442",
           "to": "442"
+        }
+      ]
+    },
+    {
+      "id": "443",
+      "title": "The lock-keeper's cottage",
+      "body": [
+        "The lock-keeper looks over your pack before she will lift the sluice. If you have a heron feather, turn to §420. If not, but you have a rope, turn to §429. If you don't have either item, turn to §431."
+      ],
+      "choices": [
+        {
+          "id": "feather",
+          "label": "If you have a heron feather",
+          "to": "420",
+          "when": {
+            "op": "hasItem",
+            "id": "heron-feather",
+            "label": "heron feather"
+          }
+        },
+        {
+          "id": "rope",
+          "label": "If not, but you have a rope",
+          "to": "429",
+          "when": {
+            "op": "all",
+            "conditions": [
+              {
+                "op": "not",
+                "condition": {
+                  "op": "hasItem",
+                  "id": "heron-feather",
+                  "label": "heron feather"
+                }
+              },
+              {
+                "op": "hasItem",
+                "id": "rope",
+                "label": "rope"
+              }
+            ]
+          }
+        },
+        {
+          "id": "neither",
+          "label": "If you don't have either item",
+          "to": "431",
+          "when": {
+            "op": "not",
+            "condition": {
+              "op": "any",
+              "conditions": [
+                {
+                  "op": "hasItem",
+                  "id": "heron-feather",
+                  "label": "heron feather"
+                },
+                {
+                  "op": "hasItem",
+                  "id": "rope",
+                  "label": "rope"
+                }
+              ]
+            }
+          }
         }
       ]
     }
