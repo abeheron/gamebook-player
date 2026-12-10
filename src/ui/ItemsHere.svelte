@@ -156,7 +156,7 @@
     flex: 0 0 auto;
     white-space: nowrap;
   }
-  /* Follow-up 2: on a phone each row is two columns, the text left and an 88×44 button right. */
+  /* Follow-up 2: on a phone each row is two columns, the text left and the button right (P45: its size is in app.css). */
   @media (max-width: 430px) {
     .items-here > h2:not(:has(+ .note)) {
       margin-bottom: 0;
@@ -177,12 +177,6 @@
     }
     .take-row > .btn {
       margin-top: 0;
-    }
-    .take-row > .btn:not([data-testid^="make-room-"]) {
-      width: 88px;
-      height: 44px;
-      min-height: 44px;
-      padding: 0 8px;
     }
     .take-row > .take-done {
       grid-column: 1 / -1;

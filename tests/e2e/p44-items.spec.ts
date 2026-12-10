@@ -33,7 +33,7 @@ test("Items here: required Takes mute the way on; Make room drops, closes itself
   await expect(page.getByTestId("take-riches-why")).toHaveText("Heavy items 6 of 6; taking the vault riches (heavy) would make 7. Drop 1 heavy first.");
   await page.getByTestId("take-btn-mirror").click();
   await expect(page.getByTestId("take-mirror-live")).toHaveText("You take the brass-framed mirror.");
-  await expect(page.getByTestId("take-btn-mirror")).toHaveText("Taken");
+  await expect(page.getByTestId("take-btn-mirror")).toHaveText("Take");
   await page.getByTestId("make-room-riches").click();
   await expect(page.getByTestId("make-room-title")).toHaveText("Make room for the vault riches");
   await expect(page.getByTestId("make-room-note")).toHaveText("Heavy items 6 of 6. Drop 1 heavy to make room.");

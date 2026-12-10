@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { P44_FIXTURE_URL } from "./support/fixture";
+import { expectedRowWidth } from "./support/row-width";
 import { saltMarshP44Pdf } from "./support/sample-import";
 
 // PR #24 follow-up 2: the empty pack at the toll, the phone rows in Items here, and an override file at import.
@@ -28,7 +29,7 @@ async function emptyPack(page: Page): Promise<void> {
   for (let paid = 0; paid < 3; paid += 1) {
     await go(page, "toll");
     await page.getByTestId("take-btn-gold").click();
-    await expect(page.getByTestId("take-btn-gold")).toHaveText("Lost");
+    await expect(page.getByTestId("take-btn-gold")).toHaveText("Lose");
     await go(page, "gate");
   }
   await go(page, "toll");
@@ -38,15 +39,21 @@ async function noSideways(page: Page): Promise<void> {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 }
 
-/** A row is two columns: its text on the left and an 88×44 button on the right, on one line. */
+/** A row is two columns: its text on the left and a 44px-tall button on the right, on one line. P45: every row button takes the page's shared width. */
 async function twoColumns(page: Page, id: string): Promise<void> {
+  // P45: the widest label on the page, rounded up, at least 64px (locally 64px here; 76px on the Pick up again page).
+  const width = await expectedRowWidth(page);
   const row = page.getByTestId(`take-${id}`);
   expect(await row.evaluate((element) => getComputedStyle(element).display)).toBe("grid");
   expect(await row.evaluate((element) => getComputedStyle(element).alignItems)).toBe("center");
   const text = (await row.locator(".take-text").boundingBox())!;
   const button = (await page.getByTestId(`take-btn-${id}`).boundingBox())!;
   const box = (await row.boundingBox())!;
-  expect(Math.round(button.width)).toBe(88);
+  expect(Math.round(button.width)).toBe(width);
+  // P45: every row action button on the page is the same width.
+  const widths = await page.$$eval(".take-row > .btn, .pay-row .btn, .room-row .btn", (buttons) => buttons.filter((b) => b.getClientRects().length > 0).map((b) => Math.round(b.getBoundingClientRect().width)));
+  expect(new Set(widths).size).toBe(1);
+  expect(widths[0]).toBe(width);
   expect(Math.round(button.height)).toBe(44);
   expect(button.x).toBeGreaterThan(text.x + text.width - 1);
   expect(Math.abs(button.x + button.width - (box.x + box.width))).toBeLessThan(1);
@@ -121,7 +128,7 @@ test("Undo takes back the Take and its lasting penalty together", async ({ page 
 test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("Take and Lose rows are two columns with an 88×44 button on the right", async ({ page }) => {
+  test("Take and Lose rows are two columns with a shared-width 44px-tall button on the right", async ({ page }) => {
     await open(page);
     await go(page, "quay", "rope-walk");
     await twoColumns(page, "rope");
@@ -150,6 +157,7 @@ test.describe("phone", () => {
     const row = page.getByTestId(`take-${id}`);
     expect(await row.evaluate((element) => getComputedStyle(element).display)).toBe("grid");
     const button = row.locator("> .btn");
+    // P45: the shared width on this page is the "Pick up" label (76px locally).
     if ((await button.getAttribute("data-testid"))?.startsWith("take-btn-")) await twoColumns(page, id);
     await noSideways(page);
   });

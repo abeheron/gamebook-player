@@ -14,7 +14,7 @@
   import DealWith from "./DealWith.svelte";
   import { countOf, dropsHere, dropThing, dropWeight, eatBlocks, eatRation, heavyCarried, loseOne, loseOpen, pickUp, roomNeeded, takeBlock, takeRow, treasureHeld, useWeapon, waysOnBlock, addedWeight } from "../engine/items";
   import { flagNoWeapon, noWeaponPenalty, obstacleCleared, obstacleFight, offerItem, rollObstacle, sellTreasure } from "../engine/rules";
-  import { ateLine, boughtLine, buyGives, dragLine, dropLine, EAT_BUTTON, EAT_TITLE, EATEN_BUTTON, eatWhy, droppedAtLine, heldSummary, isItemGate, ITEMS_HERE_NOTE, ITEMS_HERE_TITLE, lastingTakeText, LOSE_FIRST, LOSE_NOTE, LOSE_TITLE, loseLine, makeRoomNote, makeRoomTitle, needsSummary, overLimitReason, partsReason, PICK_UP_TITLE, roomReason, routeFacts, routeReason, shopNote, shopTitle, soldLine, TAKE_FIRST, takeGives, takeLine, takeName, weightTag } from "./items-wording";
+  import { ateLine, boughtLine, buyGives, dragLine, offerButton, withPrice, dropLine, EAT_BUTTON, EAT_TITLE, EATEN_BUTTON, eatWhy, droppedAtLine, heldSummary, isItemGate, ITEMS_HERE_NOTE, ITEMS_HERE_TITLE, lastingTakeText, LOSE_FIRST, LOSE_NOTE, LOSE_TITLE, loseLine, makeRoomNote, makeRoomTitle, needsSummary, overLimitReason, partsReason, PICK_UP_TITLE, roomReason, routeFacts, routeReason, shopNote, shopTitle, soldLine, TAKE_FIRST, takeGives, takeLine, takeName, weightTag } from "./items-wording";
   import { DEV_BAR_TAIL, devModeOn, flaggedLine, readFlags, sheetSnapshot, writeFlags, type DevFlag } from "./dev-flags";
   import SeriesCard from "./SeriesCard.svelte";
   import { choiceTests, failedChoiceTests } from "../engine/launched";
@@ -118,6 +118,39 @@
   let rollingIndexes = $state<number[]>([]);
   let combatSelected = $state<number | null>(null);
   let mainEl = $state<HTMLElement | null>(null);
+
+  /**
+   * P45: every row action button on the page (Items here, Lose one, Pick up again, Pay here / Buy here and Sell
+   * rows, Make room Drop) shares one width: the widest visible label at its natural size, rounded up to a whole
+   * pixel (at least 64px, from the CSS). Stored as --row-action-w on <html>; re-measured when the page changes.
+   */
+  $effect(() => {
+    const selector = ".take-row > .btn, .pay-row .btn, .room-row .btn";
+    const root = document.documentElement;
+    let frame = 0;
+    const fit = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const buttons = [...document.querySelectorAll<HTMLElement>(selector)].filter((button) => button.getClientRects().length > 0);
+        root.style.setProperty("--row-action-w", "max-content");
+        let widest = 0;
+        for (const button of buttons) widest = Math.max(widest, button.getBoundingClientRect().width);
+        if (widest > 0) root.style.setProperty("--row-action-w", `${Math.ceil(widest)}px`);
+        else root.style.removeProperty("--row-action-w");
+      });
+    };
+    const observer = new MutationObserver(fit);
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["disabled", "class"] });
+    window.addEventListener("resize", fit);
+    void document.fonts?.ready.then(fit);
+    fit();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", fit);
+      cancelAnimationFrame(frame);
+      root.style.removeProperty("--row-action-w");
+    };
+  });
   let rollBusy = false;
   let commitBusy = false;
   let bookmarks = $state<string[]>([]);
@@ -768,10 +801,10 @@
       return {
         id: offer.id,
         label: offer.label,
-        gives: offerEffect(offer.effects, name),
-        button: offer.buy ? "Buy" : offer.price > 0 ? `Pay ${offer.price} gold` : "Take it, free",
+        // P45: the button names the action; the price follows a middot in the row text.
+        gives: offer.buy ? buyGives(offer) : withPrice(offerEffect(offer.effects, name), offer.price),
+        button: offerButton(offer),
         available: !held && blocks.length === 0,
-        ...(offer.buy ? { gives: buyGives(offer) } : {}),
         why: held ? null : offerWhy(blocks.map((block) => (block.kind === "armourKind" ? { ...block, worn: ARMOUR_LABEL[block.worn], only: block.only.map((kind) => ARMOUR_LABEL[kind]) } : block)), name),
         paid: count > 0 ? (offer.buy && paid?.last?.[offer.id] ? boughtLine(offer, paid.last[offer.id]!) : paidLine(offer.price * count, total)) : null,
         // Follow-up 1: a Buy over the heavy limit has Make room, as Take does, and the same live line after a drop.
@@ -817,7 +850,8 @@
         tag: weightTag(weight),
         gives: takeGives(row.item),
         ...(row.item.drag && dragged ? { extra: dragLine(labelOf(row.item.drag)) } : row.lasting ? { extra: lastingTakeText({ statName: statLabel(demoSystem, row.lasting.stat), by: row.lasting.by, label: row.lasting.label }) } : {}),
-        button: block?.kind === "taken" ? "Taken" : "Take",
+        // P45: a used Take keeps its label, greyed and disabled; the live line says what happened.
+        button: "Take",
         available: block === null,
         why,
         room: block?.kind === "room",
@@ -889,7 +923,8 @@
       name: option.label,
       tag: "",
       gives: "",
-      button: chosen?.id === option.id ? "Lost" : "Lose",
+      // P45: a used Lose keeps its label, greyed and disabled.
+      button: "Lose",
       available: !chosen && loseOpen(session.state, option.effect),
       why: !chosen && !loseOpen(session.state, option.effect) ? plainReason("You have none to lose.") : null,
       room: false,

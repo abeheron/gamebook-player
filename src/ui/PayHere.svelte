@@ -125,4 +125,10 @@
     flex: 0 0 auto;
     white-space: nowrap;
   }
+  /* P45: on a phone the button is centred on its row (its size is in app.css). */
+  @media (max-width: 430px) {
+    .pay-row {
+      align-items: center;
+    }
+  }
 </style>

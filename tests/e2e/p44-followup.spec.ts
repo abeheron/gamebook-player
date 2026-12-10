@@ -48,7 +48,7 @@ test("The rope egg keeps its heavy tag; Eat here reads as the reference; the she
   await expect(page.getByTestId("take-ration-gives")).toHaveText("Restores 1 Vitality");
 });
 
-test("Lose one: the note until the player picks, then Lost and the live line with the count", async ({ page }) => {
+test("Lose one: the note until the player picks, then a greyed Lose and the live line with the count", async ({ page }) => {
   await open(page);
   await go(page, "quay", "marsh", "toll");
   await expect(page.getByTestId("lose-one-title")).toHaveText("Lose one");
@@ -57,7 +57,7 @@ test("Lose one: the note until the player picks, then Lost and the live line wit
   await expect(page.getByTestId("choice-why-gate")).toHaveText("Pick what you lose first.");
   await page.getByTestId("take-btn-ration").click();
   await expect(page.getByTestId("take-ration-live")).toHaveText("You lose a ration: Rations 1 → 0.");
-  await expect(page.getByTestId("take-btn-ration")).toHaveText("Lost");
+  await expect(page.getByTestId("take-btn-ration")).toHaveText("Lose");
   await expect(page.getByTestId("take-btn-ration")).toBeDisabled();
   await expect(page.getByTestId("lose-one-note")).toHaveCount(0);
   await page.getByTestId("undo").click();
