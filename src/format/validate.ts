@@ -1019,12 +1019,15 @@ function validateCondition(
     return { op, value: integer(root.value, `${path}.value`, 1, 9999) };
   }
   if (op === "not") {
-    requireKeys(root, ["op", "condition"], path);
-    return { op, condition: validateCondition(root.condition, `${path}.condition`, system, depth + 1) };
+    requireKeys(root, ["op", "condition", "chain"], path, ["chain"]);
+    if ("chain" in root && root.chain !== true) fail(`${path}.chain`, "must be true");
+    return { op, condition: validateCondition(root.condition, `${path}.condition`, system, depth + 1), ...(root.chain === true ? { chain: true as const } : {}) };
   }
-  requireKeys(root, ["op", "conditions"], path);
+  requireKeys(root, ["op", "conditions", "chain"], path, ["chain"]);
+  if ("chain" in root && root.chain !== true) fail(`${path}.chain`, "must be true");
   return {
     op: "all",
+    ...(root.chain === true ? { chain: true as const } : {}),
     conditions: arrayOf(root.conditions, `${path}.conditions`, 1, 8).map((entry, index) =>
       validateCondition(entry, `${path}.conditions[${index}]`, system, depth + 1, besideTest, besideChoiceTests),
     ),

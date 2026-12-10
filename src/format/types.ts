@@ -151,8 +151,9 @@ export type Condition =
    * stays visible and muted with "You have 12 gold and need 20." until it holds.
    */
   | { op: "goldAtLeast"; value: number }
-  | { op: "not"; condition: Condition }
-  | { op: "all"; conditions: Condition[] }
+  /** P45: `chain` marks a later route of a chain of item routes, worded as the chain's checks. */
+  | { op: "not"; condition: Condition; chain?: true }
+  | { op: "all"; conditions: Condition[]; chain?: true }
   /** Only on a choice beside a test: true while this section's held test roll has failed. */
   | { op: "testFailed" }
   /**

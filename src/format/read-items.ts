@@ -227,6 +227,8 @@ export function readItems(passage: string, choices: readonly { label: string; to
     const heavy = reading.takes.find((row) => row.required) ?? null;
     if (heavy && /\balso heavy\b|\bheavy\b/i.test(text)) heavy.item = { ...heavy.item, heavy: heavy.item.heavy ?? 1, drag: "rope" };
   }
+  const earlier: Condition[] = [];
+  let chainSeen = false;
   // Item routes, from the choices: "If you have a X (and a Y), turn to N", "If you don't have this item, …".
   for (const choice of choices) {
     // Three more shapes: an item named as needed in brackets, a route closed once an item is held, and rations asked for in brackets.
@@ -246,7 +248,10 @@ export function readItems(passage: string, choices: readonly { label: string; to
     // Follow-up 1: a way on also taken by a player who doesn't want to, or isn't ready, is always open.
     if (/\bor (?:don['’]t|do not) want\b|\bor (?:are|you're) not ready\b|\bif not, go back\b/i.test(choice.label)) continue;
     const neither = /\bIf you have neither\b/i.test(choice.label);
-    const route = /\bIf you (have|possess|do not have|don['’]t have)\s+(?!(?:\w+ed|seen|heard|done|been|got|the title|the keyword)\b)(.+)/i.exec(choice.label.replace(/\bhave neither\b/i, "have"));
+    // P45: "If not, but you have X" follows an item route: X, and none of the items the earlier routes ask for.
+    const chained = /^\s*If not,?\s+but you (?:have|possess)\b/i.test(choice.label) && earlier.length > 0;
+    const label = chained ? choice.label.replace(/^\s*If not,?\s+but you\b/i, "If you") : choice.label;
+    const route = /\bIf you (have|possess|do not have|don['’]t have)\s+(?!(?:\w+ed|seen|heard|done|been|got|the title|the keyword)\b)(.+)/i.exec(label.replace(/\bhave neither\b/i, "have"));
     const what = (route?.[2] ?? "").replace(/,?\s*(?:turn to \d+|\(turn to \d+\)).*$/i, "").replace(/\s+and (?:you )?(?:want|wish|would|are)\b.*$/i, "").replace(/,?\s+(?:then|you|he|she)\b.*$/i, "");
     if (!route || !choice.to || /\bkeyword|\bbox\b|gold pieces|\bspell\b|\bTalent\b|\bVitality\b|\bFortune\b|^any\b|^none\b/i.test(what)) continue;
     const negative = neither || /not|n['’]t/.test(route[1] ?? "");
@@ -259,9 +264,15 @@ export function readItems(passage: string, choices: readonly { label: string; to
     // §469's shape: the items held but too little gold: the items, and less gold than the priced choice asks.
     const short = /\bnot have enough gold\b/i.test(choice.label) ? choices.find((other) => other !== choice && other.gold) : undefined;
     const price = short?.gold ? amountValue(short.gold) : NaN;
-    const when: Condition = negative ? { op: "not", condition: all } : Number.isFinite(price) ? { op: "all", conditions: [...(all.op === "all" ? all.conditions : [all]), { op: "not", condition: { op: "goldAtLeast", value: price } }] } : all;
+    // The chain's later routes carry `chain`, so a muted one names each check ("You have the X." "Needs the Y.").
+    const when: Condition = chained && !negative ? { op: "all", chain: true, conditions: [...earlier.map((condition): Condition => ({ op: "not", condition })), ...(all.op === "all" ? all.conditions : [all])] } : negative ? { op: "not", condition: all, ...(chainSeen && pronoun ? { chain: true as const } : {}) } : Number.isFinite(price) ? { op: "all", conditions: [...(all.op === "all" ? all.conditions : [all]), { op: "not", condition: { op: "goldAtLeast", value: price } }] } : all;
     reading.routes.push({ to: choice.to, when });
-    if (!negative && !pronoun) previous = names;
+    if (!negative && !pronoun) {
+      // A later "If you don't have either item" means every item of the chain.
+      previous = chained ? [...previous, ...names] : names;
+      earlier.push(all);
+      chainSeen ||= chained;
+    }
   }
   // §227's shape: two items named in the passage for a priced service on a weapon, gated on the priced choice.
   const crafted = /\bIf you have (an? .+?) (?:he|she|they) can\b([^.]*)/i.exec(text);
