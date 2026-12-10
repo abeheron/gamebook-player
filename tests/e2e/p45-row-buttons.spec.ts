@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { P44_FIXTURE_URL } from "./support/fixture";
+import { expectedRowWidth } from "./support/row-width";
 
 // P45: row buttons name the action, the price sits in the row text after a middot, used Take and Lose keep
 // their label, and every row action button on a page shares one width. Original Salt Marsh fixture text only.
@@ -32,7 +33,14 @@ async function rowButtons(page: Page): Promise<{ widths: number[]; heights: numb
   });
 }
 
-async function sharedWidth(page: Page, expected: number, count: number): Promise<void> {
+/**
+ * One width, one height and one left and right edge for every row action button. The width is the widest label,
+ * rounded up, at least 64px. Measured locally (Noto Sans): ferry-house 91px desktop / 79px phone (Restore widest),
+ * Lose one 68px / 64px. CI resolves another font, so the pixel value is computed, not fixed.
+ */
+async function sharedWidth(page: Page, count: number): Promise<void> {
+  const expected = await expectedRowWidth(page);
+  expect(expected).toBeGreaterThanOrEqual(64);
   const { widths, heights, rights, lefts } = await rowButtons(page);
   expect(widths).toHaveLength(count);
   expect(new Set(widths)).toEqual(new Set([expected]));
@@ -42,8 +50,8 @@ async function sharedWidth(page: Page, expected: number, count: number): Promise
 }
 
 for (const viewport of [
-  { name: "desktop", width: 1280, height: 900, ferry: 91, lose: 68 },
-  { name: "phone", width: 390, height: 844, ferry: 79, lose: 64 },
+  { name: "desktop", width: 1280, height: 900 },
+  { name: "phone", width: 390, height: 844 },
 ]) {
   test.describe(viewport.name, () => {
     test.use({ viewport: { width: viewport.width, height: viewport.height } });
@@ -61,7 +69,7 @@ for (const viewport of [
       await expect(page.getByTestId("offer-straps-gives")).toHaveText("Your armour goes back to full protection · free");
       await expect(page.getByTestId("offer-eel-gives")).toHaveText("Adds 1 ration · 5 gold");
       for (const id of ["broth", "plate", "straps", "eel"]) expect(await page.getByTestId(`offer-${id}-gives`).textContent()).not.toMatch(/\.\s*$/);
-      await sharedWidth(page, viewport.ferry, 7);
+      await sharedWidth(page, 7);
 
       // The way on waits for both required items; the optional oil-flask never blocks it.
       await expect(page.getByTestId("choice-done")).toBeDisabled();
@@ -72,7 +80,7 @@ for (const viewport of [
       await expect(page.getByTestId("take-btn-pass")).toBeDisabled();
       await expect(page.getByTestId("choice-done")).toBeDisabled();
       await expect(page.getByTestId("choice-why-done")).toHaveText("Take the item first.");
-      await sharedWidth(page, viewport.ferry, 7);
+      await sharedWidth(page, 7);
       await page.getByTestId("take-btn-whistle").click();
       await expect(page.getByTestId("take-btn-whistle")).toHaveText("Take");
       await expect(page.getByTestId("take-btn-oil-flask")).toBeEnabled();
@@ -84,21 +92,21 @@ for (const viewport of [
       await expect(page.getByTestId("pay-eel")).toHaveText("Buy");
       await page.getByTestId("pay-broth").click();
       await expect(page.getByTestId("pay-broth")).toHaveText("Restore");
-      await sharedWidth(page, viewport.ferry, 7);
+      await sharedWidth(page, 7);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
     });
 
     test("Lose one: both Lose buttons share the page width; the used one still reads Lose, greyed", async ({ page }) => {
       await open(page);
       await go(page, "quay", "marsh", "toll");
-      await sharedWidth(page, viewport.lose, 2);
+      await sharedWidth(page, 2);
       await page.getByTestId("take-btn-ration").click();
       await expect(page.getByTestId("take-ration-live")).toHaveText("You lose a ration: Rations 1 → 0.");
       await expect(page.getByTestId("take-btn-ration")).toHaveText("Lose");
       await expect(page.getByTestId("take-btn-ration")).toBeDisabled();
       await expect(page.getByTestId("take-btn-gold")).toHaveText("Lose");
       await expect(page.getByTestId("take-btn-gold")).toBeDisabled();
-      await sharedWidth(page, viewport.lose, 2);
+      await sharedWidth(page, 2);
     });
   });
 }

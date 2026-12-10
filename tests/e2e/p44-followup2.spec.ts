@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { P44_FIXTURE_URL } from "./support/fixture";
+import { expectedRowWidth } from "./support/row-width";
 import { saltMarshP44Pdf } from "./support/sample-import";
 
 // PR #24 follow-up 2: the empty pack at the toll, the phone rows in Items here, and an override file at import.
@@ -38,8 +39,10 @@ async function noSideways(page: Page): Promise<void> {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 }
 
-/** A row is two columns: its text on the left and a 44px-tall button on the right, on one line. P45: the button takes the page's shared width (the widest row label on the page). */
-async function twoColumns(page: Page, id: string, width = 64): Promise<void> {
+/** A row is two columns: its text on the left and a 44px-tall button on the right, on one line. P45: every row button takes the page's shared width. */
+async function twoColumns(page: Page, id: string): Promise<void> {
+  // P45: the widest label on the page, rounded up, at least 64px (locally 64px here; 76px on the Pick up again page).
+  const width = await expectedRowWidth(page);
   const row = page.getByTestId(`take-${id}`);
   expect(await row.evaluate((element) => getComputedStyle(element).display)).toBe("grid");
   expect(await row.evaluate((element) => getComputedStyle(element).alignItems)).toBe("center");
@@ -154,8 +157,8 @@ test.describe("phone", () => {
     const row = page.getByTestId(`take-${id}`);
     expect(await row.evaluate((element) => getComputedStyle(element).display)).toBe("grid");
     const button = row.locator("> .btn");
-    // P45: the shared width on this page is the "Pick up" label, 76px.
-    if ((await button.getAttribute("data-testid"))?.startsWith("take-btn-")) await twoColumns(page, id, 76);
+    // P45: the shared width on this page is the "Pick up" label (76px locally).
+    if ((await button.getAttribute("data-testid"))?.startsWith("take-btn-")) await twoColumns(page, id);
     await noSideways(page);
   });
 
