@@ -262,6 +262,10 @@ export function routeFacts(condition: Condition, state: GameState, keywordLabel:
     case "not": {
       const inner = condition.condition;
       if (inner.op === "hasItem") return [{ kind: "held", label: inner.label ?? inner.id }];
+      // P45: "neither of these items": each one held is named.
+      if (inner.op === "any" && inner.conditions.every((entry) => entry.op === "hasItem")) {
+        return inner.conditions.flatMap((entry) => (entry.op === "hasItem" && conditionHolds(entry, state) ? [{ kind: "held" as const, label: entry.label ?? entry.id }] : []));
+      }
       if (inner.op === "goldAtLeast") return [{ kind: "goldEnough", have: state.gold, under: inner.value }];
       return [{ kind: "other" }];
     }
@@ -281,7 +285,7 @@ export function isItemGate(condition: Condition | undefined): boolean {
     case "any":
       return true;
     case "not":
-      return condition.condition.op === "hasItem" || condition.condition.op === "goldAtLeast";
+      return condition.condition.op === "hasItem" || condition.condition.op === "goldAtLeast" || (condition.condition.op === "any" && isItemGate(condition.condition));
     case "all":
       return condition.conditions.some((entry) => isItemGate(entry));
     default:
