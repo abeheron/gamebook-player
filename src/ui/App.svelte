@@ -14,7 +14,7 @@
   import DealWith from "./DealWith.svelte";
   import { countOf, dropsHere, dropThing, dropWeight, eatBlocks, eatRation, heavyCarried, loseOne, loseOpen, pickUp, roomNeeded, takeBlock, takeRow, treasureHeld, useWeapon, waysOnBlock, addedWeight } from "../engine/items";
   import { flagNoWeapon, noWeaponPenalty, obstacleCleared, obstacleFight, offerItem, rollObstacle, sellTreasure } from "../engine/rules";
-  import { ateLine, boughtLine, buyGives, dragLine, dropLine, EAT_BUTTON, EAT_TITLE, EATEN_BUTTON, eatWhy, droppedAtLine, heldSummary, isItemGate, ITEMS_HERE_NOTE, ITEMS_HERE_TITLE, LOSE_FIRST, LOSE_NOTE, LOSE_TITLE, loseLine, makeRoomNote, makeRoomTitle, needsSummary, overLimitReason, partsReason, PICK_UP_TITLE, roomReason, routeFacts, routeReason, shopNote, shopTitle, soldLine, TAKE_FIRST, takeGives, takeLine, takeName, weightTag } from "./items-wording";
+  import { ateLine, boughtLine, buyGives, dragLine, dropLine, EAT_BUTTON, EAT_TITLE, EATEN_BUTTON, eatWhy, droppedAtLine, heldSummary, isItemGate, ITEMS_HERE_NOTE, ITEMS_HERE_TITLE, lastingTakeText, LOSE_FIRST, LOSE_NOTE, LOSE_TITLE, loseLine, makeRoomNote, makeRoomTitle, needsSummary, overLimitReason, partsReason, PICK_UP_TITLE, roomReason, routeFacts, routeReason, shopNote, shopTitle, soldLine, TAKE_FIRST, takeGives, takeLine, takeName, weightTag } from "./items-wording";
   import { DEV_BAR_TAIL, devModeOn, flaggedLine, readFlags, sheetSnapshot, writeFlags, type DevFlag } from "./dev-flags";
   import SeriesCard from "./SeriesCard.svelte";
   import { choiceTests, failedChoiceTests } from "../engine/launched";
@@ -802,7 +802,7 @@
       const live: ReasonText[] = [];
       for (const event of events) {
         if (event.kind === "drop" && event.row === row.id) live.push(dropLine(event.label, event.heavy));
-        if (event === take && take.kind === "take") live.push(takeLine(row.item, take.heavy, take.weapon ? (row.item.weapon ?? null) : null));
+        if (event === take && take.kind === "take") live.push(takeLine(row.item, take.heavy, take.weapon ? (row.item.weapon ?? null) : null, "take", row.lasting && take.lasting ? { statName: statLabel(demoSystem, row.lasting.stat), by: row.lasting.by, label: row.lasting.label, now: take.lasting } : undefined));
       }
       const dragged = row.item.drag && countOf(session.state, row.item.drag) > 0;
       const weight = row.item.heavy ?? 0;
@@ -816,7 +816,7 @@
         // Follow-up 1: the heavy tag stays with a rope; the rope line says it doesn't count.
         tag: weightTag(weight),
         gives: takeGives(row.item),
-        ...(row.item.drag && dragged ? { extra: dragLine(labelOf(row.item.drag)) } : {}),
+        ...(row.item.drag && dragged ? { extra: dragLine(labelOf(row.item.drag)) } : row.lasting ? { extra: lastingTakeText({ statName: statLabel(demoSystem, row.lasting.stat), by: row.lasting.by, label: row.lasting.label }) } : {}),
         button: block?.kind === "taken" ? "Taken" : "Take",
         available: block === null,
         why,

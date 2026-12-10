@@ -363,6 +363,11 @@ export interface Take {
   handTo?: string;
   /** Follow-up 1: the book says the item grants Advantage in a fight; taking it shows the Not applied yet note. */
   advantage?: true;
+  /**
+   * Follow-up 2: a change that starts when the item is taken and lasts while it is used (§85's shape, P43's
+   * lasting with `endsAt: "manual"`). Taking the row starts it once; the arrival does not.
+   */
+  lasting?: Extract<Effect, { op: "lasting" }>;
 }
 
 /** P44: an either-or loss on arrival (§178's shape): the player picks one row; every way on waits for it. */
@@ -532,7 +537,7 @@ export interface HereState {
 }
 
 export type HereEvent =
-  | { kind: "take"; row: string; heavy: [number, number]; weapon?: true }
+  | { kind: "take"; row: string; heavy: [number, number]; weapon?: true; lasting?: [number, number] }
   | { kind: "drop"; label: string; heavy: [number, number]; row?: string }
   | { kind: "pickUp"; label: string; heavy: [number, number]; row: string; weapon?: true }
   | { kind: "lose"; row: string };

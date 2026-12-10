@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { sectionCount } from "../format/import-book";
+  import { namesItem } from "../engine/armour";
   import {
     checkNotice,
     enterDoubtCount,
@@ -207,7 +208,11 @@
     for (const effect of more.enter ?? []) {
       if (effect.op === "restoreMax") lines.push(`On arrival: ${statName(effect.stat)} to its maximum.`);
       else if (effect.op === "armourRepair") lines.push("On arrival: armour repaired.");
-      else if (effect.op === "lasting") lines.push(`On arrival: ${resultStep(effect)}.`);
+      else if (effect.op === "lasting") {
+        // Follow-up 2: a change that lasts while an item is used starts with that item's Take.
+        const row = effect.endsAt === "manual" ? more.items?.takes.find((take) => namesItem(effect.item, take.item.label)) : undefined;
+        lines.push(row ? `On taking the ${effect.item}: ${resultStep(effect)}.` : `On arrival: ${resultStep(effect)}.`);
+      }
     }
     for (const offer of more.offers ?? []) {
       const repair = offer.effects.find((effect) => effect.op === "armourRepair");

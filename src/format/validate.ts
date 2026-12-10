@@ -303,7 +303,7 @@ function validateSection(input: unknown, path: string, system: SystemDef): Secti
   }
   // P44: Items here, Buy and sell here, Eat here, Pick up again, an either-or loss and §563's obstacle.
   if ("takes" in root) {
-    const takes = arrayOf(root.takes, `${path}.takes`, 1, 12).map((entry, index) => validateTake(entry, `${path}.takes[${index}]`));
+    const takes = arrayOf(root.takes, `${path}.takes`, 1, 12).map((entry, index) => validateTake(entry, `${path}.takes[${index}]`, system));
     if (new Set(takes.map((take) => take.id)).size !== takes.length) fail(`${path}.takes`, "duplicate take id");
     section.takes = takes;
   }
@@ -620,9 +620,9 @@ function validateItemSpec(root: Record<string, unknown>, path: string): ItemSpec
 }
 
 /** P44: one Items here row. */
-function validateTake(input: unknown, path: string): Take {
+function validateTake(input: unknown, path: string, system: SystemDef): Take {
   const root = record(input, path);
-  requireKeys(root, ["id", "item", "required", "group", "needs", "handTo", "advantage"], path, ["required", "group", "needs", "handTo", "advantage"]);
+  requireKeys(root, ["id", "item", "required", "group", "needs", "handTo", "advantage", "lasting"], path, ["required", "group", "needs", "handTo", "advantage", "lasting"]);
   const take: Take = { id: identifier(root.id, `${path}.id`), item: validateItemSpec(record(root.item, `${path}.item`), `${path}.item`) };
   if ("required" in root) {
     if (root.required !== true) fail(`${path}.required`, "expected true");
@@ -638,6 +638,11 @@ function validateTake(input: unknown, path: string): Take {
   if ("advantage" in root) {
     if (root.advantage !== true) fail(`${path}.advantage`, "expected true");
     take.advantage = true;
+  }
+  if ("lasting" in root) {
+    const lasting = validateEffect(root.lasting, `${path}.lasting`, system);
+    if (lasting.op !== "lasting") fail(`${path}.lasting.op`, "expected lasting");
+    take.lasting = lasting;
   }
   return take;
 }

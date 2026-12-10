@@ -1,6 +1,6 @@
 import type { Book, Drop, GameState, HereState, ItemSpec, NamedValue, Section, Session, SystemDef, Take, WeaponType } from "../format/types";
 import { sectionMap } from "../format/validate";
-import { ARMOUR_RATING } from "./armour";
+import { ARMOUR_RATING, effectiveStat } from "./armour";
 import { cloneState, emptyChanged, moreFor } from "./state";
 
 /**
@@ -271,9 +271,17 @@ export function takeRow(session: Session, book: Book, system: SystemDef, rowId: 
   const armed = state.weapon !== null;
   if (row.needs) removeFromSheet(state, row.needs.id, 1);
   addToSheet(state, row.item);
+  // Follow-up 2, §85's shape: the change that lasts while the item is used starts with the Take, once.
+  let lasting: [number, number] | undefined;
+  const step = row.lasting;
+  if (step && !state.lasting.some((entry) => entry.id === step.id)) {
+    const had = effectiveStat(system, state, step.stat);
+    state.lasting = [...state.lasting, { id: step.id, stat: step.stat, by: step.by, endsAt: Array.isArray(step.endsAt) ? [...step.endsAt] : "manual", label: step.label, ...(step.item ? { item: step.item } : {}), from: state.sectionId }];
+    lasting = [had, effectiveStat(system, state, step.stat)];
+  }
   const here = hereFor(state);
   here.taken.push(row.id);
-  here.events.push({ kind: "take", row: row.id, heavy: [before, heavyCount(state)], ...(!armed && state.weapon !== null ? { weapon: true as const } : {}) });
+  here.events.push({ kind: "take", row: row.id, heavy: [before, heavyCount(state)], ...(!armed && state.weapon !== null ? { weapon: true as const } : {}), ...(lasting ? { lasting } : {}) });
   if (row.advantage) {
     // Follow-up 1: an item that grants Advantage says so when it is taken, as the arrival add did.
     const changed = state.changed && state.changed.sectionId === state.sectionId ? state.changed : emptyChanged(state.sectionId);

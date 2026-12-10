@@ -1,6 +1,6 @@
 import type { Book, Choice, CombatDef, Condition, Effect, FightEdge, KeywordBonus, Offer, Section, SectionEnter, SeriesTest, SystemDef, TestBranch, TestDef, WoundHook } from "./types";
 import { arrivalExtras, edgeUnlessTest, lastingStep, offersIn, seriesTest, unlessTestLasting, WOUND_TURN, woundTest } from "./read-armour";
-import { ARMOUR_SKILLS } from "../engine/armour";
+import { ARMOUR_SKILLS, namesItem } from "../engine/armour";
 import { BookValidationError, sectionDestinations, validateBook } from "./validate";
 import { readItems, type ItemReading } from "./read-items";
 import { AMOUNT, amountValue, arrivalSteps, byHandStep, goldGate, INSTEAD_PRICE, itemId, RESULT_DRAIN, RESULT_GOLD } from "./read-gold";
@@ -2360,6 +2360,19 @@ function buildSection(section: DraftSection, system: SystemDef): { ok: true; sec
 function withItems(built: Section, items: ItemReading): Section {
   const section: Section = { ...built };
   if (items.takes.length > 0) section.takes = items.takes.slice(0, 12);
+  // Follow-up 2: a change that lasts while an item is used starts with that item's Take, not on arrival (§85).
+  const lasting = (section.enter?.effects ?? []).find((effect) => effect.op === "lasting" && effect.endsAt === "manual" && effect.item);
+  if (lasting?.op === "lasting" && section.takes) {
+    const named = lasting.item ?? "";
+    const row = section.takes.find((take) => namesItem(named, take.item.label));
+    if (row) {
+      section.takes = section.takes.map((take) => (take === row ? { ...take, lasting } : take));
+      const effects = (section.enter?.effects ?? []).filter((effect) => effect !== lasting);
+      const { effects: _gone, ...rest } = section.enter ?? {};
+      section.enter = effects.length > 0 ? { ...rest, effects } : Object.keys(rest).length > 0 ? rest : undefined;
+      if (section.enter === undefined) delete section.enter;
+    }
+  }
   if (items.sells) section.sells = true;
   if (items.eat) section.eat = true;
   if (items.pickUp) section.pickUp = [section.id];

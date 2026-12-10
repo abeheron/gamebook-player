@@ -100,7 +100,7 @@ export function rearmedParts(type: WeaponType): Part[] {
 }
 
 /** "You take the brass-framed mirror." or, for treasure, "You take the vault riches: Vault riches added (treasure, 50 gold, heavy). Heavy items 5 → 6." */
-export function takeLine(item: ItemSpec, heavy: [number, number], rearmed: WeaponType | null, verb = "take"): ReasonText {
+export function takeLine(item: ItemSpec, heavy: [number, number], rearmed: WeaponType | null, verb = "take", lasting?: LastingTaken): ReasonText {
   const name = lowerFirst((item.count ?? 1) > 1 ? `${item.count} ${plural(item.label)}` : item.label);
   const parts: Part[] = [];
   if (item.treasure !== undefined) {
@@ -109,7 +109,24 @@ export function takeLine(item: ItemSpec, heavy: [number, number], rearmed: Weapo
   } else parts.push(`You ${verb} the ${name}.`);
   if (heavy[0] !== heavy[1]) parts.push(" Heavy items ", { b: `${heavy[0]} → ${heavy[1]}` }, ".");
   if (rearmed) parts.push(" ", ...rearmedParts(rearmed));
+  if (lasting) parts.push(" ", ...lastingTakeParts(lasting));
   return partsReason(parts);
+}
+
+/** Follow-up 2: a change that lasts while the item is used, as its Take starts it (§85's shape). */
+export type LastingTaken = { statName: string; by: number; label: string; now?: [number, number] };
+
+/** "Talent −1 while you use the marsh-glim" on the row; with `now`, ": Talent 9 → 8." after the Take. */
+export function lastingTakeParts(lasting: LastingTaken): Part[] {
+  const parts: Part[] = [{ b: `${lasting.statName} ${signed(lasting.by)}` }, ` ${lasting.label}`];
+  if (lasting.now) parts.push(": ", { b: `${lasting.statName} ${lasting.now[0]} → ${lasting.now[1]}` });
+  parts.push(".");
+  return parts;
+}
+
+/** The row's plain line before the Take: "Talent −1 while you use the marsh-glim." */
+export function lastingTakeText(lasting: LastingTaken): string {
+  return lastingTakeParts(lasting).map((part) => (typeof part === "string" ? part : part.b)).join("");
 }
 
 /** "You drop the lantern: Heavy items 6 → 5." */

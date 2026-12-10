@@ -2,7 +2,7 @@
   import type { ArmourKind, GameState, SystemDef } from "../format/types";
   import TickBox from "./TickBox.svelte";
   import Reason from "./Reason.svelte";
-  import { ARMOUR_KINDS, ARMOUR_LABEL, ARMOUR_RATING, effectiveStat, lastingOn } from "../engine/armour";
+  import { ARMOUR_KINDS, ARMOUR_LABEL, ARMOUR_RATING, effectiveStat, lastingOn, namesItem } from "../engine/armour";
   import { armourRow, lastingName, lastingWhen, tickText, weaponSummary } from "./wording";
   import { countLabel, heavyCount, heavyLimit, treasureHeld, weaponInUse } from "../engine/items";
   import { heavyLine, HELD_NOTE, treasureLine, weightTag } from "./items-wording";
@@ -162,7 +162,7 @@
   {:else}
     <ul class="plain">
       {#each plainItems as item (item.id)}
-        <li data-testid="sheet-item-{item.id}">{countLabel(item)}{#if weightTag(item.heavy ?? 0)}<span class="tag">{" · "}{weightTag(item.heavy ?? 0)}</span>{/if}{#if item.held}<span class="held-note"> {HELD_NOTE}</span>{/if}</li>
+        <li data-testid="sheet-item-{item.id}">{countLabel(item)}{#if weightTag(item.heavy ?? 0)}<span class="tag">{" · "}{weightTag(item.heavy ?? 0)}</span>{/if}{#if item.held}<span class="held-note"> {HELD_NOTE}</span>{/if}{#each lasting.filter((entry) => namesItem(entry.item, item.label)) as entry (entry.id)}<span class="tag" data-testid="sheet-item-{item.id}-lasting">{" · "}{entry.off ? "put away" : `${statName(entry.stat)} ${signedBy(entry.by)} while you use it`}</span>{/each}</li>
       {/each}
     </ul>
   {/if}

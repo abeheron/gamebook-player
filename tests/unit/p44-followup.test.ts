@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
+import { effectiveStat, namesItem } from "../../src/engine/armour";
 import { p44Character } from "../../src/engine/creation";
 import { loseOpen, takeRow, waysOnBlock } from "../../src/engine/items";
 import { startSession } from "../../src/engine/rules";
@@ -12,7 +13,7 @@ import { applyItemOverrides, OverrideError, parseItemOverrides } from "../../src
 import { readItems } from "../../src/format/read-items";
 import { boldRuns, draftToBook, itemLines, structurePages, type DraftBook } from "../../src/format/structure-book";
 import type { Book } from "../../src/format/types";
-import { LOSE_FIRST, LOSE_NOTE, LOSE_TITLE, loseLine } from "../../src/ui/items-wording";
+import { lastingTakeText, LOSE_FIRST, LOSE_NOTE, LOSE_TITLE, loseLine, takeLine } from "../../src/ui/items-wording";
 import { reasonString } from "../../src/ui/wording";
 
 const require = createRequire(import.meta.url);
@@ -247,5 +248,50 @@ describe("Follow-up 2: the either-or loss", () => {
     expect(waysOnBlock(demoSystem, toll, state)).toBeNull();
     const fed = { ...state, gold: 1 };
     expect(waysOnBlock(demoSystem, toll, fed)).toEqual({ kind: "lose" });
+  });
+});
+
+describe("Follow-up 2: a lasting change that starts with a Take (§85's shape)", () => {
+  // Original Salt Marsh wording, not from any published book.
+  const lines = [
+    "1.",
+    "The well is dark.",
+    "If you want to climb down, turn to 2.",
+    "2.",
+    "In the black water your hand closes on a smooth stone, and you take it with you. You have found a \u0002marsh-glim\u0003 which glows a murky green; deduct one Talent while using it.",
+    "Turn to 1.",
+  ];
+
+  it("puts the lasting step on the item's Take row, not on arrival", () => {
+    const book = draftToBook(draft(lines), demoSystem);
+    if (!book.ok) throw new Error(book.error);
+    const section = book.book.sections.find((entry) => entry.id === "2")!;
+    expect((section.enter?.effects ?? []).some((effect) => effect.op === "lasting")).toBe(false);
+    const row = (section.takes ?? []).find((take) => take.lasting);
+    expect(row?.required).toBe(true);
+    expect(row?.lasting).toMatchObject({ op: "lasting", stat: "talent", by: -1, endsAt: "manual" });
+  });
+
+  it("applies the penalty once, from the Take, with the live line and the row's line", () => {
+    const start = startSession(p44Book, demoSystem, p44Character(demoSystem));
+    const well = p44Book.sections.find((entry) => entry.takes?.some((take) => take.lasting))!;
+    const row = well.takes!.find((take) => take.lasting)!;
+    const session = { ...start, state: { ...start.state, sectionId: well.id } };
+    expect(session.state.lasting).toEqual([]);
+    expect(waysOnBlock(demoSystem, well, session.state)).toEqual({ kind: "take" });
+    const talent = effectiveStat(demoSystem, session.state, "talent");
+    const after = takeRow(session, p44Book, demoSystem, row.id);
+    expect(after.state.lasting.map((entry) => [entry.id, entry.by, entry.endsAt])).toEqual([[row.lasting!.id, -1, "manual"]]);
+    expect(effectiveStat(demoSystem, after.state, "talent")).toBe(talent - 1);
+    expect(waysOnBlock(demoSystem, well, after.state)).toBeNull();
+    const event = after.state.here!.events.find((entry) => entry.kind === "take");
+    expect(event).toMatchObject({ lasting: [talent, talent - 1] });
+    const lasting = { statName: "Talent", by: -1, label: row.lasting!.label };
+    expect(reasonString(takeLine(row.item, [0, 0], null, "take", { ...lasting, now: [talent, talent - 1] }))).toBe(
+      `You take the marsh-glim. Talent −1 while you use the marsh-glim: Talent ${talent} → ${talent - 1}.`,
+    );
+    expect(lastingTakeText(lasting)).toBe("Talent −1 while you use the marsh-glim.");
+    expect(namesItem("orb", "Orb of the dark")).toBe(true);
+    expect(namesItem("orb", "Sorbet")).toBe(false);
   });
 });

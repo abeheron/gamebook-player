@@ -103,7 +103,7 @@
       "id": "442",
       "title": "The marsh gate",
       "body": [
-        "Beyond the gate the paths split among the reeds: to the tinker's lean-to, to a fever-hut, to a flooded store, to the toll-plank over the creek, to a drowned chapel, and to the rope bridge."
+        "Beyond the gate the paths split among the reeds: to the tinker's lean-to, to a fever-hut, to a flooded store, to the toll-plank over the creek, to a drowned chapel, to the rope bridge, and down a sunken well."
       ],
       "choices": [
         {
@@ -135,6 +135,11 @@
           "id": "bridge",
           "label": "Head for the rope bridge",
           "to": "423"
+        },
+        {
+          "id": "well",
+          "label": "Climb down the sunken well",
+          "to": "427"
         },
         {
           "id": "quay",
@@ -516,6 +521,39 @@
           "id": "done",
           "label": "When you have finished here",
           "to": "441"
+        }
+      ]
+    },
+    {
+      "id": "427",
+      "title": "The sunken well",
+      "body": [
+        "You slither down the slimy rungs of the sunken well and land in black water up to your knees. Feeling about on the bottom, your fingers close on a smooth stone; as you lift it clear it begins to glow a murky green. It is a marsh-glim, and you keep it. It lights the shaft well enough, but the murky glow strains your eyes and you must lose one Talent while you use it. Turn to §442 to climb back up to the gate."
+      ],
+      "takes": [
+        {
+          "id": "glim",
+          "item": {
+            "id": "marsh-glim",
+            "label": "Marsh-glim"
+          },
+          "required": true,
+          "lasting": {
+            "op": "lasting",
+            "id": "marsh-glim-glow",
+            "stat": "talent",
+            "by": -1,
+            "endsAt": "manual",
+            "label": "while you use the marsh-glim",
+            "item": "marsh-glim"
+          }
+        }
+      ],
+      "choices": [
+        {
+          "id": "gate",
+          "label": "Climb back up to the gate",
+          "to": "442"
         }
       ]
     },
