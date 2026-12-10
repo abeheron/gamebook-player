@@ -39,6 +39,7 @@ describe("rules summary", () => {
       "pp. 10–11",
       "pp. 10–11",
       "pp. 10–11",
+      "pp. 10–11",
       "p. 11",
     ]);
     expect(combat?.lines.some((line) => line.text.startsWith("A fumble") && line.status === "not-yet")).toBe(true);
@@ -86,8 +87,20 @@ describe("rules summary", () => {
     expect(line("With Disadvantage")?.text).toContain("cancels them");
     expect(line("A two-handed weapon")).toMatchObject({ status: "in-app", page: "pp. 10–11" });
     expect(line("A two-handed weapon")?.text).toContain("first 6");
-    for (const start of ["A fumble", "Fighting unarmed"]) {
+    for (const start of ["A fumble", "A shield lowers"]) {
       expect(line(start)?.status).toBe("not-yet");
     }
+    // P44: the unarmed −1 is in the app.
+    expect(line("Fighting unarmed")).toMatchObject({ status: "in-app", page: "pp. 10–11" });
+  });
+});
+
+describe("P44 equipment lines", () => {
+  it("marks the heavy limit and treasure sales in the app, and skill bonuses not yet", () => {
+    const equipment = rulesSummary.find((section) => section.id === "equipment");
+    const line = (start: string) => equipment?.lines.find((entry) => entry.text.startsWith(start));
+    expect(line("Ordinary items")?.status).toBe("in-app");
+    expect(line("Treasure is sold")?.status).toBe("in-app");
+    expect(line("When several items")?.status).toBe("not-yet");
   });
 });

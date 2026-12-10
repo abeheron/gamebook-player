@@ -3170,3 +3170,57 @@ button.die {
   margin: 6px 0;
   font-size: 14px;
 }
+
+/* P44, dev mode: a thin dashed bar at the top of Read. */
+.dev-bar {
+  margin: 0 0 12px;
+  padding: 2px 10px;
+  border: 1px dashed var(--muted);
+  border-radius: 6px;
+  font: 13px var(--sans);
+  color: var(--muted);
+}
+.dev-bar .dev-open {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.dev-line {
+  color: var(--muted);
+}
+.section-room {
+  margin: 18px 0;
+  max-width: 64ch;
+}
+.section-room p {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+.section-room .btn {
+  min-height: 44px;
+}
+.ok-line {
+  color: var(--ok);
+}
+.flags-screen {
+  max-width: 72ch;
+}
+/* Follow-up 1: the Flagged problems list has its own style, with no height cap (the import review's list has one). */
+.flagged-list {
+  padding-left: 20px;
+}
+.flagged-list li {
+  margin-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+.flagged-list p {
+  margin: 0 0 2px;
+}
+.flag-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.flag-actions .btn {
+  min-height: 44px;
+}

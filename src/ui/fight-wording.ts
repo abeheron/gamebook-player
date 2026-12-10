@@ -186,6 +186,16 @@ function effectWords(effect: Effect, system: SystemDef, woundStat: string): stri
       return `restore ${statLabel(system, effect.stat)} to its maximum`;
     case "lasting":
       return `${effect.by < 0 ? "lose" : "gain"} ${Math.abs(effect.by)} ${statLabel(system, effect.stat)} ${effect.label}`;
+    case "loseWeapon":
+      return "lose your weapon";
+    case "wear":
+      return `wear ${effect.kind} armour`;
+    case "addShield":
+      return "take a shield";
+    case "adjustMax":
+      return `${effect.by < 0 ? "lose" : "gain"} ${Math.abs(effect.by)} maximum ${statLabel(system, effect.stat)}`;
+    case "meal":
+      return "eat a ration";
     default: {
       const unreachable: never = effect;
       return String(unreachable);

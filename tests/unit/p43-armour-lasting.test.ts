@@ -332,7 +332,7 @@ describe("P43 saves", () => {
     const older = structuredClone(at) as unknown as { state: Record<string, unknown>; undo: Record<string, unknown>[] };
     for (const state of [older.state, ...older.undo]) for (const key of ["armour", "lasting", "paid", "cast", "series"]) delete state[key];
     const saved = migrateSave({ version: 12, savedAt: "2026-12-07T00:00:00.000Z", session: older, bookmarks: [] }, demoSystem, p43Book);
-    expect(SAVE_VERSION).toBe(13);
+    expect(SAVE_VERSION).toBe(14);
     expect(saved?.session.state).toMatchObject({ armour: null, lasting: [], paid: null, cast: null, series: null });
     expect(canRestore(saved?.session, p43Book, demoSystem)).toBe(true);
     expect(canRestore(older, p43Book, demoSystem)).toBe(false);

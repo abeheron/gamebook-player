@@ -1,0 +1,26 @@
+443.
+The eel-catcher's shed is empty except for two things; an old **cork float** and a jar of **marsh
+honey** (which restores one Vitality when eaten).
+You take the items and go back to the jetty.
+Turn to 444.
+444.
+You may take the **gutting knife** if you want; the eel-catcher will not miss it.
+Turn to 445.
+445.
+'Did you find my **cork float**?' asks the eel-catcher. You hand it back (cross the **cork float** off your Equipment List).
+Turn to 446.
+446.
+A heron's nest sits on the post. To look for the path you will need a light; either a **lantern** or a **glow-jar**.
+If you have neither of them, turn to 447.
+If you have a glow-jar or a lantern, turn to 448.
+447.
+The old ferryman hands you a **tin whistle** and points the way along the dyke.
+Turn to 448.
+448.
+At the end of the jetty, tied to a post, you find a **silver eel
+(treasure, 12gp)**, half buried in the mud.
+Turn to 449.
+449.
+The eel-catcher looks hungry.
+If you have some **marsh honey** and want to share it, turn to 443.
+If you have not got any, or don't want to share it, turn to 447.

@@ -347,8 +347,8 @@ describe("P42 saves", () => {
     const older = structuredClone(at) as unknown as { state: { changed: Record<string, unknown> }; undo: unknown[] };
     delete older.state.changed.vitality;
     const saved = migrateSave({ version: 11, savedAt: "2026-12-07T00:00:00.000Z", session: older, bookmarks: [] }, demoSystem, p42Book);
-    expect(SAVE_VERSION).toBe(13);
-    expect(saved?.version).toBe(13);
+    expect(SAVE_VERSION).toBe(14);
+    expect(saved?.version).toBe(14);
     expect(saved?.session.state.changed).toMatchObject({ talent: -6, vitality: 0 });
     expect(canRestore(saved?.session, p42Book, demoSystem)).toBe(true);
     const current = migrateSave({ version: 12, savedAt: "2026-12-07T00:00:00.000Z", session: at, bookmarks: [] }, demoSystem, p42Book);

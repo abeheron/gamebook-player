@@ -2,8 +2,10 @@
   import type { ArmourKind, GameState, SystemDef } from "../format/types";
   import TickBox from "./TickBox.svelte";
   import Reason from "./Reason.svelte";
-  import { ARMOUR_KINDS, ARMOUR_LABEL, ARMOUR_RATING, effectiveStat, lastingOn } from "../engine/armour";
+  import { ARMOUR_KINDS, ARMOUR_LABEL, ARMOUR_RATING, effectiveStat, lastingOn, namesItem } from "../engine/armour";
   import { armourRow, lastingName, lastingWhen, tickText, weaponSummary } from "./wording";
+  import { countLabel, heavyCount, heavyLimit, treasureHeld, weaponInUse } from "../engine/items";
+  import { heavyLine, HELD_NOTE, treasureLine, weightTag } from "./items-wording";
 
   let {
     system,
@@ -13,7 +15,10 @@
     onArmour,
     armourLocked = "",
     onLasting,
+    onUseWeapon,
   }: {
+    /** P44: another weapon on the sheet becomes the one in use. */
+    onUseWeapon?: (id: string) => void;
     /** P43, Full sheet: sets the armour worn. */
     onArmour?: (kind: ArmourKind | null) => void;
     /** P43: why the armour can't change now. Empty when it can. */
@@ -26,6 +31,10 @@
     /** P40: boxes that can be ticked more than once. Only these show a count. */
     multi?: ReadonlySet<string>;
   } = $props();
+
+  const treasure = $derived(treasureHeld(state));
+  const plainItems = $derived(state.items.filter((item) => item.treasure === undefined && !item.weapon));
+  const spareWeapons = $derived(state.items.filter((item) => item.weapon && item.id !== state.wielding));
 
   function skillLabel(id: string): string {
     return system.skills.find((skill) => skill.id === id)?.label ?? id;
@@ -99,7 +108,19 @@
     </ul>
   {/if}
   <h2>Weapon</h2>
-  <p data-testid="sheet-weapon">{weaponSummary(state.weapon, state.shield)}</p>
+  <p data-testid="sheet-weapon">{weaponInUse(state) ? `${weaponInUse(state)}${state.wielding ? ` (${weaponSummary(state.weapon, false).toLowerCase()})` : ""}${state.shield ? " + shield" : ""}` : weaponSummary(null, state.shield)}</p>
+  {#if spareWeapons.length > 0}
+    <ul class="plain spare-weapons" data-testid="sheet-spare-weapons">
+      {#each spareWeapons as item (item.id)}
+        <li data-testid="sheet-spare-{item.id}">
+          <span>{item.label}</span>
+          {#if onUseWeapon}
+            <button type="button" class="btn ghost use-weapon" data-testid="use-weapon-{item.id}" onclick={() => onUseWeapon?.(item.id)}>Use this weapon</button>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  {/if}
   <h2>Armour</h2>
   {#if armour}
     <p data-testid="sheet-armour"><Reason reason={armourRow(ARMOUR_LABEL[armour.kind], armour.left, ARMOUR_RATING[armour.kind])} /></p>
@@ -135,14 +156,21 @@
   <h2>Coin pouch</h2>
   <p data-testid="sheet-gold">{state.gold} gp</p>
   <h2>Items</h2>
-  {#if state.items.length === 0}
+  <p class="heavy-count" data-testid="sheet-heavy"><Reason reason={heavyLine(heavyCount(state), heavyLimit(system, state))} /></p>
+  {#if plainItems.length === 0}
     <p>None.</p>
   {:else}
     <ul class="plain">
-      {#each state.items as item (item.id)}
-        <li data-testid="sheet-item-{item.id}">{item.label}</li>
+      {#each plainItems as item (item.id)}
+        <li data-testid="sheet-item-{item.id}">{countLabel(item)}{#if weightTag(item.heavy ?? 0)}<span class="tag">{" · "}{weightTag(item.heavy ?? 0)}</span>{/if}{#if item.held}<span class="held-note"> {HELD_NOTE}</span>{/if}{#each lasting.filter((entry) => namesItem(entry.item, item.label)) as entry (entry.id)}<span class="tag" data-testid="sheet-item-{item.id}-lasting">{" · "}{entry.off ? "put away" : `${statName(entry.stat)} ${signedBy(entry.by)} while you use it`}</span>{/each}</li>
       {/each}
     </ul>
+  {/if}
+  {#if treasure.length > 0}
+    <p data-testid="sheet-treasure">{treasureLine(treasure)}</p>
+  {/if}
+  {#if state.drops.length > 0}
+    <p class="note" data-testid="sheet-dropped">Dropped: {state.drops.map((drop) => drop.item.label).join(", ")}</p>
   {/if}
   <h2>Keywords</h2>
   {#if state.keywords.length === 0}
@@ -194,6 +222,20 @@
     min-height: 44px;
     align-self: flex-start;
     margin-top: 4px;
+  }
+  .spare-weapons li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .use-weapon {
+    min-height: 44px;
+  }
+  .tag,
+  .held-note {
+    color: var(--muted);
+    font-size: 13px;
   }
   .armour-seg {
     flex-wrap: wrap;

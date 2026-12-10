@@ -1,6 +1,8 @@
 import type { Armour, ArmourKind, KeywordBonus, LastingNow, NamedValue, SkillRank, SystemDef, TestDef } from "../format/types";
 import { skillAdjustment } from "./skills";
 import { armourPenalty, effectiveStat } from "./armour";
+import { heavyCount } from "./items";
+import type { GameState } from "../format/types";
 
 /** The parts of the state a target reads. P43: armour worn and lasting changes too. */
 export type TargetState = {
@@ -9,6 +11,11 @@ export type TargetState = {
   keywords: readonly NamedValue[];
   armour?: Armour | null;
   lasting?: readonly LastingNow[];
+  /** P44: the sheet's heavy things, for a test with a modifier per heavy item. */
+  items?: GameState["items"];
+  weapon?: GameState["weapon"];
+  wielding?: GameState["wielding"];
+  shield?: boolean;
 };
 
 /**
@@ -62,12 +69,14 @@ export interface TargetParts {
   keywords: KeywordBonus[];
   /** P43: worn armour's penalty on Stealth, Swimming and Climbing, its full rating. Null when none applies. */
   armour: { kind: ArmourKind; penalty: number } | null;
+  /** P44: heavy items carried and the modifier for each (§489's shape). Null when the test has none. */
+  heavy: { count: number; per: number } | null;
   target: number;
 }
 
 /** Every term of the target. Bonuses from several keywords add together, with no cap (P38). */
 export function targetParts(
-  test: Pick<TestDef, "stat" | "skill" | "skills" | "keywordBonuses" | "modifier">,
+  test: Pick<TestDef, "stat" | "skill" | "skills" | "keywordBonuses" | "modifier" | "perHeavy">,
   state: TargetState,
   system: SystemDef,
   pick?: string,
@@ -80,12 +89,13 @@ export function targetParts(
   const modifier = test.modifier ?? 0;
   const penalty = armourPenalty(state.armour, skill);
   const armour = penalty > 0 && state.armour ? { kind: state.armour.kind, penalty } : null;
-  const target = stat + modifier + skillBonus + keywords.reduce((sum, bonus) => sum + bonus.amount, 0) - penalty;
-  return { stat, modifier, skill, skillBonus, keywords, armour, target };
+  const heavy = test.perHeavy && state.items ? { count: heavyCount({ armour: null, shield: false, weapon: null, wielding: null, ...state } as GameState), per: test.perHeavy } : null;
+  const target = stat + modifier + skillBonus + keywords.reduce((sum, bonus) => sum + bonus.amount, 0) - penalty + (heavy ? heavy.count * heavy.per : 0);
+  return { stat, modifier, skill, skillBonus, keywords, armour, heavy, target };
 }
 
 export function testTarget(
-  test: Pick<TestDef, "stat" | "skill" | "skills" | "keywordBonuses" | "modifier">,
+  test: Pick<TestDef, "stat" | "skill" | "skills" | "keywordBonuses" | "modifier" | "perHeavy">,
   state: TargetState,
   system: SystemDef,
   pick?: string,

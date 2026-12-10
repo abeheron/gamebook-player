@@ -25,8 +25,17 @@ if (wanted("salt-marsh-p39.pdf")) await writePdf("salt-marsh-p39.pdf", "The Salt
 // P43: an original draft with armour damaged on arrival (§400), a Wound armour can ignore (§401), Pay here (§403),
 // a repair offer (§404), a restore to the maximum (§405), a lasting loss (§406), Wound hooks (§408, §409) and a
 // test taken twice (§413).
-for (const name of ["salt-marsh-p40", "salt-marsh-p40-unsure", "salt-marsh-p41", "salt-marsh-p42", "salt-marsh-p43"]) {
+// P44: an original draft with a shop that buys treasure (§415), a find (§416), a gift (§417), an item route and its
+// negative (§418), rations ruined on arrival (§421) and a ration eaten (§422).
+for (const name of ["salt-marsh-p40", "salt-marsh-p40-unsure", "salt-marsh-p41", "salt-marsh-p42", "salt-marsh-p43", "salt-marsh-p44"]) {
   if (wanted(`${name}.pdf`)) await writePdf(`${name}.pdf`, "The Salt Marsh Draft", withStubs(readFileSync(resolve(root, `${name}.txt`), "utf8").split("\f")));
+}
+// Follow-up 1: an original draft whose item names are bold (written **so** in the text), one bold name split across
+// two lines (§443) and one across a page (§448), with a gift by "You take the items", a find, a loss after a question,
+// a neither route and a route that is always open.
+if (wanted("salt-marsh-fu1.pdf")) {
+  const [before = "", after = ""] = readFileSync(resolve(root, "salt-marsh-fu1.txt"), "utf8").split(/(?<=\*\*silver eel)\n/);
+  await writePdf("salt-marsh-fu1.pdf", "The Salt Marsh Draft", withStubs([before, after]), true);
 }
 
 /**
@@ -47,11 +56,13 @@ function withStubs(texts: string[]): string[] {
   return [...stubs(1, first - 1), ...texts, ...stubs(first + 1, last)];
 }
 
-async function writePdf(name: string, title: string, texts: string[]): Promise<void> {
+async function writePdf(name: string, title: string, texts: string[], boldMarks = false): Promise<void> {
   const pdf = await PDFDocument.create();
   pdf.setTitle(title);
   pdf.setAuthor("Original sample");
   const font = await pdf.embedFont(StandardFonts.Helvetica);
+  const boldFont = boldMarks ? await pdf.embedFont(StandardFonts.HelveticaBold) : font;
+  let bold = false;
   for (const pageText of texts) {
     const page = pdf.addPage([612, 792]);
     let y = 740;
@@ -59,6 +70,23 @@ async function writePdf(name: string, title: string, texts: string[]): Promise<v
       const text = line.trim();
       if (!text) {
         y -= 16;
+        continue;
+      }
+      if (boldMarks) {
+        // Word by word, so a **bold** run is its own text item; the bold state carries over lines and pages.
+        let x = 72;
+        const size = /^\d{1,4}\.$/.test(text) ? 16 : 12;
+        for (const word of text.split(" ")) {
+          word.split("**").forEach((piece, index) => {
+            if (index > 0) bold = !bold;
+            if (!piece) return;
+            const face = bold ? boldFont : font;
+            page.drawText(piece, { x: size === 16 ? (612 - face.widthOfTextAtSize(piece, size)) / 2 : x, y, size, font: face });
+            x += face.widthOfTextAtSize(piece, size);
+          });
+          x += font.widthOfTextAtSize(" ", size);
+        }
+        y -= 22;
         continue;
       }
       const size = /^\d{1,4}\.$/.test(text) ? 16 : 12;

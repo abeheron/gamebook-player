@@ -93,7 +93,7 @@ describe("save migration", () => {
     );
     expect(saved?.bookmarks).toEqual(["2"]);
     expect(migrateSave({ version: 3, savedAt: "2026-11-09T00:00:00.000Z", session, bookmarks: ["99"] }, demoSystem, demoBook)).toBeNull();
-    expect(migrateSave({ version: 14, savedAt: "2026-11-09T00:00:00.000Z", session, bookmarks: [] }, demoSystem, demoBook)).toBeNull();
+    expect(migrateSave({ version: 15, savedAt: "2026-11-09T00:00:00.000Z", session, bookmarks: [] }, demoSystem, demoBook)).toBeNull();
     expect(migrateSave({ version: 1, session }, demoSystem, demoBook)).toBeNull();
   });
 
@@ -229,9 +229,13 @@ describe("save migration", () => {
 
     const missing = legacy(session);
     expect(canRestore(missing, demoBook, demoSystem)).toBe(false);
+    // P44: a shield stays when the weapon is lost or another weapon is used, so it no longer needs a one-handed weapon.
     const shielded = structuredClone(session);
     shielded.state.shield = true;
-    expect(canRestore(shielded, demoBook, demoSystem)).toBe(false);
+    expect(canRestore(shielded, demoBook, demoSystem)).toBe(true);
+    const unknownWielded = structuredClone(session);
+    unknownWielded.state.wielding = "spear";
+    expect(canRestore(unknownWielded, demoBook, demoSystem)).toBe(false);
     const oddWeapon = structuredClone(session) as unknown as { state: { weapon: string } };
     oddWeapon.state.weapon = "bow";
     expect(canRestore(oddWeapon, demoBook, demoSystem)).toBe(false);

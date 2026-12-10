@@ -133,7 +133,8 @@ export function itemId(label: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 40);
-  return /[^s]s$/.test(slug) ? slug.slice(0, -1) : slug || "item";
+  // "Eel pies" → eel-pie; a name with "of" keeps its last word whole ("cask of the reeds").
+  return /[^s]s$/.test(slug) && !/-of-/.test(slug) ? slug.slice(0, -1) : slug || "item";
 }
 
 /** "eel trap, net and float and the reed whistle" → four names; a name may hold "and" before the last one. */

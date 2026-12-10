@@ -1,5 +1,6 @@
 <script lang="ts">
   import { convertBytes } from "../format/extract-book";
+  import { applyItemOverrides, parseItemOverrides } from "../format/item-overrides";
   import { exploredLabel, sectionCount } from "../format/import-book";
   import { prepareBrowserPdf } from "../format/pdf-browser";
   import { draftToBook, isManual, sectionsToCheck, type DraftBook } from "../format/structure-book";
@@ -75,7 +76,14 @@
     busy = false;
   }
 
-  async function importFile(file: File): Promise<void> {
+  /** Follow-up 2: a book file, and an item override file (.json) picked or dropped beside it. */
+  function importFiles(list: FileList | null | undefined): void {
+    const files = [...(list ?? [])];
+    const book = files.find((entry) => !/\.json$/i.test(entry.name));
+    if (book) void importFile(book, files.find((entry) => /\.json$/i.test(entry.name)));
+  }
+
+  async function importFile(file: File, overridesFile?: File): Promise<void> {
     if (busy) return;
     busy = true;
     draft = null;
@@ -105,11 +113,22 @@
       stop(result.step, result.error);
       return;
     }
+    let applied = "";
+    if (overridesFile) {
+      try {
+        const done = applyItemOverrides(result.draft, parseItemOverrides(JSON.parse(await overridesFile.text())));
+        const count = Object.keys(done.changed).length;
+        applied = ` Item overrides changed ${count} ${count === 1 ? "section" : "sections"}${done.missing.length > 0 ? `; not in this book: §${done.missing.join(", §")}` : ""}.`;
+      } catch (error) {
+        stop(3, `The item override file could not be used: ${error instanceof SyntaxError ? "it is not valid JSON." : error instanceof Error ? error.message : "unknown error."}`);
+        return;
+      }
+    }
     steps = labels.map((_, index) => (index < 3 ? "ok" : "wait"));
     draft = result.draft;
     focus = Math.max(0, result.draft.sections.findIndex((section) => isManual(section)));
     reviewKey += 1;
-    message = "Review and correct.";
+    message = `Review and correct.${applied}`;
     busy = false;
   }
 
@@ -148,8 +167,7 @@
 
   function onDrop(event: DragEvent): void {
     event.preventDefault();
-    const file = event.dataTransfer?.files[0];
-    if (file) void importFile(file);
+    importFiles(event.dataTransfer?.files);
   }
 </script>
 
@@ -259,15 +277,15 @@
             bind:this={picker}
             data-testid="import-input"
             type="file"
-            accept=".pdf,.epub,application/pdf,application/epub+zip"
+            accept=".pdf,.epub,.json,application/pdf,application/epub+zip,application/json"
+            multiple
             onchange={(event) => {
-              const file = event.currentTarget.files?.[0];
-              if (file) void importFile(file);
+              importFiles(event.currentTarget.files);
               event.currentTarget.value = "";
             }}
           />
         </div>
-        <p class="note">A PDF or EPUB is converted on this device, then you review the result before it is added.</p>
+        <p class="note">A PDF or EPUB is converted on this device, then you review the result before it is added. Pick an item override file (.json) with the book to apply it.</p>
       </aside>
     </div>
   {/if}

@@ -1,7 +1,8 @@
 import type { Book, Choice, CombatDef, Condition, Effect, FightEdge, KeywordBonus, Offer, Section, SectionEnter, SeriesTest, SystemDef, TestBranch, TestDef, WoundHook } from "./types";
 import { arrivalExtras, edgeUnlessTest, lastingStep, offersIn, seriesTest, unlessTestLasting, WOUND_TURN, woundTest } from "./read-armour";
-import { ARMOUR_SKILLS } from "../engine/armour";
+import { ARMOUR_SKILLS, namesItem } from "../engine/armour";
 import { BookValidationError, sectionDestinations, validateBook } from "./validate";
+import { readItems, type ItemReading } from "./read-items";
 import { AMOUNT, amountValue, arrivalSteps, byHandStep, goldGate, INSTEAD_PRICE, itemId, RESULT_DRAIN, RESULT_GOLD } from "./read-gold";
 
 export interface SourcePage {
@@ -69,6 +70,8 @@ export interface DraftMore {
   onWound?: WoundHook;
   series?: SeriesTest;
   castInstead?: { spell: string; label: string };
+  /** P44: what the item reader read. */
+  items?: ItemReading;
   /** For the converter report: what was read, by printed wording. */
   read?: string[];
 }
@@ -395,22 +398,51 @@ export function structurePages(
   meta: { title: string; author: string; source: BookFileKind },
   system: SystemDef,
 ): DraftBook {
-  const raws: { number: string; lines: string[]; pageIndex: number }[] = [];
-  let current: { number: string; lines: string[]; pageIndex: number } | null = null;
+  const raws: { number: string; lines: string[]; pageIndex: number; bold: string[] }[] = [];
+  let current: { number: string; lines: string[]; pageIndex: number; bold: string[] } | null = null;
   let previous = "";
+  // Follow-up 1: bold runs, joined when one ends a line and the next starts the next line (or page).
+  let open: string | null = null;
+  let endedLine = false;
+  const plainPages: SourcePage[] = [];
   pages.forEach((page, pageIndex) => {
-    for (const line of page.text.split(/\n/)) {
+    const plain: string[] = [];
+    for (const marked of page.text.split(/\n/)) {
+      const runs = boldRuns(marked);
+      const line = runs.text;
+      plain.push(line);
       const header = HEADER.exec(line.trim());
       const wrapped = /\bturn(?: to)?$/i.test(previous);
       if (line.trim()) previous = line.trim();
       if (header?.[1] && !wrapped) {
-        current = { number: header[1], lines: [], pageIndex };
+        if (open !== null) current?.bold.push(open);
+        open = null;
+        endedLine = false;
+        current = { number: header[1], lines: [], pageIndex, bold: [] };
         raws.push(current);
         continue;
       }
       current?.lines.push(line);
+      // Blank lines and bare page numbers do not break a run that goes on over the page.
+      if (!line.trim() || /^\d+$/.test(line.trim())) continue;
+      runs.runs.forEach((run, index) => {
+        const joins = index === 0 && run.start && endedLine && open !== null;
+        if (open !== null && !joins) current?.bold.push(open);
+        open = joins ? `${open} ${run.text}` : run.text;
+        if (!(index === runs.runs.length - 1 && run.end)) {
+          current?.bold.push(open);
+          open = null;
+        }
+      });
+      if (runs.runs.length === 0 && open !== null) {
+        current?.bold.push(open);
+        open = null;
+      }
+      endedLine = open !== null;
     }
+    plainPages.push({ ref: page.ref, text: plain.join("\n") });
   });
+  if (open !== null) (current as { bold: string[] } | null)?.bold.push(open);
   const sections = raws.map((raw) => parseSection(raw, system));
   const keywords: string[] = [];
   for (const raw of raws) {
@@ -428,10 +460,28 @@ export function structurePages(
     title: clean(meta.title, 120) || "Imported book",
     author: clean(meta.author, 120) || "Unknown",
     source: meta.source,
-    pages: pages.map((page) => ({ ref: page.ref, text: page.text })),
+    pages: plainPages,
     sections,
     keywords,
   };
+}
+
+/**
+ * Follow-up 1: a line's bold runs (marked by the PDF reader) and the line without the marks. `start` and `end`
+ * say whether the run touches the line's start or end, so a run can be joined across lines.
+ */
+export function boldRuns(marked: string): { text: string; runs: { text: string; start: boolean; end: boolean }[] } {
+  if (!/[\u0002\u0003]/.test(marked)) return { text: marked, runs: [] };
+  const runs: { text: string; start: boolean; end: boolean }[] = [];
+  const text = marked.replace(/[\u0002\u0003]/g, "");
+  for (const match of marked.matchAll(/\u0002([^\u0003]*)\u0003?/g)) {
+    const run = match[1]?.replace(/\s+/g, " ").trim() ?? "";
+    if (!run) continue;
+    const before = marked.slice(0, match.index).replace(/[\u0002\u0003]/g, "");
+    const after = marked.slice((match.index ?? 0) + match[0].length).replace(/[\u0002\u0003]/g, "");
+    runs.push({ text: run, start: before.trim() === "", end: after.trim() === "" });
+  }
+  return { text, runs };
 }
 
 export function countDraft(draft: DraftBook): ConvertCounts {
@@ -680,7 +730,10 @@ function goldSummary(section: DraftSection): string {
   result("pass", section.passEffects);
   result("fail", section.failEffects);
   const items = section.enterSteps.filter((step) => step.kind === "addItem" || step.kind === "removeItem");
+  // Follow-up 1: an Advantage item that became a Take row keeps its note in the report.
+  const rowAdvantage = (section.more?.items?.takes ?? []).some((take) => take.advantage);
   if (parts.length > 0 && items.length > 0) parts.push(`items ${items.map((step) => (step.kind === "addItem" ? "+" : "−")).join("")}${items.some((step) => step.advantage) ? " (Advantage note)" : ""}`);
+  else if (parts.length > 0 && rowAdvantage) parts.push("Take row (Advantage note)");
   return parts.join(", ");
 }
 
@@ -730,6 +783,14 @@ export function draftToBook(draft: DraftBook, system: SystemDef): BuiltBook {
     const built = buildSection(section, system);
     if (!built.ok) return built;
     sections.push(built.section);
+  }
+  // P44: a retrieval section that names the heavy find: drops are picked up from the section where that find is.
+  for (const section of sections) {
+    if (!section.pickUp) continue;
+    const passage = section.body.join(" ");
+    const named = /\bto pick up the (\w+)/i.exec(passage)?.[1]?.toLowerCase();
+    const from = named ? sections.filter((other) => (other.takes ?? []).some((take) => take.item.label.toLowerCase().includes(named))).map((other) => other.id) : [];
+    if (from.length > 0) section.pickUp = from;
   }
   const ids = new Set(sections.map((section) => section.id));
   if (ids.size !== sections.length) {
@@ -924,7 +985,7 @@ export function bookSlug(title: string): string {
 }
 
 function parseSection(
-  raw: { number: string; lines: string[]; pageIndex: number },
+  raw: { number: string; lines: string[]; pageIndex: number; bold?: string[] },
   system: SystemDef,
 ): DraftSection {
   const flags: string[] = [];
@@ -1423,7 +1484,97 @@ function parseSection(
     checked: false,
   };
   readMore(draft, units, skip, sawFight && fights === 1 ? fightIndex : -1, system);
+  readItemShapes(draft, raw.bold ?? []);
   return draft;
+}
+
+/** P44: one convert:check line per item feature, section numbers only. Unsure readings are their own line. */
+export function itemLines(draft: DraftBook): [string, string[]][] {
+  const lines: Record<string, string[]> = {};
+  const order = [
+    "shops (Buy rows)",
+    "treasure sold",
+    "optional finds (Take rows)",
+    "items given, required Take",
+    "items given by hand, dragged with a rope (listed apart)",
+    "items given, unsure (you find, no take)",
+    "items lost on arrival",
+    "item routes, wired",
+    "rations eaten",
+    "meal or lose Talent",
+    "weapon lost",
+    "forced unarmed fight",
+    "test modifier per heavy item with margin loss",
+    "bow or spell before a fight",
+    "rope exception",
+    "pick up again",
+    "spell items not read (listed, not wired)",
+  ];
+  for (const label of order) lines[label] = [];
+  const add = (label: string, number: string) => lines[label]?.push(number);
+  for (const section of draft.sections) {
+    const items = section.more?.items;
+    const number = section.number;
+    // Items the P41 reader already gives beside a gold step count as given too.
+    // An item added beside a gold step counts as given; a spell or scroll added that way is not an item row.
+    const added = section.enterSteps.some((step) => step.kind === "addItem" && !/\b(?:spell|scroll)\b/i.test(step.label));
+    if (!items) {
+      if (added) add("items given, required Take", number);
+      continue;
+    }
+    if (items.buys.length > 0) add("shops (Buy rows)", number);
+    if (items.sells) add("treasure sold", number);
+    if (items.takes.some((take) => !take.required)) add("optional finds (Take rows)", number);
+    const required = items.takes.filter((take) => take.required);
+    // §107's shape: a heavy gift dragged with a rope and handed on is wired by hand, and listed apart.
+    if (required.length > 0 && required.every((take) => take.item.drag)) add("items given by hand, dragged with a rope (listed apart)", number);
+    else if (required.length > 0 || added) add("items given, required Take", number);
+    if (items.probable) add("items given, unsure (you find, no take)", number);
+    if (items.losses.length > 0 || items.loseEither || section.enterSteps.some((step) => step.kind === "removeItem")) add("items lost on arrival", number);
+    if (items.routes.length > 0 || items.obstacle) add("item routes, wired", number);
+    if (items.eat) add("rations eaten", number);
+    if (items.meal) add("meal or lose Talent", number);
+    if (items.weaponLost) add("weapon lost", number);
+    if (items.unarmed) add("forced unarmed fight", number);
+    if (items.perHeavy) add("test modifier per heavy item with margin loss", number);
+    if (items.obstacle) add("bow or spell before a fight", number);
+    if (items.rope) add("rope exception", number);
+    if (items.pickUp) add("pick up again", number);
+    if (items.spells) add("spell items not read (listed, not wired)", number);
+  }
+  return order.map((label) => [label, lines[label] ?? []]);
+}
+
+/**
+ * P44: items, by sentence shape (see read-items.ts). A test with a modifier per heavy item (§489's shape), a
+ * bow-or-spell obstacle before a fight (§563's) and a meal on arrival (§490's) are wired, so their flags and
+ * the Talent step Not applied yet go.
+ */
+function readItemShapes(section: DraftSection, bold: readonly string[] = []): void {
+  const items = readItems(section.passage, section.choices, bold);
+
+  const any =
+    items.buys.length || items.sells || items.takes.length || items.losses.length || items.loseEither || items.routes.length || items.eat || items.meal || items.weaponLost || items.unarmed || items.perHeavy || items.obstacle || items.pickUp || items.spells;
+  if (!any) return;
+  // Losses the P41 reader already wires beside a gold step stay as they are; gifts it wires become Take rows.
+  if (section.enterSteps.some((step) => step.kind === "removeItem")) items.losses = [];
+  if (items.takes.length > 0) section.enterSteps = section.enterSteps.filter((step) => step.kind !== "addItem" || !items.takes.some((take) => take.item.id === itemId(step.label.trim())));
+  // Eat here restores the Vitality, so a restore read from the same sentence is not taken on arrival too.
+  if (items.eat) {
+    section.enterSteps = section.enterSteps.filter((step) => !(step.kind === "vitality" && (stepAmount(step.amount) ?? 0) > 0));
+    delete section.plainVitality;
+  }
+  section.more = { ...(section.more ?? {}), items };
+  if (items.perHeavy) dropFlags(section, FLAG.testModifier, FLAG.failExtra);
+  if (items.obstacle && section.sawFight) {
+    dropFlags(section, FLAG.noWin, FLAG.noPass, FLAG.noFail, FLAG.mixedExits);
+    section.testLabel = "";
+    section.passTo = "";
+    section.failTo = "";
+    section.passEffects = [];
+    section.failEffects = [];
+  }
+  if (items.meal && section.byHand?.kind === "case") delete section.byHand;
 }
 
 function dropFlags(section: DraftSection, ...drop: string[]): void {
@@ -2197,6 +2348,66 @@ function destinations(section: DraftSection): string[] {
 }
 
 function buildSection(section: DraftSection, system: SystemDef): { ok: true; section: Section } | { ok: false; step: 5; error: string } {
+  const built = buildPlainSection(section, system);
+  const items = section.more?.items;
+  if (!built.ok || !items || built.section.manual || built.section.backMatter) return built;
+  // Follow-up 1: an ending keeps its shop, its sale and its gifts (§573's shape); it has no ways on to gate.
+  if (built.section.ending) return { ok: true, section: withItems(built.section, { ...items, routes: [], losses: [], meal: false, weaponLost: false, unarmed: false, perHeavy: false, obstacle: null, loseEither: null }) };
+  return { ok: true, section: withItems(built.section, items) };
+}
+
+/** P44: what the item reader read, on a built section. Choices, tests and fights keep their own steps. */
+function withItems(built: Section, items: ItemReading): Section {
+  const section: Section = { ...built };
+  if (items.takes.length > 0) section.takes = items.takes.slice(0, 12);
+  // Follow-up 2: a change that lasts while an item is used starts with that item's Take, not on arrival (§85).
+  const lasting = (section.enter?.effects ?? []).find((effect) => effect.op === "lasting" && effect.endsAt === "manual" && effect.item);
+  if (lasting?.op === "lasting" && section.takes) {
+    const named = lasting.item ?? "";
+    const row = section.takes.find((take) => namesItem(named, take.item.label));
+    if (row) {
+      section.takes = section.takes.map((take) => (take === row ? { ...take, lasting } : take));
+      const effects = (section.enter?.effects ?? []).filter((effect) => effect !== lasting);
+      const { effects: _gone, ...rest } = section.enter ?? {};
+      section.enter = effects.length > 0 ? { ...rest, effects } : Object.keys(rest).length > 0 ? rest : undefined;
+      if (section.enter === undefined) delete section.enter;
+    }
+  }
+  if (items.sells) section.sells = true;
+  if (items.eat) section.eat = true;
+  if (items.pickUp) section.pickUp = [section.id];
+  if (items.buys.length > 0) {
+    const offers = [...(section.offers ?? [])];
+    for (const offer of items.buys) if (!offers.some((entry) => entry.id === offer.id)) offers.push(offer);
+    section.offers = offers.slice(0, 12);
+  }
+  const arrival: Effect[] = [...items.losses, ...(items.meal ? [{ op: "meal" as const, item: "ration", stat: "talent", by: -1 }] : []), ...(items.weaponLost ? [{ op: "loseWeapon" as const }] : [])];
+  if (arrival.length > 0) {
+    const effects = [...(section.enter?.effects ?? []), ...arrival].slice(0, 8);
+    section.enter = { ...(section.enter ?? {}), effects };
+  }
+  if (items.loseEither) {
+    const options = items.loseEither.map((label, index) => ({
+      id: `lose${index + 1}`,
+      label: label.charAt(0).toUpperCase() + label.slice(1),
+      effect: /\bgold\b/i.test(label) ? ({ op: "adjustGold", by: -1 } as const) : ({ op: "removeItem", id: /\brations?\b/i.test(label) ? "ration" : itemId(label), amount: 1 } as const),
+    }));
+    section.loseOne = { options };
+  }
+  if (items.routes.length > 0 && section.choices) {
+    section.choices = section.choices.map((choice) => {
+      const route = items.routes.find((entry) => entry.to === choice.to);
+      if (!route || choice.test) return choice;
+      return { ...choice, when: choice.when ? { op: "all", conditions: [choice.when, route.when] } : route.when };
+    });
+  }
+  if (items.unarmed && section.combat) section.combat = { ...section.combat, unarmed: true };
+  if (items.perHeavy && section.test) section.test = { ...section.test, perHeavy: -1, marginLoss: "vitality" };
+  if (items.obstacle && section.combat) section.obstacle = items.obstacle;
+  return section;
+}
+
+function buildPlainSection(section: DraftSection, system: SystemDef): { ok: true; section: Section } | { ok: false; step: 5; error: string } {
   const number = section.number.trim();
   const body = passageBody(section.passage);
   if (!body) return { ok: false, step: 5, error: `Section ${number || "?"} needs a passage.` };

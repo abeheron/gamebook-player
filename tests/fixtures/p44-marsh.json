@@ -1,0 +1,866 @@
+{
+  "id": "p44-marsh",
+  "title": "The Salt Marsh",
+  "author": "Gamebook Player sample",
+  "rights": "Original sample text written for this repository. It is not a published gamebook, and this repository has no chosen license for it.",
+  "system": "gnat-demo",
+  "start": "440",
+  "sections": [
+    {
+      "id": "440",
+      "title": "Packing for the marsh",
+      "body": [
+        "You pack for the Salt Marsh: a lantern for the cellars, a small barrel of salt for the fish-wives, your light armour and your shield. It is all you can carry. Turn to §441."
+      ],
+      "enter": {
+        "effects": [
+          {
+            "op": "wear",
+            "kind": "light"
+          },
+          {
+            "op": "addItem",
+            "id": "lantern",
+            "label": "Lantern",
+            "heavy": 1
+          },
+          {
+            "op": "addItem",
+            "id": "barrel-of-salt",
+            "label": "Barrel of salt",
+            "heavy": 2
+          }
+        ]
+      },
+      "choices": [
+        {
+          "id": "quay",
+          "label": "Turn to §441",
+          "to": "441"
+        }
+      ]
+    },
+    {
+      "id": "441",
+      "title": "The salt quay",
+      "body": [
+        "The quay runs the length of the harbour. Stalls crowd the near end; a lane leads up to the headman's hall and the weapon-seller; the causeway runs out over the mud; a track climbs to the old tide-mill, another to the wyrm caves, and the rope-walk sits behind the sheds. A gate at the far end opens onto the marsh paths."
+      ],
+      "choices": [
+        {
+          "id": "stalls",
+          "label": "Browse the harbour stalls",
+          "to": "424"
+        },
+        {
+          "id": "hall",
+          "label": "Go up to the headman's hall",
+          "to": "425"
+        },
+        {
+          "id": "seller",
+          "label": "Visit the weapon-seller",
+          "to": "426"
+        },
+        {
+          "id": "causeway",
+          "label": "Walk out along the causeway",
+          "to": "428"
+        },
+        {
+          "id": "mill",
+          "label": "Climb to the old tide-mill",
+          "to": "430"
+        },
+        {
+          "id": "caves",
+          "label": "Take the track to the wyrm caves",
+          "to": "432"
+        },
+        {
+          "id": "rope-walk",
+          "label": "Call at the rope-walk",
+          "to": "435"
+        },
+        {
+          "id": "hut",
+          "label": "Knock at the pilot's hut",
+          "to": "415"
+        },
+        {
+          "id": "far-bank",
+          "label": "Take the jail-boat ferry",
+          "to": "421"
+        },
+        {
+          "id": "marsh",
+          "label": "Go through the gate onto the marsh paths",
+          "to": "442"
+        }
+      ]
+    },
+    {
+      "id": "442",
+      "title": "The marsh gate",
+      "body": [
+        "Beyond the gate the paths split among the reeds: to the tinker's lean-to, to a fever-hut, to a flooded store, to the toll-plank over the creek, to a drowned chapel, to the rope bridge, and down a sunken well."
+      ],
+      "choices": [
+        {
+          "id": "tinker",
+          "label": "Visit the tinker's lean-to",
+          "to": "417"
+        },
+        {
+          "id": "fever",
+          "label": "Shelter in the fever-hut",
+          "to": "436"
+        },
+        {
+          "id": "store",
+          "label": "Search the flooded store",
+          "to": "437"
+        },
+        {
+          "id": "toll",
+          "label": "Cross the toll-plank",
+          "to": "438"
+        },
+        {
+          "id": "chapel",
+          "label": "Wade into the drowned chapel",
+          "to": "439"
+        },
+        {
+          "id": "bridge",
+          "label": "Head for the rope bridge",
+          "to": "423"
+        },
+        {
+          "id": "well",
+          "label": "Climb down the sunken well",
+          "to": "427"
+        },
+        {
+          "id": "quay",
+          "label": "Go back to the quay",
+          "to": "441"
+        }
+      ]
+    },
+    {
+      "id": "415",
+      "title": "The pilot's hut",
+      "body": [
+        "The pilot's hut smells of tar and smoked eel, and a stool stands by the stove. If you have a ration, you may eat it here and restore one Vitality. When you are ready, turn to §416."
+      ],
+      "eat": true,
+      "choices": [
+        {
+          "id": "ready",
+          "label": "When you are ready",
+          "to": "416"
+        }
+      ]
+    },
+    {
+      "id": "416",
+      "title": "The ferry shed",
+      "body": [
+        "The ferry-master has crates to shift before dark, and you must eat a ration once the work is done; if you have none, you lose one Talent. At the end she pays you six gold pieces. Turn to §441."
+      ],
+      "enter": {
+        "effects": [
+          {
+            "op": "adjustGold",
+            "by": 6
+          },
+          {
+            "op": "meal",
+            "item": "ration",
+            "stat": "talent",
+            "by": -1
+          }
+        ]
+      },
+      "choices": [
+        {
+          "id": "lane",
+          "label": "Turn to the lane",
+          "to": "441"
+        }
+      ]
+    },
+    {
+      "id": "417",
+      "title": "The tinker's lean-to",
+      "body": [
+        "A tinker works under a lean-to roof, a hammer in one hand. “Bring me a glass of marsh-oil and a heron feather, and fifty gold pieces, and I will bind a charm into any weapon you carry.” If you have both items, the gold and a weapon, and want this done, turn to §418. If you have both items but not enough gold, turn to §419. If not, go back to the landing: turn to §420."
+      ],
+      "choices": [
+        {
+          "id": "charm",
+          "label": "Have the charm bound into your weapon",
+          "to": "418",
+          "when": {
+            "op": "all",
+            "conditions": [
+              {
+                "op": "goldAtLeast",
+                "value": 50
+              },
+              {
+                "op": "hasItem",
+                "id": "glass-of-marsh-oil",
+                "label": "glass of marsh-oil"
+              },
+              {
+                "op": "hasItem",
+                "id": "heron-feather",
+                "label": "heron feather"
+              },
+              {
+                "op": "hasWeapon"
+              }
+            ]
+          },
+          "effects": [
+            {
+              "op": "adjustGold",
+              "by": -50
+            },
+            {
+              "op": "removeItem",
+              "id": "glass-of-marsh-oil"
+            },
+            {
+              "op": "removeItem",
+              "id": "heron-feather"
+            }
+          ]
+        },
+        {
+          "id": "short",
+          "label": "You have both items but not enough gold",
+          "to": "419",
+          "when": {
+            "op": "all",
+            "conditions": [
+              {
+                "op": "hasItem",
+                "id": "glass-of-marsh-oil",
+                "label": "glass of marsh-oil"
+              },
+              {
+                "op": "hasItem",
+                "id": "heron-feather",
+                "label": "heron feather"
+              },
+              {
+                "op": "not",
+                "condition": {
+                  "op": "goldAtLeast",
+                  "value": 50
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "landing",
+          "label": "Go back to the landing",
+          "to": "420"
+        }
+      ]
+    },
+    {
+      "id": "418",
+      "title": "The charmed blade",
+      "body": [
+        "The tinker hums over your weapon until a faint green light runs along it. Turn to §441."
+      ],
+      "choices": [
+        {
+          "id": "quay",
+          "label": "Turn to §441",
+          "to": "441"
+        }
+      ]
+    },
+    {
+      "id": "419",
+      "title": "The tinker's terms",
+      "body": [
+        "The tinker shrugs. “Come back with the coin.” Turn to §442."
+      ],
+      "choices": [
+        {
+          "id": "gate",
+          "label": "Turn to §442",
+          "to": "442"
+        }
+      ]
+    },
+    {
+      "id": "420",
+      "title": "The landing",
+      "body": [
+        "You walk back down to the landing stage. Turn to §442."
+      ],
+      "choices": [
+        {
+          "id": "gate",
+          "label": "Turn to §442",
+          "to": "442"
+        }
+      ]
+    },
+    {
+      "id": "421",
+      "title": "The far bank",
+      "body": [
+        "Jail-boat men bind your wrists and take your weapon, then drop you on the far bank with a warning. You free yourself in time. Turn to §422."
+      ],
+      "enter": {
+        "effects": [
+          {
+            "op": "loseWeapon"
+          }
+        ]
+      },
+      "choices": [
+        {
+          "id": "on",
+          "label": "Get up and go on",
+          "to": "422"
+        }
+      ]
+    },
+    {
+      "id": "422",
+      "title": "The reed path",
+      "body": [
+        "A bog-warden steps out of the reeds. Bog-warden. Fight two rounds. If you win, turn to §441."
+      ],
+      "combat": {
+        "id": "bog-warden",
+        "label": "Bog-warden",
+        "rounds": 2,
+        "dice": "2d6",
+        "stat": "talent",
+        "wound": {
+          "stat": "vitality",
+          "amount": 1,
+          "defeatAtOrBelow": 0
+        },
+        "then": "441"
+      }
+    },
+    {
+      "id": "423",
+      "title": "The rope bridge",
+      "body": [
+        "The rope bridge sways. Test your Talent at −1 for every heavy thing you carry. If you pass, you cross. If you fail, you slip and lose one Vitality for each number you rolled above your Talent. If you are still alive, turn to §442."
+      ],
+      "test": {
+        "id": "test",
+        "label": "Test your Talent",
+        "dice": "2d6",
+        "stat": "talent",
+        "perHeavy": -1,
+        "marginLoss": "vitality",
+        "success": {
+          "to": "442"
+        },
+        "failure": {
+          "to": "442"
+        }
+      }
+    },
+    {
+      "id": "424",
+      "title": "The harbour stalls",
+      "body": [
+        "Stalls line the quay under striped awnings. A girl sells dried eel at five gold pieces a portion, a man keeps a rack of short spears at twenty-five gold pieces each, an old netmaker ladles glasses of marsh-oil from a stone crock at fifteen gold pieces a glass, and a woman will pay the stated value for any treasure you carry. When you have finished here, turn to §441."
+      ],
+      "sells": true,
+      "offers": [
+        {
+          "id": "ration",
+          "label": "Rations (each)",
+          "price": 5,
+          "buy": true,
+          "repeat": true,
+          "effects": [
+            {
+              "op": "addItem",
+              "id": "ration",
+              "label": "Ration",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "id": "spear",
+          "label": "Short spear (long weapon)",
+          "price": 25,
+          "buy": true,
+          "effects": [
+            {
+              "op": "addItem",
+              "id": "short-spear",
+              "label": "Short spear",
+              "weapon": "long",
+              "heavy": 1
+            }
+          ]
+        },
+        {
+          "id": "glass-of-marsh-oil",
+          "label": "Glass of marsh-oil",
+          "price": 15,
+          "buy": true,
+          "effects": [
+            {
+              "op": "addItem",
+              "id": "glass-of-marsh-oil",
+              "label": "Glass of marsh-oil"
+            }
+          ]
+        }
+      ],
+      "choices": [
+        {
+          "id": "done",
+          "label": "When you have finished here",
+          "to": "441"
+        }
+      ]
+    },
+    {
+      "id": "425",
+      "title": "The headman's hall",
+      "body": [
+        "At the feast the headman presents you with a heron feather and a reed armband, which is treasure worth twenty gold pieces. On the bench by the door lies a river pearl, which you may take if you wish. Turn to §441."
+      ],
+      "takes": [
+        {
+          "id": "feather",
+          "required": true,
+          "item": {
+            "id": "heron-feather",
+            "label": "Heron feather"
+          }
+        },
+        {
+          "id": "armband",
+          "required": true,
+          "item": {
+            "id": "reed-armband",
+            "label": "Reed armband",
+            "treasure": 20
+          }
+        },
+        {
+          "id": "pearl",
+          "item": {
+            "id": "river-pearl",
+            "label": "River pearl",
+            "treasure": 10
+          }
+        }
+      ],
+      "choices": [
+        {
+          "id": "on",
+          "label": "Go on",
+          "to": "441"
+        }
+      ]
+    },
+    {
+      "id": "426",
+      "title": "The weapon-seller",
+      "body": [
+        "A weapon-seller has set out a short sword and a hunting bow on a cloth. He wants twenty gold pieces for each. When you have finished here, turn to §441."
+      ],
+      "offers": [
+        {
+          "id": "sword",
+          "label": "Short sword (one-handed weapon)",
+          "price": 20,
+          "buy": true,
+          "effects": [
+            {
+              "op": "addItem",
+              "id": "short-sword",
+              "label": "Short sword",
+              "weapon": "one-handed",
+              "heavy": 1
+            }
+          ]
+        },
+        {
+          "id": "bow",
+          "label": "Hunting bow (ranged weapon)",
+          "price": 20,
+          "buy": true,
+          "effects": [
+            {
+              "op": "addItem",
+              "id": "bow",
+              "label": "Hunting bow",
+              "weapon": "ranged",
+              "heavy": 1
+            }
+          ]
+        }
+      ],
+      "choices": [
+        {
+          "id": "done",
+          "label": "When you have finished here",
+          "to": "441"
+        }
+      ]
+    },
+    {
+      "id": "427",
+      "title": "The sunken well",
+      "body": [
+        "You slither down the slimy rungs of the sunken well and land in black water up to your knees. Feeling about on the bottom, your fingers close on a smooth stone; as you lift it clear it begins to glow a murky green. It is a marsh-glim, and you keep it. It lights the shaft well enough, but the murky glow strains your eyes and you must lose one Talent while you use it. Turn to §442 to climb back up to the gate."
+      ],
+      "takes": [
+        {
+          "id": "glim",
+          "item": {
+            "id": "marsh-glim",
+            "label": "Marsh-glim"
+          },
+          "required": true,
+          "lasting": {
+            "op": "lasting",
+            "id": "marsh-glim-glow",
+            "stat": "talent",
+            "by": -1,
+            "endsAt": "manual",
+            "label": "while you use the marsh-glim",
+            "item": "marsh-glim"
+          }
+        }
+      ],
+      "choices": [
+        {
+          "id": "gate",
+          "label": "Climb back up to the gate",
+          "to": "442"
+        }
+      ]
+    },
+    {
+      "id": "428",
+      "title": "The causeway guards",
+      "body": [
+        "Two guards stand at the far end of the causeway. If you have a fireball spell, you may use it to clear them. If you carry a bow and choose to shoot, Test your Talent; if you pass, the guards fall. If you have neither, or fail, you must rush them: Causeway guards. Fight one round at −2. When the guards are gone, turn to §429."
+      ],
+      "obstacle": {
+        "label": "Deal with the guards",
+        "spell": {
+          "spell": "fireball",
+          "label": "I can cast a fireball spell"
+        },
+        "item": {
+          "id": "bow",
+          "label": "bow"
+        },
+        "test": {
+          "label": "Use your bow",
+          "stat": "talent",
+          "dice": "2d6"
+        }
+      },
+      "combat": {
+        "id": "causeway-guards",
+        "label": "Causeway guards",
+        "rounds": 1,
+        "dice": "2d6",
+        "stat": "talent",
+        "wound": {
+          "stat": "vitality",
+          "amount": 1,
+          "defeatAtOrBelow": 0
+        },
+        "modifier": -2
+      },
+      "choices": [
+        {
+          "id": "gone",
+          "label": "When the guards are gone, go on",
+          "to": "429"
+        }
+      ]
+    },
+    {
+      "id": "429",
+      "title": "Beyond the causeway",
+      "body": [
+        "The causeway ends at a shingle spit where gulls quarrel over the tide-line. Turn to §441."
+      ],
+      "choices": [
+        {
+          "id": "quay",
+          "label": "Turn to §441",
+          "to": "441"
+        }
+      ]
+    },
+    {
+      "id": "430",
+      "title": "The vault under the tide-mill",
+      "body": [
+        "You search the sealed vault under the old tide-mill. Behind a false panel in the floor you find a heap of old coins and rings, which you note down as vault riches (treasure, 50gp, heavy). You also find a brass-framed mirror. Taking your loot, you climb the steps again. Turn to §431."
+      ],
+      "takes": [
+        {
+          "id": "riches",
+          "required": true,
+          "item": {
+            "id": "vault-riches",
+            "label": "Vault riches",
+            "treasure": 50,
+            "heavy": 1
+          }
+        },
+        {
+          "id": "mirror",
+          "required": true,
+          "item": {
+            "id": "brass-framed-mirror",
+            "label": "Brass-framed mirror"
+          }
+        }
+      ],
+      "choices": [
+        {
+          "id": "steps",
+          "label": "Taking your loot, you climb the steps again",
+          "to": "431"
+        }
+      ]
+    },
+    {
+      "id": "431",
+      "title": "The mill yard",
+      "body": [
+        "Weeds grow through the cobbles of the mill yard. Turn to §441."
+      ],
+      "choices": [
+        {
+          "id": "quay",
+          "label": "Turn to §441",
+          "to": "441"
+        }
+      ]
+    },
+    {
+      "id": "432",
+      "title": "The straw nest",
+      "body": [
+        "At the end of the passage is a low cave with a nest of straw on the floor. In the nest lies the thing you came for, a brown oval marsh-wyrm egg. It is as long as your arm and, as you find when you lift it, heavy. You carry the egg back along the passage. Already carrying your limit of heavy things? Then something must stay here, though a rope would let you haul the egg behind you instead. Further on, the wyrm is waiting for you and wants its egg. If you want to go on to the shore, turn to §433."
+      ],
+      "takes": [
+        {
+          "id": "egg",
+          "required": true,
+          "handTo": "the wyrm",
+          "item": {
+            "id": "marsh-wyrm-egg",
+            "label": "Marsh-wyrm egg",
+            "heavy": 1,
+            "drag": "rope"
+          }
+        }
+      ],
+      "choices": [
+        {
+          "id": "shore",
+          "label": "If you want to go on to the shore",
+          "to": "433"
+        }
+      ]
+    },
+    {
+      "id": "433",
+      "title": "The shore path",
+      "body": [
+        "The shore path winds back under the cliffs towards the caves. Turn to §434."
+      ],
+      "choices": [
+        {
+          "id": "on",
+          "label": "Turn to §434",
+          "to": "434"
+        }
+      ]
+    },
+    {
+      "id": "434",
+      "title": "Back at the cave",
+      "body": [
+        "You follow the tunnels back to the cave where you found the marsh-wyrm egg. Anything you left here to make room for the egg is still lying where you put it, and you may gather it up. Then you go on down to the shore. Turn to §441."
+      ],
+      "pickUp": [
+        "432"
+      ],
+      "choices": [
+        {
+          "id": "shore",
+          "label": "Then you go on down to the shore",
+          "to": "441"
+        }
+      ]
+    },
+    {
+      "id": "435",
+      "title": "The rope-walk",
+      "body": [
+        "The rope-maker coils a light length of rope and hands it to you. “For the caves,” she says. Turn to §441."
+      ],
+      "takes": [
+        {
+          "id": "rope",
+          "required": true,
+          "item": {
+            "id": "rope",
+            "label": "Rope"
+          }
+        }
+      ],
+      "choices": [
+        {
+          "id": "quay",
+          "label": "Turn to §441",
+          "to": "441"
+        }
+      ]
+    },
+    {
+      "id": "436",
+      "title": "The fever-hut",
+      "body": [
+        "A damp fever settles in your chest while you shelter here, and it does not lift. Lose one from your maximum Vitality. When you are ready, turn to §442."
+      ],
+      "enter": {
+        "effects": [
+          {
+            "op": "adjustMax",
+            "stat": "vitality",
+            "by": -1
+          }
+        ]
+      },
+      "choices": [
+        {
+          "id": "ready",
+          "label": "When you are ready",
+          "to": "442"
+        }
+      ]
+    },
+    {
+      "id": "437",
+      "title": "The flooded store",
+      "body": [
+        "The tide has been through the store. Your rations soak through as you wade, and two of them are spoiled. Turn to §442."
+      ],
+      "enter": {
+        "effects": [
+          {
+            "op": "removeItem",
+            "id": "ration",
+            "amount": 2,
+            "why": "ruined"
+          }
+        ]
+      },
+      "choices": [
+        {
+          "id": "gate",
+          "label": "Turn to §442",
+          "to": "442"
+        }
+      ]
+    },
+    {
+      "id": "438",
+      "title": "The toll-plank",
+      "body": [
+        "A boy sits on the toll-plank and will not move until you hand over a ration or a single gold piece. Turn to §442."
+      ],
+      "loseOne": {
+        "options": [
+          {
+            "id": "ration",
+            "label": "A ration",
+            "effect": {
+              "op": "removeItem",
+              "id": "ration",
+              "amount": 1
+            }
+          },
+          {
+            "id": "gold",
+            "label": "A gold piece",
+            "effect": {
+              "op": "adjustGold",
+              "by": -1
+            }
+          }
+        ]
+      },
+      "choices": [
+        {
+          "id": "gate",
+          "label": "Turn to §442",
+          "to": "442"
+        }
+      ]
+    },
+    {
+      "id": "439",
+      "title": "The drowned chapel",
+      "body": [
+        "On the altar of the drowned chapel lie a herb-book and a star-chart, both bound in heavy boards. You may take one of them if you wish. Turn to §442."
+      ],
+      "takes": [
+        {
+          "id": "herb-book",
+          "group": "book",
+          "item": {
+            "id": "herb-book",
+            "label": "Herb-book",
+            "heavy": 1,
+            "held": true
+          }
+        },
+        {
+          "id": "star-chart",
+          "group": "book",
+          "item": {
+            "id": "star-chart",
+            "label": "Star-chart",
+            "heavy": 1,
+            "held": true
+          }
+        }
+      ],
+      "choices": [
+        {
+          "id": "gate",
+          "label": "Turn to §442",
+          "to": "442"
+        }
+      ]
+    }
+  ]
+}

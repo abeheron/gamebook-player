@@ -250,7 +250,11 @@ export function blockedBecause(condition: Condition, testName = "Talent"): strin
     case "ticked":
       return "That box is not ticked.";
     case "hasItem":
-      return "You do not have the item.";
+      return condition.label ? `You don't have the ${condition.label}.` : "You do not have the item.";
+    case "any":
+      return "You have none of these items.";
+    case "hasWeapon":
+      return "You carry no weapon.";
     case "keyword":
       return "You do not have the keyword.";
     case "statAtLeast":
@@ -292,11 +296,22 @@ export const WEAPON_TEXT: Record<WeaponType, { name: string; line: string }> = {
   "one-handed": { name: "One-handed weapon", line: "One hand, so you may also take a shield." },
   long: { name: "Long weapon", line: "Both hands, no shield. The book may give a bonus where length matters." },
   "two-handed": { name: "Two-handed weapon", line: "Both hands, no shield. Re-roll the first 6 you roll each fight round." },
+  ranged: { name: "Ranged weapon", line: "A bow or sling, for the fights the book says it helps in." },
 };
 
-/** The weapon line on the sheet and the creation summary, for example "One-handed weapon + shield". */
-export function weaponSummary(weapon: WeaponType, shield: boolean): string {
-  return WEAPON_TEXT[weapon].name + (shield ? " + shield" : "");
+/** The weapon line on the sheet and the creation summary, for example "One-handed weapon + shield". P44: None. */
+export function weaponSummary(weapon: WeaponType | null, shield: boolean): string {
+  return (weapon ? WEAPON_TEXT[weapon].name : "None") + (shield ? " + shield" : "");
+}
+
+/** P44: "heavy" for one, "heavy ×2" for the stuffed jaguar's two. */
+export function heavyTag(weight: number): string {
+  return weight > 1 ? `heavy ×${weight}` : "heavy";
+}
+
+/** P44: a name inside a sentence, first letter lower case ("the vault riches"). */
+export function lowerFirst(text: string): string {
+  return text.charAt(0).toLowerCase() + text.slice(1);
 }
 
 /**
@@ -400,17 +415,28 @@ export function changedLine(changed: ChangedHere, talentFloor: number, talentMax
     parts.push({ name: `Talent ${signed(changed.talent)}`, tail: ` (the text asked for ${changed.talentAsked}, Talent stops at ${talentFloor})` });
   } else if (changed.talent > 0 && changed.talentGiven !== undefined && changed.talentGiven > changed.talent) {
     parts.push({ name: `Talent ${signed(changed.talent)}`, tail: ` (the text gave ${changed.talentGiven}, Talent stops at ${talentMax})` });
-  } else if (changed.talent !== 0) parts.push({ name: `Talent ${signed(changed.talent)}`, tail: "" });
+  } else if (changed.talent !== 0) parts.push({ name: `Talent ${signed(changed.talent)}`, tail: changed.more?.hungry === "talent" ? " (you had no rations to eat)" : "" });
   else if (changed.talentFloor) parts.push({ name: `Talent stays at ${talentFloor}`, tail: ", the lowest it can go" });
   else if (changed.talentCeiling) parts.push({ name: `Talent stays at ${talentMax}`, tail: ", its maximum" });
   if (changed.vitality > 0 && changed.vitalityGiven !== undefined && changed.vitalityGiven > changed.vitality) {
     parts.push({ name: `Vitality ${signed(changed.vitality)}`, tail: ` (the text gave ${changed.vitalityGiven}, Vitality stops at ${vitalityMax})` });
   } else if (changed.vitality !== 0) parts.push({ name: `Vitality ${signed(changed.vitality)}`, tail: "" });
   else if (changed.vitalityCeiling) parts.push({ name: `Vitality stays at ${vitalityMax}`, tail: ", its maximum" });
-  for (const item of changed.items) parts.push({ name: item.label, tail: item.added ? " added" : " removed" });
+  // P44: a counted item says how many moved ("Rations −2 (ruined)"); a plain one is added or removed.
+  for (const item of changed.items) {
+    const why = item.why ? ` (${item.why})` : "";
+    if (item.by !== undefined) parts.push({ name: `${item.label} ${signed(item.by)}`, tail: why });
+    else parts.push({ name: item.label, tail: (item.added ? " added" : " removed") + why });
+  }
   // P43: restores to the maximum, armour, and lasting changes that start or end here, each its own sentence.
   const sentences: { name: string; tail: string }[] = [];
   const more = changed.more;
+  // P44: a lost weapon, an item handed on, and a lowered maximum, each its own sentence.
+  if (more?.weaponLost) {
+    sentences.push({ name: "Weapon lost", tail: `: ${more.weaponLost.label} crossed off. You fight at −1 until you have a weapon again.${more.weaponLost.shield ? " Your shield stays." : ""}` });
+  }
+  for (const entry of more?.handed ?? []) sentences.push({ name: entry.label, tail: ` handed to ${entry.to}.` });
+  for (const entry of more?.maxLowered ?? []) sentences.push({ name: `Maximum ${context?.statName(entry.stat) ?? entry.stat} ${entry.to}`, tail: "." });
   if (more && context) {
     for (const entry of more.restored ?? []) {
       const label = context.statName(entry.stat);
@@ -650,10 +676,18 @@ export function offerEffect(effects: readonly Effect[], statName: (id: string) =
 }
 
 /** P43: the muted reasons under an offer that can't be paid for now, as one chain. */
-export function offerWhy(
-  blocks: readonly ({ kind: "gold"; have: number; need: number } | { kind: "noArmour" } | { kind: "armourKind"; worn: string; only: string[] } | { kind: "armourFull" } | { kind: "atMax"; stat: string; max: number } | { kind: "limit"; limit: number })[],
-  statName: (id: string) => string,
-): ReasonText {
+export type WhyBlock =
+  | { kind: "gold"; have: number; need: number }
+  | { kind: "noArmour" }
+  | { kind: "armourKind"; worn: string; only: string[] }
+  | { kind: "armourFull" }
+  | { kind: "atMax"; stat: string; max: number }
+  | { kind: "limit"; limit: number }
+  | { kind: "bought" }
+  | { kind: "shield" }
+  | { kind: "heavy"; room: { now: number; limit: number; after: number; drop: number }; label: string; weight: number };
+
+export function offerWhy(blocks: readonly WhyBlock[], statName: (id: string) => string): ReasonText {
   // Text and bold names in turn: numbers, armour kinds and stat names are bold, as in P41's reasons.
   type Part = string | { b: string };
   const clauses: Part[][] = [];
@@ -666,7 +700,12 @@ export function offerWhy(
       clauses.push(["your armour is ", { b: block.worn }, "; the smith only repairs ", ...only]);
     } else if (block.kind === "armourFull") clauses.push(["your armour already has all its protection"]);
     else if (block.kind === "limit") clauses.push([`this can be paid for ${block.limit === 1 ? "once" : `${block.limit} times`} here`]);
-    else sentences.push([{ b: statName(block.stat) }, ` is already at its maximum, ${block.max}.`]);
+    // P44: a shield needs a one-handed weapon (P31); the heavy limit names the counts.
+    else if (block.kind === "shield") clauses.push(["a shield goes only with a one-handed weapon"]);
+    else if (block.kind === "heavy") {
+      clauses.push(["heavy items ", { b: `${block.room.now} of ${block.room.limit}` }, `; buying the ${lowerFirst(block.label)} (${heavyTag(block.weight)}) would make `, { b: String(block.room.after) }]);
+      sentences.push(["Drop ", { b: String(block.room.drop) }, " heavy first."]);
+    } else if (block.kind === "atMax") sentences.push([{ b: statName(block.stat) }, ` is already at its maximum, ${block.max}.`]);
   }
   const parts: Part[] = [];
   clauses.forEach((clause, index) => {

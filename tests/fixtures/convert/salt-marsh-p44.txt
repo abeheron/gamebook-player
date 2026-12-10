@@ -1,0 +1,26 @@
+415.
+A pedlar spreads her goods on an old sail: Eel pie (each) 4gp Lantern 20gp Fishing net (heavy) 15gp
+You can sell any treasure here at its stated value.
+When you are done here, turn to 416.
+416.
+Something glints in the eel-trap. Inside you find a reed flute (treasure, 15gp).
+Turn to 417.
+417.
+The ferryman grins and hands you a tide-chart.
+Turn to 418.
+418.
+The channel splits around a sandbar.
+If you have a tide-chart, turn to 419.
+If you don't have this item, turn to 420.
+419.
+The chart shows a safe gully between the banks.
+Turn to 421.
+420.
+You guess, and the boat grounds twice before the gully.
+Turn to 421.
+421.
+A wave fills the boat and your pack is soaked; the rations in it spoil (cross them off your Equipment List).
+Turn to 422.
+422.
+The ferryman lights a fire on the shingle. Sit by it and eat a ration to restore one Vitality.
+Turn to 415.

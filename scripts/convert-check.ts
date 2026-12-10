@@ -4,11 +4,17 @@ import { basename } from "node:path";
 import { pathToFileURL } from "node:url";
 import { demoSystem } from "../src/format/demo";
 import { convertBytes, useNodePdf } from "../src/format/extract-book";
-import { countDraft, formatCounts, routeDraft } from "../src/format/structure-book";
+import { countDraft, draftToBook, formatCounts, itemLines, routeDraft } from "../src/format/structure-book";
+import { applyItemOverrides, parseItemOverrides } from "../src/format/item-overrides";
+import { deadEnds, unsourcedGates } from "../src/format/item-checks";
 
-const file = process.argv[2];
-if (!file) {
-  process.stderr.write("Usage: npm run convert:check -- <file>\n");
+// Follow-up 1: `--overrides <file>` applies a book's item override file (kept beside the book, never in the repo).
+const args = process.argv.slice(2);
+const at = args.indexOf("--overrides");
+const overridesPath = at >= 0 ? args[at + 1] : undefined;
+const file = args.filter((_, index) => at < 0 || (index !== at && index !== at + 1))[0];
+if (!file || (at >= 0 && !overridesPath)) {
+  process.stderr.write("Usage: npm run convert:check -- <file> [--overrides <overrides.json>]\n");
   process.exit(1);
 }
 
@@ -21,6 +27,15 @@ const result = await convertBytes(readFileSync(file), basename(file), demoSystem
 if (!result.ok) {
   process.stderr.write(`${result.error}\n`);
   process.exit(1);
+}
+let applied: { changed: Record<string, string[]>; missing: string[] } | null = null;
+if (overridesPath) {
+  try {
+    applied = applyItemOverrides(result.draft, parseItemOverrides(JSON.parse(readFileSync(overridesPath, "utf8"))));
+  } catch (error) {
+    process.stderr.write(`Overrides: ${error instanceof Error ? error.message : String(error)}\n`);
+    process.exit(1);
+  }
 }
 process.stdout.write(`${formatCounts(countDraft(result.draft))}\n`);
 // P39: how each section will play. Section numbers only, never passage text.
@@ -60,6 +75,26 @@ const lines: [string, string[]][] = [
   ["wound ends the fight (If you Take a Wound … turn to N), wired", routing.woundEndsFight],
   ["test before the fight with a spell box, wired", routing.edgeTests],
   ["test taken twice (Test X twice), wired", routing.testTwice],
+  // P44: items, section numbers only.
+  ...itemLines(result.draft),
+  // Follow-up 1: the built book, with an empty sheet and gate by gate. Section numbers only.
+  ...builtLines(),
+  ...(applied
+    ? ([
+        ["item overrides applied", Object.entries(applied.changed).map(([number, fields]) => `${number}: ${fields.join(" ")}`)],
+        ["item overrides for sections not found", applied.missing],
+      ] as [string, string[]][])
+    : []),
   ["CHECK", routing.blocksImport],
 ];
+
+function builtLines(): [string, string[]][] {
+  const built = draftToBook(result.ok ? result.draft : (null as never), demoSystem);
+  if (!built.ok) return [["book does not build", [built.error.split(":")[0] ?? ""]]];
+  const missing = unsourcedGates(built.book);
+  return [
+    ["dead ends with an empty sheet (every way on muted)", deadEnds(built.book)],
+    [`gate items with no source (${missing.length} items), gating sections`, [...new Set(missing.flatMap((entry) => entry.gates))].sort((a, b) => Number(a) - Number(b))],
+  ];
+}
 for (const [label, list] of lines) process.stdout.write(`${label}: ${list.length}${list.length > 0 ? ` (${list.join(list.some((entry) => entry.includes(":")) ? "; " : ", ")})` : ""}\n`);

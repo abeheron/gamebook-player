@@ -30,13 +30,17 @@ function isState(value: unknown, book: Book, system: SystemDef): value is GameSt
     if (current < stat.min || current > stat.max) return false;
   }
   if (!maximaFit(value.maxima, value.stats, system)) return false;
-  if (typeof value.weapon !== "string" || !WEAPONS.includes(value.weapon as WeaponType)) return false;
+  // P44: None, or a type; a bow is ranged. The weapon in use may be a named item on the sheet.
+  if (value.weapon !== null && (typeof value.weapon !== "string" || ![...WEAPONS, "ranged"].includes(value.weapon as WeaponType))) return false;
   if (typeof value.shield !== "boolean") return false;
-  if (value.shield && value.weapon !== "one-handed") return false;
+  if (value.wielding !== null && !(typeof value.wielding === "string" && Array.isArray(value.items) && value.items.some((item) => isRecord(item) && item.id === value.wielding && item.weapon === value.weapon))) return false;
   if (!Array.isArray(value.skills) || !skillsFit(value.skills, system)) return false;
   if (typeof value.gold !== "number" || !Number.isSafeInteger(value.gold) || value.gold < 0) return false;
-  if (!Array.isArray(value.items) || !value.items.every(isNamed)) return false;
+  if (!Array.isArray(value.items) || value.items.length > 80 || !value.items.every(isItem)) return false;
   if (!Array.isArray(value.keywords) || !value.keywords.every(isNamed)) return false;
+  // P44: drops with their sections, and this visit's takes.
+  if (!Array.isArray(value.drops) || value.drops.length > 40 || !value.drops.every((drop) => isDrop(drop, book))) return false;
+  if (!isHere(value.here, value.sectionId as string, book)) return false;
   if (!isRecord(value.ticks)) return false;
   for (const tick of Object.values(value.ticks)) {
     if (!isRecord(tick)) return false;
@@ -163,7 +167,8 @@ function isFight(value: unknown, sectionId: string, book: Book): boolean {
   const section = sectionMap(book).get(sectionId);
   const combat = section?.combat;
   if (!section || !combat) return false;
-  for (const key of Object.keys(value)) if (!["sectionId", "test", "roll", "ticked", "won", "firstWound", "hookDue", "hooks", "woundEnded"].includes(key)) return false;
+  for (const key of Object.keys(value)) if (!["sectionId", "test", "roll", "ticked", "won", "firstWound", "hookDue", "hooks", "woundEnded", "devArmed"].includes(key)) return false;
+  if (value.devArmed !== undefined && value.devArmed !== true) return false;
   // P43: a Wound hook's test due or taken, and a first Wound that ended the fight.
   const round = (entry: unknown) => typeof entry === "number" && Number.isInteger(entry) && entry >= 1 && entry <= combat.rounds;
   if (value.hookDue !== undefined && !(combat.onWound?.test && round(value.hookDue))) return false;
@@ -291,6 +296,37 @@ function skillsFit(value: unknown[], system: SystemDef): boolean {
   return true;
 }
 
+/** P44: an item with its count, weight, value and kind. A dropped thing may be worn armour or the shield. */
+function isItem(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  const { count, heavy, treasure, weapon, held, drag, armour, shield, ...named } = value;
+  if (!isNamed(named)) return false;
+  const whole = (entry: unknown, min: number, max: number) => entry === undefined || (typeof entry === "number" && Number.isInteger(entry) && entry >= min && entry <= max);
+  if (!whole(count, 2, 999) || !whole(heavy, 0, 9) || !whole(treasure, 0, 9999)) return false;
+  if (weapon !== undefined && ![...WEAPONS, "ranged"].includes(weapon as WeaponType)) return false;
+  if (held !== undefined && held !== true) return false;
+  if (shield !== undefined && shield !== true) return false;
+  if (drag !== undefined && !(typeof drag === "string" && ID.test(drag))) return false;
+  return armour === undefined || (armour !== null && isArmour(armour));
+}
+
+function isDrop(value: unknown, book: Book): boolean {
+  if (!isRecord(value) || Object.keys(value).length !== 3) return false;
+  return typeof value.id === "string" && /^d\d{1,4}$/.test(value.id) && typeof value.at === "string" && sectionMap(book).has(value.at) && isItem(value.item);
+}
+
+/** P44: this visit's Items here record. */
+function isHere(value: unknown, sectionId: string, book: Book): boolean {
+  if (value === null) return true;
+  if (!isRecord(value) || value.sectionId !== sectionId || !sectionMap(book).has(sectionId)) return false;
+  for (const key of Object.keys(value)) if (!["sectionId", "taken", "events", "ate", "obstacle"].includes(key)) return false;
+  if (!Array.isArray(value.taken) || value.taken.length > 40 || !value.taken.every((id) => typeof id === "string" && id.length <= 41)) return false;
+  if (!Array.isArray(value.events) || value.events.length > 80 || !value.events.every((event) => isRecord(event) && ["take", "drop", "pickUp", "lose"].includes(event.kind as string))) return false;
+  if (value.obstacle !== undefined && !isRoll(value.obstacle)) return false;
+  if (value.ate !== undefined && !(isRecord(value.ate) && Array.isArray(value.ate.rations) && Array.isArray(value.ate.vitality))) return false;
+  return true;
+}
+
 function isNamed(value: unknown): boolean {
   if (!isRecord(value)) return false;
   return (
@@ -334,7 +370,7 @@ function isBase(value: unknown, book: Book, system: SystemDef): boolean {
   if (!isRecord(value) || Object.keys(value).length !== 7) return false;
   if (!isRecord(value.stats) || !system.stats.every((stat) => typeof (value.stats as Record<string, unknown>)[stat.id] === "number")) return false;
   if (typeof value.gold !== "number" || !Number.isSafeInteger(value.gold) || value.gold < 0) return false;
-  if (!Array.isArray(value.items) || !value.items.every(isNamed) || !Array.isArray(value.keywords) || !value.keywords.every(isNamed)) return false;
+  if (!Array.isArray(value.items) || !value.items.every(isItem) || !Array.isArray(value.keywords) || !value.keywords.every(isNamed)) return false;
   if (!isRecord(value.ticks) || !isArmour(value.armour)) return false;
   return Array.isArray(value.lasting) && value.lasting.length <= 12 && value.lasting.every((entry) => isLasting(entry, book, system));
 }
@@ -342,10 +378,14 @@ function isBase(value: unknown, book: Book, system: SystemDef): boolean {
 /** P43: payments on this visit, by offer id on this section. */
 function isPaid(value: unknown, sectionId: string, book: Book, system: SystemDef): boolean {
   if (value === null) return true;
-  if (!isRecord(value) || Object.keys(value).length !== 3 || value.sectionId !== sectionId || !isRecord(value.counts)) return false;
+  if (!isRecord(value) || value.sectionId !== sectionId || !isRecord(value.counts)) return false;
+  for (const key of Object.keys(value)) if (!["sectionId", "counts", "from", "last", "sold"].includes(key)) return false;
+  // P44: the newest purchase of each row and the treasure sold, for the live lines.
+  if (value.last !== undefined && !isRecord(value.last)) return false;
+  if (value.sold !== undefined && !(Array.isArray(value.sold) && value.sold.length <= 40)) return false;
   const offers = sectionMap(book).get(sectionId)?.offers ?? [];
   const counts = Object.entries(value.counts);
-  if (counts.length === 0) return false;
+  if (counts.length === 0 && !(Array.isArray(value.sold) && value.sold.length > 0)) return false;
   if (!counts.every(([id, count]) => offers.some((offer) => offer.id === id) && typeof count === "number" && Number.isInteger(count) && count >= 1 && count <= 99)) return false;
   return isBase(value.from, book, system);
 }
