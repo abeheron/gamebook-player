@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { P44_FIXTURE_URL } from "./support/fixture";
 
-// PR #24 follow-up 1: Sue's screen fixes 1–5 and the give-up wording Ares approved.
+// PR #24 follow-up 1: Sue's screen fixes 1–5 and the either-or loss wording (Lose one since follow-up 2).
 
 async function open(page: Page, dev = false): Promise<void> {
   await page.goto(dev ? `${P44_FIXTURE_URL}&dev=1` : P44_FIXTURE_URL);
@@ -48,16 +48,21 @@ test("The rope egg keeps its heavy tag; Eat here reads as the reference; the she
   await expect(page.getByTestId("take-ration-gives")).toHaveText("Restores 1 Vitality");
 });
 
-test("Give one up: the note until the player picks, then the live line with the count", async ({ page }) => {
+test("Lose one: the note until the player picks, then Lost and the live line with the count", async ({ page }) => {
   await open(page);
   await go(page, "quay", "marsh", "toll");
-  await expect(page.getByTestId("lose-one-note")).toHaveText("Pick one to give up.");
+  await expect(page.getByTestId("lose-one-title")).toHaveText("Lose one");
+  await expect(page.getByTestId("lose-one-note")).toHaveText("Pick one to lose.");
+  await expect(page.getByTestId("take-btn-ration")).toHaveText("Lose");
+  await expect(page.getByTestId("choice-why-gate")).toHaveText("Pick what you lose first.");
   await page.getByTestId("take-btn-ration").click();
-  await expect(page.getByTestId("take-ration-live")).toHaveText("You give up a ration: Rations 1 → 0.");
+  await expect(page.getByTestId("take-ration-live")).toHaveText("You lose a ration: Rations 1 → 0.");
+  await expect(page.getByTestId("take-btn-ration")).toHaveText("Lost");
+  await expect(page.getByTestId("take-btn-ration")).toBeDisabled();
   await expect(page.getByTestId("lose-one-note")).toHaveCount(0);
   await page.getByTestId("undo").click();
   await page.getByTestId("take-btn-gold").click();
-  await expect(page.getByTestId("take-gold-live")).toHaveText("You give up a gold piece: Gold 12 → 11.");
+  await expect(page.getByTestId("take-gold-live")).toHaveText("You lose a gold piece: Gold 12 → 11.");
 });
 
 test.describe("phone", () => {

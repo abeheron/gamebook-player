@@ -1,0 +1,145 @@
+import { expect, test, type Page } from "@playwright/test";
+import { P44_FIXTURE_URL } from "./support/fixture";
+import { saltMarshP44Pdf } from "./support/sample-import";
+
+// PR #24 follow-up 2: the empty pack at the toll, the phone rows in Items here, and an override file at import.
+// The override data below is original Salt Marsh example data, not taken from any published book.
+
+async function open(page: Page): Promise<void> {
+  await page.goto(P44_FIXTURE_URL);
+  await expect(page.getByTestId("autosave")).toContainText("Autosaved on this device");
+  await expect(page.getByTestId("section-title")).toHaveText("Packing for the marsh");
+}
+
+async function go(page: Page, ...choices: string[]): Promise<void> {
+  for (const choice of choices) {
+    const before = await page.getByTestId("section-title").textContent();
+    await page.getByTestId(`choice-${choice}`).click();
+    await expect(page.getByTestId("section-title")).not.toHaveText(before ?? "");
+  }
+}
+
+/** The ration eaten at the hut, the oil bought, then the last three gold paid at the toll. */
+async function emptyPack(page: Page): Promise<void> {
+  await go(page, "quay", "hut", "ready", "lane", "stalls");
+  await page.getByTestId("pay-glass-of-marsh-oil").click();
+  await expect(page.getByTestId("sheet-gold")).toHaveText("3 gp");
+  await go(page, "done", "marsh");
+  for (let paid = 0; paid < 3; paid += 1) {
+    await go(page, "toll");
+    await page.getByTestId("take-btn-gold").click();
+    await expect(page.getByTestId("take-btn-gold")).toHaveText("Lost");
+    await go(page, "gate");
+  }
+  await go(page, "toll");
+}
+
+async function noSideways(page: Page): Promise<void> {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+}
+
+/** A row is two columns: its text on the left and an 88×44 button on the right, on one line. */
+async function twoColumns(page: Page, id: string): Promise<void> {
+  const row = page.getByTestId(`take-${id}`);
+  expect(await row.evaluate((element) => getComputedStyle(element).display)).toBe("grid");
+  expect(await row.evaluate((element) => getComputedStyle(element).alignItems)).toBe("center");
+  const text = (await row.locator(".take-text").boundingBox())!;
+  const button = (await page.getByTestId(`take-btn-${id}`).boundingBox())!;
+  const box = (await row.boundingBox())!;
+  expect(Math.round(button.width)).toBe(88);
+  expect(Math.round(button.height)).toBe(44);
+  expect(button.x).toBeGreaterThan(text.x + text.width - 1);
+  expect(Math.abs(button.x + button.width - (box.x + box.width))).toBeLessThan(1);
+  expect(button.y).toBeLessThan(text.y + text.height);
+}
+
+test("Lose one with nothing to lose: the card says so and the ways on stay open", async ({ page }) => {
+  await open(page);
+  await emptyPack(page);
+  await expect(page.getByTestId("lose-one")).toContainText("You have none to lose.");
+  await expect(page.getByTestId("lose-one-note")).toHaveCount(0);
+  await expect(page.getByTestId("take-btn-ration")).toBeDisabled();
+  await expect(page.getByTestId("take-btn-gold")).toBeDisabled();
+  await expect(page.getByTestId("choice-gate")).toBeEnabled();
+  await go(page, "gate");
+  await expect(page.getByTestId("section-title")).toHaveText("The marsh gate");
+});
+
+test("Desktop: a live line spans the row under the button", async ({ page }) => {
+  await open(page);
+  await go(page, "quay", "marsh", "toll");
+  await page.getByTestId("take-btn-ration").click();
+  const row = (await page.getByTestId("take-ration").boundingBox())!;
+  const live = (await page.getByTestId("take-ration-live").boundingBox())!;
+  const button = (await page.getByTestId("take-btn-ration").boundingBox())!;
+  expect(live.y).toBeGreaterThanOrEqual(button.y + button.height - 1);
+  expect(Math.abs(live.width - row.width)).toBeLessThan(1);
+});
+
+test.describe("phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("Take and Lose rows are two columns with an 88×44 button on the right", async ({ page }) => {
+    await open(page);
+    await go(page, "quay", "rope-walk");
+    await twoColumns(page, "rope");
+    await noSideways(page);
+    await page.getByTestId("take-btn-rope").click();
+    const live = (await page.getByTestId("take-rope-live").boundingBox())!;
+    const row = (await page.getByTestId("take-rope").boundingBox())!;
+    expect(Math.abs(live.width - row.width)).toBeLessThan(1);
+    expect(live.y).toBeGreaterThan((await page.getByTestId("take-btn-rope").boundingBox())!.y);
+    await go(page, "quay", "marsh", "toll");
+    await twoColumns(page, "ration");
+    await twoColumns(page, "gold");
+    await noSideways(page);
+  });
+
+  test("Pick up again rows are two columns too", async ({ page }) => {
+    await open(page);
+    await go(page, "quay", "caves");
+    await page.getByTestId("make-room-egg").click();
+    await page.getByTestId("drop-barrel-of-salt").click();
+    await page.getByTestId("take-btn-egg").click();
+    await go(page, "shore", "on");
+    await expect(page.getByTestId("pick-up-again")).toBeVisible();
+    const pick = page.getByTestId("pick-up-again").locator("li.take-row").first();
+    const id = ((await pick.getAttribute("data-testid")) ?? "").replace(/^take-/, "");
+    const row = page.getByTestId(`take-${id}`);
+    expect(await row.evaluate((element) => getComputedStyle(element).display)).toBe("grid");
+    const button = row.locator("> .btn");
+    if ((await button.getAttribute("data-testid"))?.startsWith("take-btn-")) await twoColumns(page, id);
+    await noSideways(page);
+  });
+
+  test("Lose one with nothing to lose reads so at 390px", async ({ page }) => {
+    await open(page);
+    await emptyPack(page);
+    await expect(page.getByTestId("lose-one")).toContainText("You have none to lose.");
+    await expect(page.getByTestId("choice-gate")).toBeEnabled();
+    await noSideways(page);
+  });
+});
+
+test("Import: an item override file picked with the book is applied before review", async ({ page }) => {
+  await page.goto("/");
+  const overrides = {
+    format: "gamebook-item-overrides",
+    version: 1,
+    sections: { "416": { takes: [{ label: "Eel-trap", find: true }], probable: false }, "999": { sells: true } },
+  };
+  await page.getByTestId("import-input").setInputFiles([saltMarshP44Pdf, { name: "salt-marsh-overrides.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(overrides)) }]);
+  await expect(page.getByTestId("review")).toBeVisible();
+  await expect(page.getByTestId("import-message")).toHaveText("Review and correct. Item overrides changed 1 section; not in this book: §999.");
+  await page.getByTestId("review-section-415").click();
+  await expect(page.getByTestId("review-more-0")).toContainText("Eel-trap");
+  await expect(page.getByTestId("review")).not.toContainText("Reed flute");
+});
+
+test("Import: a broken override file stops the import with its reason", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("import-input").setInputFiles([saltMarshP44Pdf, { name: "broken.json", mimeType: "application/json", buffer: Buffer.from("{ not json") }]);
+  await expect(page.getByTestId("import-message")).toHaveText("Import stopped at step 3.");
+  await expect(page.getByTestId("import-step-3")).toHaveAttribute("data-state", "fail");
+  await expect(page.getByTestId("library")).toContainText("The item override file could not be used: it is not valid JSON.");
+});
