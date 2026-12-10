@@ -10,7 +10,7 @@ const passage = "The lock-keeper eyes your pack before lifting the gate.";
 const choices = [
   { label: "If you have a heron charm, turn to 12.", to: "12" },
   { label: "If not, but you have a tide chart, turn to 13.", to: "13" },
-  { label: "If you don't have either item, turn to 14.", to: "14" },
+  { label: "If you don't have either item, then turn to 14.", to: "14" },
 ];
 
 function sheet(charm: boolean, chart: boolean): GameState {

@@ -871,7 +871,7 @@
       "id": "443",
       "title": "The lock-keeper's cottage",
       "body": [
-        "The lock-keeper looks over your pack before she will lift the sluice. If you have a heron feather, turn to §420. If not, but you have a rope, turn to §429. If you don't have either item, turn to §431."
+        "The lock-keeper looks over your pack before she will lift the sluice. If you have a heron feather, turn to §420. If not, but you have a rope, turn to §429. If you don't have either item, then turn to §431."
       ],
       "choices": [
         {
