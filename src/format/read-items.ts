@@ -195,7 +195,7 @@ export function readItems(passage: string, choices: readonly { label: string; to
     if (objects?.[1]) lastNamed = [cleanName(objects[1])].filter(Boolean);
     const named = namesIn(sentence.replace(/^.*?\bIf you (?:have|possess)\s+/i, "")).map((spec) => spec.label);
     if (/\bIf you (?:have|possess)\b/i.test(sentence) && named.length > 0 && !/\b(?:these|this|those) items?\b/i.test(sentence)) previous = named;
-    // "You will need a light source; either a lantern or a sunstone": the items a later "neither of these" means.
+    // "To cross you need a lamp; either a lantern or a glow-jar": the items a later "neither" route means.
     const needed = /\bYou will need (.+)/i.exec(sentence)?.[1];
     if (needed) {
       const names = namesIn(needed.replace(/^.*;\s*/, "").replace(/^either\s+/i, "")).map((spec) => spec.label);
@@ -250,7 +250,7 @@ export function readItems(passage: string, choices: readonly { label: string; to
     const what = (route?.[2] ?? "").replace(/,?\s*(?:turn to \d+|\(turn to \d+\)).*$/i, "").replace(/\s+and (?:you )?(?:want|wish|would|are)\b.*$/i, "").replace(/,?\s+(?:then|you|he|she)\b.*$/i, "");
     if (!route || !choice.to || /\bkeyword|\bbox\b|gold pieces|\bspell\b|\bTalent\b|\bVitality\b|\bFortune\b|^any\b|^none\b/i.test(what)) continue;
     const negative = neither || /not|n['’]t/.test(route[1] ?? "");
-    const pronoun = /\b(this|that|these|either|all of these|the) items?\b|^it\b|^them\b|^one\b/i.test(what);
+    const pronoun = /\b(this|that|these|either|all of these|the) items?\b|^it\b|^them\b|^one\b|^of (?:them|those)\b/i.test(what);
     const names = pronoun ? previous : namesIn(what.replace(/^both\s+/i, "")).map((spec) => spec.label);
     if (names.length === 0) continue;
     const checks: Condition[] = names.map((label) => ({ op: "hasItem", id: /^rations?$/i.test(label) ? "ration" : itemId(label), label: label.toLowerCase() }));
@@ -402,7 +402,7 @@ export function boldItems(text: string, choices: readonly { label: string; to: s
     // A treasure tag's price is not a shop: tags are left out of the test.
     // A question ("have you managed to find the X?") gives nothing.
     if ((NOT_GIFT.test(sentence.replace(/\([^)]*\)/g, "")) && !/\bsends you on your way with\b/i.test(sentence)) || /\?['’"]?(?:\s|$)/.test(sentence)) continue;
-    // "You can take it with you if you want … Note it down as …": the note is the find's, not a gift.
+    // "You can take it along … Note it down as …": after a find the player may leave, the note is the find's.
     const mayTake = list.slice(0, index).some((earlier) => /\bYou (?:can|may) take (?:it|them)\b/i.test(earlier));
     if (/\bfollowing items\b/i.test(text.slice(0, where))) afterList = true;
     if (OPTIONAL.test(sentence)) {
@@ -437,8 +437,8 @@ export function boldItems(text: string, choices: readonly { label: string; to: s
       }
     }
   }
-  // A bold name for a thing found or given earlier: "you find … a silver ring" … "The feather ring counts as …", or
-  // "presents you with … a jar of ointment" … "The jar of ointment is a healing salve".
+  // A bold name for a thing found or given earlier: "you find … a tin box" … "The eel box counts as …", or
+  // "gives you … a pot of grease" … "The pot of grease is a net balm".
   for (const entry of pending) {
     const subject = /^The ([a-z' ]+?) (?:is|counts as) an?\b/i.exec(list[entry.sentence] ?? "")?.[1] ?? "";
     const nouns = [entry.spec.label.split(" ").pop() ?? "", subject.split(" ").pop() ?? ""].filter((noun) => noun.length > 2);

@@ -75,7 +75,7 @@ describe("Follow-up 1: bold item names from the PDF", () => {
     const either = { op: "any", conditions: [{ op: "hasItem", id: "lantern", label: "lantern" }, { op: "hasItem", id: "glow-jar", label: "glow-jar" }] };
     expect(items(book, "446").routes).toEqual([
       { to: "447", when: { op: "not", condition: either } },
-      { to: "448", when: either },
+      { to: "448", when: { op: "any", conditions: [either.conditions[1], either.conditions[0]] } },
     ]);
     expect(items(book, "449").routes).toEqual([{ to: "443", when: { op: "hasItem", id: "marsh-honey", label: "marsh honey" } }]);
   });
@@ -92,7 +92,7 @@ describe("Follow-up 1: bold item names from the PDF", () => {
     expect(reading.buys).toEqual([]);
     const routes = readItems("The path is dark.", [
       { label: "If you have a lantern and want to go on, turn to 5.", to: "5" },
-      { label: "If you have neither of these, or are not ready to go on, turn to 6.", to: "6" },
+      { label: "If you would rather wait, or are not ready to go on, turn to 6.", to: "6" },
     ]).routes;
     expect(routes.map((route) => route.to)).toEqual(["5"]);
   });
@@ -113,7 +113,7 @@ describe("Follow-up 1: an ending keeps its shop", () => {
       "The tide turns. Turn to 2.",
       "2.",
       "The harbour-master sends you on your way with two rations and offers to sell you more: Eel pie (each) 4gp Glass float (+1 swimming, heavy) 90gp",
-      "You can sell any treasure you have for the stated value.",
+      "You can sell any treasure here at its stated value.",
     ]);
     const built = draftToBook(book, demoSystem);
     if (!built.ok) throw new Error(built.error);

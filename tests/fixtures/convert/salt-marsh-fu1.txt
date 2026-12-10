@@ -11,8 +11,8 @@ Turn to 445.
 Turn to 446.
 446.
 A heron's nest sits on the post. To look for the path you will need a light; either a **lantern** or a **glow-jar**.
-If you have neither of these items, turn to 447.
-If you have either a lantern or a glow-jar, turn to 448.
+If you have neither of them, turn to 447.
+If you have a glow-jar or a lantern, turn to 448.
 447.
 The old ferryman hands you a **tin whistle** and points the way along the dyke.
 Turn to 448.

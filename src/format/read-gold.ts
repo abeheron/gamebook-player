@@ -133,7 +133,7 @@ export function itemId(label: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 40);
-  // "Tomb riches" → tomb-riche; a name with "of" keeps its last word whole ("spear of the depths").
+  // "Eel pies" → eel-pie; a name with "of" keeps its last word whole ("cask of the reeds").
   return /[^s]s$/.test(slug) && !/-of-/.test(slug) ? slug.slice(0, -1) : slug || "item";
 }
 
