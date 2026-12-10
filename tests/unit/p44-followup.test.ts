@@ -233,9 +233,9 @@ describe("Follow-up 1: wording and rows", () => {
 
 describe("Follow-up 2: the either-or loss", () => {
   it("reads a bold either-or loss as the card alone, with no plain loss for the same sentence", () => {
-    const passage = "A toll-keeper bars the plank. Cross off either a **ration** or a **gold piece** from your Equipment List.";
-    const reading = readItems(passage.replace(/\*\*/g, ""), [], ["ration", "gold piece"]);
-    expect(reading.loseEither).toEqual(["ration", "gold piece"]);
+    const passage = "The heron-keeper wants a fee for the punt. Cross off either one **ration** or one **net** from your pack.";
+    const reading = readItems(passage.replace(/\*\*/g, ""), [], ["ration", "net"]);
+    expect(reading.loseEither).toEqual(["ration", "net"]);
     expect(reading.losses).toEqual([]);
   });
 
