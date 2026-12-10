@@ -14,7 +14,7 @@
   import DealWith from "./DealWith.svelte";
   import { countOf, dropsHere, dropThing, dropWeight, eatBlocks, eatRation, heavyCarried, loseOne, loseOpen, pickUp, roomNeeded, takeBlock, takeRow, treasureHeld, useWeapon, waysOnBlock, addedWeight } from "../engine/items";
   import { flagNoWeapon, noWeaponPenalty, obstacleCleared, obstacleFight, offerItem, rollObstacle, sellTreasure } from "../engine/rules";
-  import { ateLine, boughtLine, buyGives, dragLine, offerButton, withPrice, dropLine, EAT_BUTTON, EAT_TITLE, EATEN_BUTTON, eatWhy, droppedAtLine, heldSummary, isItemGate, ITEMS_HERE_NOTE, ITEMS_HERE_TITLE, lastingTakeText, LOSE_FIRST, LOSE_NOTE, LOSE_TITLE, loseLine, makeRoomNote, makeRoomTitle, needsSummary, overLimitReason, partsReason, PICK_UP_TITLE, roomReason, routeFacts, routeReason, shopNote, shopTitle, soldLine, TAKE_FIRST, takeGives, takeLine, takeName, weightTag } from "./items-wording";
+  import { ateLine, boughtLine, buyGives, sellGives, dragLine, offerButton, withPrice, dropLine, EAT_BUTTON, EAT_TITLE, EATEN_BUTTON, eatWhy, droppedAtLine, heldSummary, isItemGate, ITEMS_HERE_NOTE, ITEMS_HERE_TITLE, lastingTakeText, LOSE_FIRST, LOSE_NOTE, LOSE_TITLE, loseLine, makeRoomNote, makeRoomTitle, needsSummary, overLimitReason, partsReason, PICK_UP_TITLE, roomReason, routeFacts, routeReason, shopNote, shopTitle, soldLine, TAKE_FIRST, takeGives, takeLine, takeName, weightTag } from "./items-wording";
   import { DEV_BAR_TAIL, devModeOn, flaggedLine, readFlags, sheetSnapshot, writeFlags, type DevFlag } from "./dev-flags";
   import SeriesCard from "./SeriesCard.svelte";
   import { choiceTests, failedChoiceTests } from "../engine/launched";
@@ -816,7 +816,7 @@
   /** P44: the shop card's title and note, its Sell rows and this visit's sales. */
   const shopHead = $derived({ title: shopTitle(section.offers ?? [], Boolean(section.sells)), note: shopNote(section.offers ?? [], Boolean(section.sells)) });
   const sellRows = $derived(
-    section.sells && !forced && !arrival ? treasureHeld(session.state).map((item) => ({ id: item.id, label: takeName(item), gives: `Sells for ${item.treasure ?? 0} gold.` })) : [],
+    section.sells && !forced && !arrival ? treasureHeld(session.state).map((item) => ({ id: item.id, label: takeName(item), gives: sellGives(item) })) : [],
   );
   const soldLines = $derived(
     session.state.paid?.sectionId === section.id ? (session.state.paid.sold ?? []).map((entry) => soldLine(entry.label, entry.value, entry.gold)) : [],
