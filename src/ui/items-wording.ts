@@ -309,6 +309,7 @@ export function routeReason(facts: readonly RouteFact[], condition?: Condition):
   const items = facts.filter((fact): fact is Extract<RouteFact, { kind: "item" }> => fact.kind === "item");
   const held = facts.find((fact): fact is Extract<RouteFact, { kind: "held" }> => fact.kind === "held");
   const rich = facts.find((fact): fact is Extract<RouteFact, { kind: "goldEnough" }> => fact.kind === "goldEnough");
+  if (condition && (condition.op === "all" || condition.op === "not") && condition.chain) return chainReason(facts);
   if (held) return partsReason(["You have the ", { b: held.label }, ", so this route is for when you don't."]);
   if (shortRoute && items.length > 0) {
     return partsReason(["You don't have ", ...joinItems(items, "or"), "; this is for when you have both items and too little gold."]);
@@ -339,6 +340,20 @@ export function routeReason(facts: readonly RouteFact[], condition?: Condition):
   });
   parts.push(".");
   return partsReason(parts);
+}
+
+/**
+ * P45: a later route of a chain of item routes names each check that fails: the chain's earlier items held ("You
+ * have the X." or "You have the X and the Y.") and this route's items missing ("Needs the Z.").
+ */
+function chainReason(facts: readonly RouteFact[]): ReasonText {
+  const held = facts.filter((fact): fact is Extract<RouteFact, { kind: "held" }> => fact.kind === "held").map((fact) => ({ label: fact.label, count: 1 }));
+  const needs = facts.filter((fact): fact is Extract<RouteFact, { kind: "item" }> => fact.kind === "item");
+  const and = (items: readonly { label: string; count: number }[]): Part[] => items.flatMap((item, index) => [...(index === 0 ? [] : index === items.length - 1 ? [" and "] : [", "]), ...itemNeed(item)]);
+  const parts: Part[] = [];
+  if (held.length > 0) parts.push("You have ", ...and(held), ".");
+  if (needs.length > 0) parts.push(...(parts.length > 0 ? [" "] : []), "Needs ", ...and(needs), ".");
+  return partsReason(parts.length > 0 ? parts : ["Not available with what you carry."]);
 }
 
 function joinItems(items: readonly { label: string; count: number }[], word: "or" | "nor"): Part[] {

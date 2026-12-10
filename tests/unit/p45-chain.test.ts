@@ -37,12 +37,23 @@ describe("P45 chained item routes", () => {
     expect(routes.filter((route) => conditionHolds(route.when, state)).map((route) => route.to)).toEqual([open]);
   });
 
-  it("names the check that mutes each closed route", () => {
-    expect(reason("13", sheet(true, false))).toBe("You have the heron charm, so this route is for when you don't.");
-    expect(reason("13", sheet(true, true))).toBe("You have the heron charm, so this route is for when you don't.");
-    expect(reason("13", sheet(false, false))).toBe("You don't have the tide chart.");
-    expect(reason("14", sheet(false, true))).toBe("You have the tide chart, so this route is for when you don't.");
-    expect(reason("14", sheet(true, false))).toBe("You have the heron charm, so this route is for when you don't.");
+  it("names the chain's checks on each closed route, for all four sheets", () => {
+    // Charm held: the chart and neither routes name the charm (and the chart, when held, on the neither route).
+    expect(reason("13", sheet(true, false))).toBe("You have the heron charm. Needs the tide chart.");
+    expect(reason("14", sheet(true, false))).toBe("You have the heron charm.");
+    expect(reason("13", sheet(true, true))).toBe("You have the heron charm.");
+    expect(reason("14", sheet(true, true))).toBe("You have the heron charm and the tide chart.");
+    // Chart only.
     expect(reason("12", sheet(false, true))).toBe("You don't have the heron charm.");
+    expect(reason("14", sheet(false, true))).toBe("You have the tide chart.");
+    // Neither held.
+    expect(reason("12", sheet(false, false))).toBe("You don't have the heron charm.");
+    expect(reason("13", sheet(false, false))).toBe("Needs the tide chart.");
+  });
+
+  it("keeps a plain negative route's wording", () => {
+    const plain = readItems(passage, [{ label: "If you don't have a heron charm, turn to 15.", to: "15" }]).routes[0]!.when;
+    expect(plain).not.toHaveProperty("chain");
+    expect(reasonString(routeReason(routeFacts(plain, sheet(true, false)), plain))).toBe("You have the heron charm, so this route is for when you don't.");
   });
 });

@@ -228,6 +228,7 @@ export function readItems(passage: string, choices: readonly { label: string; to
     if (heavy && /\balso heavy\b|\bheavy\b/i.test(text)) heavy.item = { ...heavy.item, heavy: heavy.item.heavy ?? 1, drag: "rope" };
   }
   const earlier: Condition[] = [];
+  let chainSeen = false;
   // Item routes, from the choices: "If you have a X (and a Y), turn to N", "If you don't have this item, …".
   for (const choice of choices) {
     // Three more shapes: an item named as needed in brackets, a route closed once an item is held, and rations asked for in brackets.
@@ -263,12 +264,14 @@ export function readItems(passage: string, choices: readonly { label: string; to
     // §469's shape: the items held but too little gold: the items, and less gold than the priced choice asks.
     const short = /\bnot have enough gold\b/i.test(choice.label) ? choices.find((other) => other !== choice && other.gold) : undefined;
     const price = short?.gold ? amountValue(short.gold) : NaN;
-    const when: Condition = chained && !negative ? { op: "all", conditions: [...earlier.map((condition): Condition => ({ op: "not", condition })), ...(all.op === "all" ? all.conditions : [all])] } : negative ? { op: "not", condition: all } : Number.isFinite(price) ? { op: "all", conditions: [...(all.op === "all" ? all.conditions : [all]), { op: "not", condition: { op: "goldAtLeast", value: price } }] } : all;
+    // The chain's later routes carry `chain`, so a muted one names each check ("You have the X." "Needs the Y.").
+    const when: Condition = chained && !negative ? { op: "all", chain: true, conditions: [...earlier.map((condition): Condition => ({ op: "not", condition })), ...(all.op === "all" ? all.conditions : [all])] } : negative ? { op: "not", condition: all, ...(chainSeen && pronoun ? { chain: true as const } : {}) } : Number.isFinite(price) ? { op: "all", conditions: [...(all.op === "all" ? all.conditions : [all]), { op: "not", condition: { op: "goldAtLeast", value: price } }] } : all;
     reading.routes.push({ to: choice.to, when });
     if (!negative && !pronoun) {
       // A later "If you don't have either item" means every item of the chain.
       previous = chained ? [...previous, ...names] : names;
       earlier.push(all);
+      chainSeen ||= chained;
     }
   }
   // §227's shape: two items named in the passage for a priced service on a weapon, gated on the priced choice.
