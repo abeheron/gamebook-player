@@ -246,7 +246,11 @@ export type WaysBlock = { kind: "take" } | { kind: "lose" } | { kind: "room"; no
 export function waysOnBlock(system: SystemDef, section: Section, state: GameState): WaysBlock | null {
   if (state.sectionId !== section.id || state.forced) return null;
   if (takesPending(section, state).length > 0) return { kind: "take" };
-  if (section.loseOne && !section.loseOne.options.some((option) => takenHere(state, section).includes(option.id))) return { kind: "lose" };
+  if (section.loseOne) {
+    const options = section.loseOne.options;
+    // Follow-up 2: with nothing of either to lose, the ways on stay open.
+    if (!options.some((option) => takenHere(state, section).includes(option.id)) && options.some((option) => loseOpen(state, option.effect))) return { kind: "lose" };
+  }
   if (lowersMax(section)) {
     const now = heavyCount(state);
     const limit = heavyLimit(system, state);
@@ -393,7 +397,7 @@ export function loseOne(session: Session, book: Book, system: SystemDef, optionI
   const section = requireSection(book, session.state.sectionId);
   const option = section.loseOne?.options.find((entry) => entry.id === optionId);
   if (!option) throw new Error("That is not offered here.");
-  if (section.loseOne?.options.some((entry) => takenHere(session.state, section).includes(entry.id))) throw new Error("One is already given up.");
+  if (section.loseOne?.options.some((entry) => takenHere(session.state, section).includes(entry.id))) throw new Error("One is already lost.");
   if (!loseOpen(session.state, option.effect)) throw new Error("You have none to lose.");
   const state = cloneState(session.state);
   if (option.effect.op === "removeItem") removeFromSheet(state, option.effect.id, option.effect.amount ?? 1);

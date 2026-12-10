@@ -176,7 +176,7 @@ export function readItems(passage: string, choices: readonly { label: string; to
     }
 
     // Losses: "Cross X off your Equipment List", "cross off either A or B", rations ruined.
-    const either = /\bcross off either (?:a|an|one)\s+([a-z ]+?) or (?:a|an|one)\s+([a-z ]+?)\b(?: from|\.)/i.exec(sentence);
+    const either = LOSE_EITHER.exec(sentence);
     if (either?.[1] && either[2]) reading.loseEither = [either[1].trim(), either[2].trim()];
     else {
       const cross = /\b(?:[Cc]ross|remove)(?: off)? (?:the |your |all |both |a |one |any )?(.+?) (?:off|from) your (?:Equipment List|Character Sheet|Treasure)/i.exec(sentence);
@@ -323,6 +323,9 @@ const NOT_GIFT = /\b(?:buy|sell|for sale|\d+\s?gp|for [a-z -]+ gold pieces|provi
  * or "take the <noun>". Titles, keywords, spells, section numbers and capitalised names are not items. Null when the
  * section has no bold item name (an EPUB, or a PDF with no bold), so the sentence-shape reading stands.
  */
+/** "cross off either a A or a B": the either-or loss (one of two). */
+const LOSE_EITHER = /\bcross off either (?:a|an|one)\s+([a-z ]+?) or (?:a|an|one)\s+([a-z ]+?)\b(?: from|\.)/i;
+
 export function boldItems(text: string, choices: readonly { label: string; to: string }[], bold: readonly string[]): { takes: Take[]; losses: Effect[]; probable: boolean; spells: boolean } | null {
   const runs = bold.map((run) => run.replace(/\s+/g, " ").trim()).filter(Boolean);
   if (runs.length === 0) return null;
@@ -381,6 +384,8 @@ export function boldItems(text: string, choices: readonly { label: string; to: s
     // "…, which restores one Vitality": an item with an effect the player uses.
     if (/^(?:,?\s*\(?(?:which|that)\s+)(?:restores?|heals?)\b/i.test(text.slice(at, at + 40)) || /^\s*counts as an? \w+ spell\b/i.test(text.slice(at, at + 40))) spec.held = true;
     last = spec;
+    // Follow-up 2: the either-or loss is its own card; the same sentence adds no plain loss.
+    if (LOSE_EITHER.test(sentence)) continue;
     // Losses: inside "cross … off", or before "(cross this item / it off …)".
     const cross = /\b(?:[Cc]ross(?: off)?|remove)\b(.*?)\b(?:off|from) your\b/.exec(sentence);
     const crossAt = cross ? sentence.indexOf(cross[0]) : -1;
