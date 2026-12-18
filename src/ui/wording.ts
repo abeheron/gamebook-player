@@ -736,3 +736,38 @@ export function offerWhy(blocks: readonly WhyBlock[], statName: (id: string) => 
 export const WOUND_ENDED_WHY = "You took a Wound, so this fight ended before you won.";
 /** P43: the Wound choice after a win with no Wound. */
 export const WON_UNHURT_WHY = "You won without taking a Wound.";
+
+/** P47: a die case's faces, "1–3", or one face, "6". */
+export function dieCaseFaces(from: number, to: number): string {
+  return from === to ? `${from}` : `${from}–${to}`;
+}
+
+/** P47: a die case's row text: what it is, then the change, "Green reed · Talent −1". No full stop. */
+export function dieCaseGives(name: string | undefined, statName: string, by: number): string {
+  const change = `${statName} ${by < 0 ? "−" : "+"}${Math.abs(by)}`;
+  return name ? `${name} · ${change}` : change;
+}
+
+/**
+ * P47: what the die roll is about, for the muted reason under the choices: the shared last word of the case names
+ * ("reed" from "Green reed" and "Dry reed"), else "die".
+ */
+export function dieRollTopic(names: readonly (string | undefined)[]): string {
+  const last = names.map((name) => name?.trim().split(/\s+/).pop()?.toLowerCase() ?? "");
+  const first = last[0] ?? "";
+  return first && last.every((word) => word === first) ? first : "die";
+}
+
+/** P47: why the choices wait, before the roll and after it. */
+export function dieRollWhy(topic: string, rolled: boolean): string {
+  return rolled ? `Apply the ${topic} result first.` : `Roll and apply the ${topic} result first.`;
+}
+
+/**
+ * P47: the live line under the applied case: the case's own sentence when the text names it, then the change,
+ * "You lose 1 Talent: Talent 9 → 8." or "Talent stays at 2, the lowest it can go." It never mentions a re-roll.
+ */
+export function dieCaseLine(line: string | undefined, change: LiveChange, floor: number, max: number): ReasonText {
+  const said = liveChangeLine(change, floor, max);
+  return line ? { ...said, lead: `${line} ${said.lead}` } : said;
+}

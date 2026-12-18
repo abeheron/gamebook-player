@@ -5,11 +5,14 @@
   import type { ArmourKind, Book, Character, Condition, Effect, GameState, Illustration, RollRecord, SheetBase, Session, TestDef } from "../format/types";
   import { fixtureCharacter, gladeCharacter, marshCharacter, p38Character, p41Character, p42Character, p43Character, p44Character } from "../engine/creation";
   import { ARMOUR_LABEL, effectiveStat } from "../engine/armour";
+  import { applyDieRoll, dieRollApplied, dieRollCase, dieRollHere, rerollDieRollDie, rollDieRollDie, selectDieRollDie } from "../engine/rules";
+  import { dieCaseFaces, dieCaseGives, dieCaseLine, dieRollTopic, dieRollWhy } from "./wording";
   import { arrivalArmourWounds, armourLocked, fightWoundEnded, liveEffects, offerBlocks, payOffer, rerollSeriesDie, resultBranch, rollSeries, rollWoundTest, selectSeriesDie, seriesDone, seriesRollsNeeded, setArmour, setLastingOff, tickCast, toggleArrivalWound, toggleFinalRoundArmour, toggleRoundArmour, toggleTestWound, woundChoiceOpen } from "../engine/rules";
   import { armourToggles, liveReported, resultBlocks, type LiveBlock, type LiveSheet } from "./live-result";
   import LiveResult from "./LiveResult.svelte";
   import PayHere from "./PayHere.svelte";
   import ItemsHere from "./ItemsHere.svelte";
+  import DieRollCard from "./DieRollCard.svelte";
   import MakeRoom from "./MakeRoom.svelte";
   import DealWith from "./DealWith.svelte";
   import { countOf, dropsHere, dropThing, dropWeight, eatBlocks, eatRation, heavyCarried, loseOne, loseOpen, pickUp, roomNeeded, takeBlock, takeRow, treasureHeld, useWeapon, waysOnBlock, addedWeight } from "../engine/items";
@@ -155,6 +158,8 @@
   let commitBusy = false;
   let bookmarks = $state<string[]>([]);
   let diceRolling = $state(false);
+  /** P47: the Roll one die card's die is the one moving. */
+  let dieRolling = $state(false);
   /** Which card's dice are moving. A test before a fight and the fight are on screen together (P35). */
   let rollTarget = $state<"test" | "combat">("test");
   let dicePreview = $state<number[]>([]);
@@ -317,6 +322,7 @@
     motionFrame = 0;
     motionTimer = 0;
     diceRolling = false;
+    dieRolling = false;
     dicePreview = [];
     rollingIndexes = [];
   }
@@ -483,6 +489,8 @@
         else if (waysBlock?.kind === "room") because = overLimitReason(waysBlock.now, waysBlock.limit);
         // P44, §563's shape: the way on waits until the obstacle is gone.
         else if (section.obstacle && !open) because = plainReason(obstacleWhy(section.obstacle.label));
+        // P47: the way on waits until the die roll's result is applied.
+        else if (section.dieRoll && !dieRollApplied(section, session.state)) because = plainReason(dieRollWhy(dieRollTopic(section.dieRoll.cases.map((entry) => entry.name)), dieRollHere(section, session.state) !== null));
         else if (failed) because = plainReason(FAILED_TEST_WHY);
         else if (woundShut && fightWoundEnded(section, session.state)) because = plainReason(WOUND_ENDED_WHY);
         else if (woundShut && fightWon(section, session.state)) because = plainReason(WON_UNHURT_WHY);
@@ -1217,7 +1225,8 @@
         const target = event.target;
         if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return;
         if (phase !== "play" || (view !== "read" && view !== "test")) return;
-        const button = document.querySelector<HTMLButtonElement>('[data-testid="roll-test"]');
+        // P47: or the Roll one die card's button, while it is enabled.
+        const button = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="roll-test"], [data-testid="die-roll-btn"]')].find((entry) => !entry.disabled);
         if (!button || button.disabled) return;
         event.preventDefault();
         button.click();
@@ -1658,6 +1667,60 @@
     session = tickCast(plainSession(), book, spell, checked, demoSystem);
   }
 
+  /** P47: Roll one die, select it, re-roll it with Fortune, then Apply the matching case. */
+  const dieRollView = $derived.by(() => {
+    const roll = section.dieRoll;
+    if (!roll) return null;
+    const here = dieRollHere(section, session.state);
+    const face = here?.face ?? null;
+    const match = face === null ? null : dieRollCase(section, face);
+    const applied = here?.applied ?? null;
+    const rows = roll.cases.map((entry) => {
+      const stat = demoSystem.stats.find((def) => def.id === entry.stat);
+      const label = statLabel(demoSystem, entry.stat);
+      const mine = match === entry;
+      const live = applied && mine && (entry.stat === "talent" || entry.stat === "vitality")
+        ? dieCaseLine(entry.line, { stat: entry.stat, label, from: applied.from, to: applied.to, asked: entry.by }, stat?.min ?? 0, Math.min(stat?.max ?? applied.to, session.state.maxima[entry.stat] ?? stat?.max ?? applied.to))
+        : null;
+      return { name: dieCaseFaces(entry.from, entry.to), gives: dieCaseGives(entry.name, label, entry.by), open: mine && !applied, live };
+    });
+    const preview = dieRolling ? (dicePreview[0] ?? null) : null;
+    return { face, preview, rows, selected: here?.selected ?? false, applied: applied !== null };
+  });
+
+  function onRollDie(): void {
+    if (diceRolling || rollBusy || !section.dieRoll || dieRollHere(section, session.state)) return;
+    const next = rollDieRollDie(plainSession(), book, Math.random);
+    dieRolling = true;
+    startRoll([next.state.dieRoll?.face ?? 1], () => {
+      dieRolling = false;
+      session = next;
+    });
+  }
+
+  function onSelectRolledDie(): void {
+    if (diceRolling) return;
+    session = selectDieRollDie(plainSession(), book);
+  }
+
+  function onRerollRolledDie(): void {
+    const here = dieRollHere(section, session.state);
+    if (diceRolling || !here || !here.selected || here.applied || fortuneNow < demoSystem.fortuneRerollCost) return;
+    const next = rerollDieRollDie(plainSession(), book, demoSystem, Math.random);
+    dieRolling = true;
+    startRoll([next.state.dieRoll?.face ?? here.face], () => {
+      dieRolling = false;
+      session = next;
+    });
+  }
+
+  function onApplyDie(index: number): void {
+    const here = dieRollHere(section, session.state);
+    const entry = section.dieRoll?.cases[index];
+    if (diceRolling || !here || here.applied || !entry || dieRollCase(section, here.face) !== entry) return;
+    session = applyDieRoll(plainSession(), book, demoSystem);
+  }
+
   /** P43: test taken more than once. */
   function onRollSeries(): void {
     if (diceRolling || rollBusy) return;
@@ -1983,6 +2046,20 @@
             {/if}
             {#if dealView && !manual && !gameOver && !forced}
               <DealWith {...dealView} ready={cardsReady} onCast={(checked) => section.obstacle && onCast(section.obstacle.spell.spell, checked)} onRoll={onRollObstacle} />
+            {/if}
+            {#if dieRollView && !manual && !forced}
+              <DieRollCard
+                {...dieRollView}
+                fortune={fortuneNow}
+                fortuneMax={fortuneStat?.max ?? 0}
+                fortuneCost={demoSystem.fortuneRerollCost}
+                ready={cardsReady || dieRolling}
+                rolling={diceRolling}
+                onRoll={onRollDie}
+                onSelect={onSelectRolledDie}
+                onReroll={onRerollRolledDie}
+                onApply={onApplyDie}
+              />
             {/if}
             {#if byHand}
               <!-- P42: a change the app does not apply yet. Plain text, not a control; the card below makes the edit. -->
