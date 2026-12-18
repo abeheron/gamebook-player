@@ -470,6 +470,35 @@ export interface Section {
   loseOne?: LoseOne;
   /** P44: see `Obstacle`. Only with a fight whose win opens the choices. */
   obstacle?: Obstacle;
+  /** P47: see `DieRoll`. The choices wait until its result is applied. */
+  dieRoll?: DieRoll;
+}
+
+/**
+ * P47: "Roll one die. On a roll of 1-3 … deduct one Talent. On a roll of 4-6 … restore one Vitality." Each
+ * case covers a range of faces and changes one stat; together they cover 1 to 6 once each, in order.
+ */
+export interface DieRoll {
+  cases: DieCase[];
+}
+
+export interface DieCase {
+  from: number;
+  to: number;
+  stat: string;
+  by: number;
+  /** What the case is, in a few words ("Green reed"), when the text names it. */
+  name?: string;
+  /** The live line's opening sentence ("You cut a green reed."), when the text names it. */
+  line?: string;
+}
+
+/** P47: this visit's die roll: the face, the die picked for Fortune, and what Apply did. */
+export interface DieRollState {
+  sectionId: string;
+  face: number;
+  selected: boolean;
+  applied: { stat: string; from: number; to: number } | null;
 }
 
 /** P42: see `Section.byHand`. `by` is the change the text asks for, such as −1 Talent. */
@@ -825,6 +854,8 @@ export interface GameState {
   drops: Drop[];
   /** P44: this visit's takes, drops, meal and picks. Null when none. */
   here: HereState | null;
+  /** P47: this visit's die roll. Null before the roll. */
+  dieRoll: DieRollState | null;
 }
 
 export interface Session {

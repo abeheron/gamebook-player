@@ -1,6 +1,6 @@
 import type { Book, Session } from "../format/types";
 
-export const SAVE_VERSION = 14;
+export const SAVE_VERSION = 15;
 
 export interface SaveRecord {
   version: typeof SAVE_VERSION;

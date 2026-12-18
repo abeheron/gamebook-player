@@ -37,6 +37,7 @@ export function initialState(sectionId: string, character: Character): GameState
     series: null,
     drops: [],
     here: null,
+    dieRoll: null,
   };
 }
 

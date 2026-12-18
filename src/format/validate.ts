@@ -3,6 +3,8 @@ import type {
   ArmourKind,
   Book,
   ByHand,
+  DieCase,
+  DieRoll,
   Choice,
   CombatDef,
   Condition,
@@ -228,7 +230,8 @@ function validateStat(input: unknown, path: string): StatDef {
 
 function validateSection(input: unknown, path: string, system: SystemDef): Section {
   const root = record(input, path);
-  requireKeys(root, ["id", "title", "body", "enter", "choices", "test", "combat", "illustration", "manual", "dieTable", "ending", "backMatter", "byHand", "offers", "seriesTest", "castInstead", "takes", "sells", "eat", "pickUp", "loseOne", "obstacle"], path, [
+  requireKeys(root, ["id", "title", "body", "enter", "choices", "test", "combat", "illustration", "manual", "dieTable", "ending", "backMatter", "byHand", "offers", "seriesTest", "castInstead", "takes", "sells", "eat", "pickUp", "loseOne", "obstacle", "dieRoll"], path, [
+    "dieRoll",
     "takes",
     "sells",
     "eat",
@@ -273,6 +276,7 @@ function validateSection(input: unknown, path: string, system: SystemDef): Secti
     section.backMatter = true;
   }
   if ("byHand" in root) section.byHand = validateByHand(root.byHand, `${path}.byHand`, system);
+  if ("dieRoll" in root) section.dieRoll = validateDieRoll(root.dieRoll, `${path}.dieRoll`, system);
   if ("enter" in root) section.enter = validateEnter(root.enter, `${path}.enter`, system);
   // P35: a test beside a combat comes before the fight, and may change it or skip it.
   if ("test" in root) section.test = validateTest(root.test, `${path}.test`, system, "combat" in root);
@@ -399,7 +403,7 @@ function validateExits(section: Section, path: string): void {
     if (section.ending && section.backMatter) fail(path, "a section is an ending or back matter, not both");
     // P43: an ending may restore or repair on arrival, but jumps nowhere.
     if (choices || test || combat || section.enter?.jumps || (section.backMatter && section.enter)) fail(path, "an ending or back matter has no exit");
-    if (section.manual || section.dieTable || section.byHand) fail(path, "an ending or back matter is not played by hand");
+    if (section.manual || section.dieTable || section.byHand || section.dieRoll) fail(path, "an ending or back matter is not played by hand");
     return;
   }
   if (section.dieTable && !choices) fail(`${path}.dieTable`, "a die table needs choices");
@@ -408,6 +412,7 @@ function validateExits(section: Section, path: string): void {
     if (test || combat || section.enter) fail(path, "a Manual section has no test, fight or enter hook");
     // P42: a Manual section already has Adjust your sheet.
     if (section.byHand) fail(`${path}.byHand`, "a Manual section has no Not applied yet step");
+    if (section.dieRoll) fail(`${path}.dieRoll`, "a Manual section has no die roll card");
     (choices ?? []).forEach((choice, index) => {
       if (choice.to === undefined || choice.when || choice.effects) fail(`${path}.choices[${index}]`, "a Manual option is a plain turn, always open");
     });
@@ -835,6 +840,34 @@ function validateByHand(input: unknown, path: string, system: SystemDef): ByHand
   const by = integer(root.by, `${path}.by`, -20, 20);
   if (by === 0) fail(`${path}.by`, "expected a change");
   return { kind: root.kind, stat: knownStat(root.stat, `${path}.stat`, system), by };
+}
+
+/** P47: one die; the cases cover 1 to 6 once each, in order, and each changes one stat. */
+function validateDieRoll(input: unknown, path: string, system: SystemDef): DieRoll {
+  const root = record(input, path);
+  requireKeys(root, ["cases"], path);
+  const cases = arrayOf(root.cases, `${path}.cases`, 2, 6).map((entry, index): DieCase => {
+    const at = `${path}.cases[${index}]`;
+    const item = record(entry, at);
+    requireKeys(item, ["from", "to", "stat", "by", "name", "line"], at, ["name", "line"]);
+    const by = integer(item.by, `${at}.by`, -20, 20);
+    if (by === 0) fail(`${at}.by`, "expected a change");
+    return {
+      from: integer(item.from, `${at}.from`, 1, 6),
+      to: integer(item.to, `${at}.to`, 1, 6),
+      stat: knownStat(item.stat, `${at}.stat`, system),
+      by,
+      ...("name" in item ? { name: text(item.name, `${at}.name`, 1, 40) } : {}),
+      ...("line" in item ? { line: text(item.line, `${at}.line`, 1, 120) } : {}),
+    };
+  });
+  let next = 1;
+  for (const [index, entry] of cases.entries()) {
+    if (entry.from !== next || entry.to < entry.from) fail(`${path}.cases[${index}]`, "the cases cover 1 to 6 once each, in order");
+    next = entry.to + 1;
+  }
+  if (next !== 7) fail(`${path}.cases`, "the cases cover 1 to 6 once each, in order");
+  return { cases };
 }
 
 function validateFightCondition(input: unknown, path: string): FightCondition {

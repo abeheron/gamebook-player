@@ -3,7 +3,7 @@ import { TALENT } from "../engine/creation";
 import { SAVE_VERSION, type SaveRecord } from "./types";
 
 /**
- * Turns a version 1 to 13 save into version 14. A version 14 save is returned unchanged.
+ * Turns a version 1 to 14 save into version 15. A version 15 save is returned unchanged.
  * Saves before version 5 were the ready-made demo character: no trades and no chosen weapon.
  * They gain a Talent maximum at the starting Talent, a one-handed weapon, and no shield.
  * Saves before version 6 had no fight set-up (P35): every state gains `fight: null`. Their fight
@@ -29,6 +29,8 @@ import { SAVE_VERSION, type SaveRecord } from "./types";
  * Saves before version 14 had no item counts, drops or Items here record (P44): every state gains
  * `wielding: null` (the weapon in use is the one from creation), `drops: []` and `here: null`. Items keep their
  * shape: an item with no count is one.
+ * Saves before version 15 had no die roll record (P47): every state gains `dieRoll: null`, so a section with a
+ * die roll shows it unrolled.
  */
 export function migrateSave(value: unknown, system: SystemDef, book: Book): SaveRecord | null {
   if (!isRecord(value) || typeof value.savedAt !== "string") return null;
@@ -39,7 +41,7 @@ export function migrateSave(value: unknown, system: SystemDef, book: Book): Save
     if (!bookmarks) return null;
     return { version: SAVE_VERSION, savedAt: value.savedAt, session: value.session, bookmarks };
   }
-  if (typeof version !== "number" || !Number.isInteger(version) || version < 1 || version > 13) return null;
+  if (typeof version !== "number" || !Number.isInteger(version) || version < 1 || version > 14) return null;
   if (!isSession(value.session)) return null;
   const bookmarks = version >= 3 ? parseBookmarks(value.bookmarks, book) : [];
   if (!bookmarks) return null;
@@ -104,10 +106,16 @@ export function migrateSave(value: unknown, system: SystemDef, book: Book): Save
         state.series = null;
       });
   if (!armoured) return null;
-  const session = eachState(armoured, (state) => {
-    state.wielding = null;
-    state.drops = [];
-    state.here = null;
+  const itemised = version >= 14
+    ? armoured
+    : eachState(armoured, (state) => {
+        state.wielding = null;
+        state.drops = [];
+        state.here = null;
+      });
+  if (!itemised) return null;
+  const session = eachState(itemised, (state) => {
+    state.dieRoll = null;
   });
   if (!session) return null;
   return { version: SAVE_VERSION, savedAt: value.savedAt, session, bookmarks };
