@@ -120,7 +120,7 @@
     margin: 0;
     font-size: 14px;
   }
-  .note {
+  p.note {
     margin: 12px 0 0;
   }
   /* The test card's compact dice. */
