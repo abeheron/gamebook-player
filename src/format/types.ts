@@ -475,8 +475,8 @@ export interface Section {
 }
 
 /**
- * P47: "Roll one die. On a roll of 1-3 … deduct one Talent. On a roll of 4-6 … restore one Vitality." Each
- * case covers a range of faces and changes one stat; together they cover 1 to 6 once each, in order.
+ * P47: a die roll with one stat change per range of faces ("If you roll 1-2 … lose one Talent", "If you roll
+ * 3-6 … restore one Vitality"). Each case covers a range of faces and changes one stat; together they cover 1 to 6 once each, in order.
  */
 export interface DieRoll {
   cases: DieCase[];

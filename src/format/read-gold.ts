@@ -213,8 +213,8 @@ export interface DieCaseRead {
 
 /** P47: "On a roll of 1-3, …", "If you roll 4–6, …": the faces a die case covers. */
 const DIE_RANGE = /^(?:on a roll of|if you roll|a roll of)\s+([1-6])(?:\s*(?:-|–|—|to)\s*([1-6]))?\b\s*[,:]?/i;
-/** P47: "you have picked an unripe one", "you pick a ripe fruit": what the case is. */
-const PICKED = /\byou (?:have )?(?:picked|pick) (?:a|an) ([a-z]+) ([a-z]+)\b/i;
+/** P47: "you have plucked a green one", "you pick a dry reed": what the case is, and the verb that took it. */
+const PICKED = /\byou (?:have )?(picked|pick|plucked|pluck) (?:a|an) ([a-z]+) ([a-z]+)\b/i;
 
 /** The one stat change a die case makes, or null when it makes none, several, or one the app does not read here. */
 function caseChange(text: string): { stat: "talent" | "vitality"; by: number } | null {
@@ -230,13 +230,13 @@ function caseChange(text: string): { stat: "talent" | "vitality"; by: number } |
 }
 
 /**
- * P47: a die roll whose cases each change one stat and send the player nowhere ("On a roll of 1-3, …; deduct one
- * Talent. On a roll of 4-6, …; restore one Vitality."). The cases must cover 1 to 6 once each, in order. A case
- * that names what was picked ("you have picked an unripe one") gives the row its name; "one" borrows the noun of
- * another case ("a ripe fruit"). Null for anything else, such as a die table that chooses the way on.
+ * P47: a die roll whose cases each change one stat and send the player nowhere ("If you roll 1-2, …; lose one
+ * Talent." and "If you roll 3-6, …; restore one Vitality."). The cases must cover 1 to 6 once each, in order. A
+ * case that names what was taken ("you pluck a green one") gives the row its name; "one" borrows the noun of
+ * another case ("a dry reed"). Null for anything else, such as a die table that chooses the way on.
  */
 export function dieRollCases(units: readonly string[], skip: ReadonlySet<number>): DieCaseRead[] | null {
-  const found: (DieCaseRead & { adjective?: string; noun?: string })[] = [];
+  const found: (DieCaseRead & { verb?: string; adjective?: string; noun?: string })[] = [];
   for (const [index, raw] of units.entries()) {
     if (skip.has(index)) continue;
     const text = raw.trim();
@@ -248,7 +248,7 @@ export function dieRollCases(units: readonly string[], skip: ReadonlySet<number>
     const from = Number(range[1]);
     const to = Number(range[2] ?? range[1]);
     const picked = PICKED.exec(text);
-    found.push({ from, to, ...change, ...(picked ? { adjective: picked[1]!.toLowerCase(), noun: picked[2]!.toLowerCase() } : {}) });
+    found.push({ from, to, ...change, ...(picked ? { verb: pastTense(picked[1]!.toLowerCase()), adjective: picked[2]!.toLowerCase(), noun: picked[3]!.toLowerCase() } : {}) });
   }
   if (found.length < 2) return null;
   let next = 1;
@@ -258,12 +258,17 @@ export function dieRollCases(units: readonly string[], skip: ReadonlySet<number>
   }
   if (next !== 7) return null;
   const noun = found.find((entry) => entry.noun && entry.noun !== "one")?.noun;
-  return found.map(({ adjective, noun: own, ...entry }) => {
+  return found.map(({ verb, adjective, noun: own, ...entry }) => {
     const thing = own === "one" ? noun : own;
-    if (!adjective || !thing) return entry;
+    if (!verb || !adjective || !thing) return entry;
     const article = /^[aeiou]/.test(adjective) ? "an" : "a";
-    return { ...entry, name: `${adjective.charAt(0).toUpperCase()}${adjective.slice(1)} ${thing}`, line: `You picked ${article} ${adjective} ${thing}.` };
+    return { ...entry, name: `${adjective.charAt(0).toUpperCase()}${adjective.slice(1)} ${thing}`, line: `You ${verb} ${article} ${adjective} ${thing}.` };
   });
+}
+
+/** "pick" → "picked"; a verb already in the past stays. */
+function pastTense(verb: string): string {
+  return verb.endsWith("ed") ? verb : `${verb}ed`;
 }
 
 /**

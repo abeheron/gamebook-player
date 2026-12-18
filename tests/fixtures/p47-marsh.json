@@ -22,18 +22,18 @@
       "id": "471",
       "title": "The bramble patch",
       "body": [
-        "Thorns snag your sleeves as you reach in blind for a berry. Roll one die. On a roll of 1-3, you have picked a sour one that puckers your mouth; deduct one Talent. On a roll of 4-6, you have picked a sweet berry; restore one Vitality. When you have eaten, choose where to go. If you want to follow the dyke north, turn to 474. If you want to climb back to the wall, turn to 470. If you want to rest under the hawthorn, turn to 475."
+        "Thorns snag your sleeves as you reach in blind for a berry, so throw a die to see which you get. If you roll 1-3, you pluck a sour one that puckers your mouth; lose one Talent. If you roll 4-6, you pluck a sweet berry; restore one Vitality. When you have eaten, choose where to go. To follow the dyke north, turn to 474. To climb back to the wall, turn to 470. To rest under the hawthorn, turn to 475."
       ],
       "dieRoll": {
         "cases": [
-          { "from": 1, "to": 3, "stat": "talent", "by": -1, "name": "Sour berry", "line": "You picked a sour berry." },
-          { "from": 4, "to": 6, "stat": "vitality", "by": 1, "name": "Sweet berry", "line": "You picked a sweet berry." }
+          { "from": 1, "to": 3, "stat": "talent", "by": -1, "name": "Sour berry", "line": "You plucked a sour berry." },
+          { "from": 4, "to": 6, "stat": "vitality", "by": 1, "name": "Sweet berry", "line": "You plucked a sweet berry." }
         ]
       },
       "choices": [
-        { "id": "dyke", "label": "If you want to follow the dyke north, turn to 474.", "to": "474" },
-        { "id": "wall", "label": "If you want to climb back to the wall, turn to 470.", "to": "470" },
-        { "id": "hawthorn", "label": "If you want to rest under the hawthorn, turn to 475.", "to": "475" }
+        { "id": "dyke", "label": "To follow the dyke north, turn to 474.", "to": "474" },
+        { "id": "wall", "label": "To climb back to the wall, turn to 470.", "to": "470" },
+        { "id": "hawthorn", "label": "To rest under the hawthorn, turn to 475.", "to": "475" }
       ]
     },
     {

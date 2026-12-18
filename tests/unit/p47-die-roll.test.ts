@@ -42,28 +42,28 @@ function draftOf(...lines: string[]): DraftBook {
   return structurePages([{ ref: "Page 1", text: lines.join("\n") }], { title: "Sample", author: "Original sample", source: "pdf" }, demoSystem);
 }
 
-const SOUR = "On a roll of 1-3, you have picked a sour one that puckers your mouth; deduct one Talent.";
-const SWEET = "On a roll of 4-6, you have picked a sweet berry; restore one Vitality.";
+const SOUR = "If you roll 1-3, you pluck a sour one that puckers your mouth; lose one Talent.";
+const SWEET = "If you roll 4-6, you pluck a sweet berry; restore one Vitality.";
 
 describe("P47 converter (original sample: The Salt Marsh)", () => {
   it("reads two cases that cover the die, each with one stat change, and names them", () => {
     expect(dieRollCases(["Thorns snag your sleeves.", "Roll one die.", SOUR, SWEET, "Then choose where to go."], new Set())).toEqual([
-      { from: 1, to: 3, stat: "talent", by: -1, name: "Sour berry", line: "You picked a sour berry." },
-      { from: 4, to: 6, stat: "vitality", by: 1, name: "Sweet berry", line: "You picked a sweet berry." },
+      { from: 1, to: 3, stat: "talent", by: -1, name: "Sour berry", line: "You plucked a sour berry." },
+      { from: 4, to: 6, stat: "vitality", by: 1, name: "Sweet berry", line: "You plucked a sweet berry." },
     ]);
   });
 
-  it("reads an en dash, 'If you roll' and a case with no name", () => {
-    expect(dieRollCases(["If you roll 1–2, the gull pecks you; lose one Talent.", "If you roll 3–6, you rest a while; restore one Vitality."], new Set())).toEqual([
+  it("reads an en dash, 'On a roll of', 'pick' and a case with no name", () => {
+    expect(dieRollCases(["You pick a green reed if you roll low.", "On a roll of 1–2, the gull pecks you; lose one Talent.", "On a roll of 3–6, you rest a while; restore one Vitality."], new Set())).toEqual([
       { from: 1, to: 2, stat: "talent", by: -1 },
       { from: 3, to: 6, stat: "vitality", by: 1 },
     ]);
   });
 
   it("leaves a die table, a gap, a case with two changes, and a single case alone", () => {
-    expect(dieRollCases(["On a roll of 1-3, turn to 4.", "On a roll of 4-6, turn to 5."], new Set())).toBeNull();
-    expect(dieRollCases([SOUR, "On a roll of 5-6, you have picked a sweet berry; restore one Vitality."], new Set())).toBeNull();
-    expect(dieRollCases([SOUR, "On a roll of 4-6, the eel bites; lose one Talent and one Vitality."], new Set())).toBeNull();
+    expect(dieRollCases(["If you roll 1-3, turn to 4.", "If you roll 4-6, turn to 5."], new Set())).toBeNull();
+    expect(dieRollCases([SOUR, "If you roll 5-6, you pluck a sweet berry; restore one Vitality."], new Set())).toBeNull();
+    expect(dieRollCases([SOUR, "If you roll 4-6, the eel bites; lose one Talent and one Vitality."], new Set())).toBeNull();
     expect(dieRollCases([SOUR], new Set())).toBeNull();
     // A case P47 does not read stays Not applied yet, as before.
     expect(byHandStep([SOUR], new Set())).toEqual({ kind: "case", by: -1 });
@@ -72,11 +72,11 @@ describe("P47 converter (original sample: The Salt Marsh)", () => {
   it("builds the section's die roll instead of a Not applied yet step, and the report lists it", () => {
     const draft = draftOf(
       "1.",
-      "Thorns snag your sleeves as you reach in blind for a berry. Roll one die.",
+      "Thorns snag your sleeves as you reach in blind for a berry, so throw a die.",
       SOUR,
       SWEET,
-      "If you want to follow the dyke north, turn to 2.",
-      "If you want to climb back to the wall, turn to 2.",
+      "To follow the dyke north, turn to 2.",
+      "To climb back to the wall, turn to 2.",
       "2.",
       "The dyke runs straight towards the grey sea. Turn to 1.",
     );
@@ -198,10 +198,10 @@ describe("P47 wording", () => {
   });
 
   it("says what the applied case did, at the floor and the maximum too", () => {
-    expect(live("You picked a sour berry.", "talent", 9, 8, -1)).toBe("You picked a sour berry. You lose 1 Talent: Talent 9 → 8.");
-    expect(live("You picked a sour berry.", "talent", 2, 2, -1)).toBe("You picked a sour berry. Talent stays at 2, the lowest it can go.");
-    expect(live("You picked a sweet berry.", "vitality", 2, 3, 1)).toBe("You picked a sweet berry. You gain 1 Vitality: Vitality 2 → 3.");
-    expect(live("You picked a sweet berry.", "vitality", 3, 3, 1)).toBe("You picked a sweet berry. Vitality stays at 3, its maximum.");
+    expect(live("You plucked a sour berry.", "talent", 9, 8, -1)).toBe("You plucked a sour berry. You lose 1 Talent: Talent 9 → 8.");
+    expect(live("You plucked a sour berry.", "talent", 2, 2, -1)).toBe("You plucked a sour berry. Talent stays at 2, the lowest it can go.");
+    expect(live("You plucked a sweet berry.", "vitality", 2, 3, 1)).toBe("You plucked a sweet berry. You gain 1 Vitality: Vitality 2 → 3.");
+    expect(live("You plucked a sweet berry.", "vitality", 3, 3, 1)).toBe("You plucked a sweet berry. Vitality stays at 3, its maximum.");
     expect(live(undefined, "talent", 9, 8, -1)).toBe("You lose 1 Talent: Talent 9 → 8.");
   });
 });

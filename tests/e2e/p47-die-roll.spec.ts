@@ -139,7 +139,7 @@ for (const viewport of [
       await expect(page.getByTestId("die-rolled")).toHaveCount(0);
       await waysMuted(page, "Roll and apply the berry result first.");
       // The passage keeps its rule sentence.
-      await expect(page.getByTestId("section-body")).toContainText("On a roll of 1-3, you have picked a sour one");
+      await expect(page.getByTestId("section-body")).toContainText("If you roll 1-3, you pluck a sour one");
       const width = await sharedWidth(page);
       test.info().annotations.push({ type: "row width", description: `${viewport.name}: ${width}px` });
       await noSidewaysScroll(page);
@@ -186,7 +186,7 @@ for (const viewport of [
 
       // Applied: the live line, the used Apply keeps its label, greyed; everything on the card is settled.
       await page.getByTestId("die-apply-1").click();
-      await expect(page.getByTestId("die-case-1-live")).toHaveText("You picked a sweet berry. You gain 1 Vitality: Vitality 2 → 3.");
+      await expect(page.getByTestId("die-case-1-live")).toHaveText("You plucked a sweet berry. You gain 1 Vitality: Vitality 2 → 3.");
       await expect(page.getByTestId("die-case-1-live").locator("strong")).toHaveText("Vitality 2 → 3");
       await expect(page.getByTestId("die-case-0-live")).toHaveCount(0);
       await expect(vitality(page)).toHaveText("3");
@@ -235,11 +235,11 @@ for (const viewport of [
       await expect(page.getByTestId("die-rolled")).toHaveText("Rolled 3.");
       await expect(page.getByTestId("die-apply-0")).toBeEnabled();
       await saved(page, () => page.getByTestId("die-apply-0").click());
-      await expect(page.getByTestId("die-case-0-live")).toHaveText("You picked a sour berry. You lose 1 Talent: Talent 9 → 8.");
+      await expect(page.getByTestId("die-case-0-live")).toHaveText("You plucked a sour berry. You lose 1 Talent: Talent 9 → 8.");
       await expect(talent(page)).toHaveText("8");
 
       await page.reload();
-      await expect(page.getByTestId("die-case-0-live")).toHaveText("You picked a sour berry. You lose 1 Talent: Talent 9 → 8.");
+      await expect(page.getByTestId("die-case-0-live")).toHaveText("You plucked a sour berry. You lose 1 Talent: Talent 9 → 8.");
       await waysMuted(page, null);
 
       await go(page, "wall", "The orchard wall");
@@ -257,14 +257,14 @@ for (const viewport of [
       await go(page, "brambles", "The bramble patch");
       await roll(page, 1);
       await page.getByTestId("die-apply-0").click();
-      await expect(page.getByTestId("die-case-0-live")).toHaveText("You picked a sour berry. Talent stays at 2, the lowest it can go.");
+      await expect(page.getByTestId("die-case-0-live")).toHaveText("You plucked a sour berry. Talent stays at 2, the lowest it can go.");
       await expect(talent(page)).toHaveText("2");
 
       await go(page, "wall", "The orchard wall");
       await go(page, "brambles", "The bramble patch");
       await roll(page, 6);
       await page.getByTestId("die-apply-1").click();
-      await expect(page.getByTestId("die-case-1-live")).toHaveText("You picked a sweet berry. Vitality stays at 3, its maximum.");
+      await expect(page.getByTestId("die-case-1-live")).toHaveText("You plucked a sweet berry. Vitality stays at 3, its maximum.");
     });
 
     test("the re-roll is disabled at Fortune 0", async ({ page }) => {
