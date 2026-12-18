@@ -1,0 +1,74 @@
+{
+  "id": "p47-marsh",
+  "title": "The Salt Marsh",
+  "author": "Gamebook Player sample",
+  "rights": "Original sample text written for this repository. It is not a published gamebook, and this repository has no chosen license for it.",
+  "system": "gnat-demo",
+  "start": "470",
+  "sections": [
+    {
+      "id": "470",
+      "title": "The orchard wall",
+      "body": [
+        "A crumbling wall rings an old orchard gone wild. Brambles have taken the far corner, a cold ditch runs along the near side, and a bed of fever-reeds whispers by the gate."
+      ],
+      "choices": [
+        { "id": "brambles", "label": "Reach into the bramble patch", "to": "471" },
+        { "id": "ditch", "label": "Wade along the cold ditch", "to": "472" },
+        { "id": "reeds", "label": "Push through the fever-reeds", "to": "473" }
+      ]
+    },
+    {
+      "id": "471",
+      "title": "The bramble patch",
+      "body": [
+        "Thorns snag your sleeves as you reach in blind for a berry, so throw a die to see which you get. If you roll 1-3, you pluck a sour one that puckers your mouth; lose one Talent. If you roll 4-6, you pluck a sweet berry; restore one Vitality. When you have eaten, choose where to go. To follow the dyke north, turn to 474. To climb back to the wall, turn to 470. To rest under the hawthorn, turn to 475."
+      ],
+      "dieRoll": {
+        "cases": [
+          { "from": 1, "to": 3, "stat": "talent", "by": -1, "name": "Sour berry", "line": "You plucked a sour berry." },
+          { "from": 4, "to": 6, "stat": "vitality", "by": 1, "name": "Sweet berry", "line": "You plucked a sweet berry." }
+        ]
+      },
+      "choices": [
+        { "id": "dyke", "label": "To follow the dyke north, turn to 474.", "to": "474" },
+        { "id": "wall", "label": "To climb back to the wall, turn to 470.", "to": "470" },
+        { "id": "hawthorn", "label": "To rest under the hawthorn, turn to 475.", "to": "475" }
+      ]
+    },
+    {
+      "id": "472",
+      "title": "The cold ditch",
+      "body": [
+        "The water is colder than it looks and the mud sucks at your boots. Lose one Vitality. You haul yourself out by the orchard wall."
+      ],
+      "enter": {
+        "effects": [{ "op": "adjustStat", "stat": "vitality", "by": -1 }]
+      },
+      "choices": [{ "id": "back-wall", "label": "Climb back to the wall", "to": "470" }]
+    },
+    {
+      "id": "473",
+      "title": "The fever-reeds",
+      "body": [
+        "The reeds give off a sweet, heavy smoke that clouds your thoughts. Lose seven Talent. You stagger back towards the wall."
+      ],
+      "enter": {
+        "effects": [{ "op": "adjustStat", "stat": "talent", "by": -7 }]
+      },
+      "choices": [{ "id": "back-wall", "label": "Stagger back to the wall", "to": "470" }]
+    },
+    {
+      "id": "474",
+      "title": "The dyke path",
+      "body": ["The dyke runs straight towards the grey sea, and the orchard falls behind you."],
+      "choices": [{ "id": "back-wall", "label": "Walk back to the wall", "to": "470" }]
+    },
+    {
+      "id": "475",
+      "title": "The hawthorn",
+      "body": ["You sit under the hawthorn a while and watch the clouds come in off the sea."],
+      "choices": [{ "id": "back-wall", "label": "Walk back to the wall", "to": "470" }]
+    }
+  ]
+}

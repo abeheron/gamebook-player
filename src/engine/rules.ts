@@ -15,7 +15,9 @@ import type {
   Choice,
   CombatDef,
   Condition,
+  DieCase,
   DieReroll,
+  DieRollState,
   Effect,
   EnterJump,
   Offer,
@@ -85,6 +87,8 @@ function enterSection(book: Book, system: SystemDef, state: GameState, carried: 
   state.series = null;
   // P44: takes, drops, a meal and picks are reported on the visit that made them.
   state.here = null;
+  // P47: a new visit starts unrolled.
+  state.dieRoll = null;
   // P43: a lasting change ends on arriving at a section it names, before anything else here.
   const ending = state.lasting.filter((entry) => Array.isArray(entry.endsAt) && entry.endsAt.includes(state.sectionId));
   if (ending.length > 0) {
@@ -392,6 +396,8 @@ export function choicesOpen(section: Section, state: GameState): boolean {
   if (section.combat && section.combat.then === undefined) return !pending && (fightWon(section, state) || fightWoundEnded(section, state) || obstacleCleared(section, state));
   // P43: a series test's choices wait for every test.
   if (section.seriesTest && !seriesDone(section, state)) return false;
+  // P47: a die roll's choices wait until its result is applied.
+  if (section.dieRoll && !dieRollApplied(section, state)) return false;
   if (!pending) return true;
   // P37: while a Wound to 0 is held, the choices wait for the result to be taken or re-rolled.
   if (woundAtZero(section, state)) return false;
@@ -1453,6 +1459,70 @@ export function rerollSeriesDie(session: Session, book: Book, system: SystemDef,
   let state = applyEffects(session.state, system, [{ op: "adjustStat", stat: system.fortuneStat, by: -system.fortuneRerollCost }]);
   state.series = { ...here, selected: null, rolls: [...here.rolls.slice(0, -1), { ...last, faces: rolled.faces, total: rolled.total, success }] };
   state = seriesSettle(section, system, state);
+  return commit(session, state);
+}
+
+/** P47: this visit's die roll on this section, or null before the roll. */
+export function dieRollHere(section: Section, state: GameState): DieRollState | null {
+  return section.dieRoll && state.dieRoll?.sectionId === section.id ? state.dieRoll : null;
+}
+
+/** P47: the die roll's result is applied, so the choices open. True on a section with no die roll. */
+export function dieRollApplied(section: Section, state: GameState): boolean {
+  return !section.dieRoll || dieRollHere(section, state)?.applied != null;
+}
+
+/** P47: the case a face falls in. */
+export function dieRollCase(section: Section, face: number): DieCase | null {
+  return section.dieRoll?.cases.find((entry) => face >= entry.from && face <= entry.to) ?? null;
+}
+
+function requireDieRoll(session: Session, book: Book): { section: Section; here: DieRollState | null } {
+  const section = requireSection(book, session.state.sectionId);
+  if (!section.dieRoll) throw new Error("This section has no die roll.");
+  if (session.state.forced) throw new Error("This section's jump must be taken.");
+  return { section, here: dieRollHere(section, session.state) };
+}
+
+/** P47: rolls the section's one die. One undo step. */
+export function rollDieRollDie(session: Session, book: Book, rng: Rng, face?: number): Session {
+  const { section, here } = requireDieRoll(session, book);
+  if (here) throw new Error("The die is already rolled.");
+  const state = cloneState(session.state);
+  state.dieRoll = { sectionId: section.id, face: face ?? rollDie(6, rng), selected: false, applied: null };
+  return commit(session, state);
+}
+
+/** P47: picks or drops the rolled die for Fortune. Not an undo step. */
+export function selectDieRollDie(session: Session, book: Book): Session {
+  const section = sectionMap(book).get(session.state.sectionId);
+  const here = section ? dieRollHere(section, session.state) : null;
+  if (!here || here.applied) return session;
+  const state = cloneState(session.state);
+  state.dieRoll = { ...here, selected: !here.selected };
+  return { bookId: session.bookId, state, undo: session.undo };
+}
+
+/** P47: spends Fortune to re-roll the selected die; the new face stands. One undo step. */
+export function rerollDieRollDie(session: Session, book: Book, system: SystemDef, rng: Rng, face?: number): Session {
+  const { here } = requireDieRoll(session, book);
+  if (!here || here.applied || !here.selected) throw new Error("There is no die to re-roll.");
+  const fortune = session.state.stats[system.fortuneStat] ?? 0;
+  if (fortune < system.fortuneRerollCost) throw new Error("Not enough Fortune.");
+  const state = applyEffects(session.state, system, [{ op: "adjustStat", stat: system.fortuneStat, by: -system.fortuneRerollCost }]);
+  state.dieRoll = { ...here, face: face ?? rollDie(6, rng), selected: false };
+  return commit(session, state);
+}
+
+/** P47: applies the case the face falls in. The stat stops at its floor or maximum. One undo step. */
+export function applyDieRoll(session: Session, book: Book, system: SystemDef): Session {
+  const { section, here } = requireDieRoll(session, book);
+  if (!here || here.applied) throw new Error("There is no roll to apply.");
+  const match = dieRollCase(section, here.face);
+  if (!match) throw new Error("No case covers this face.");
+  const from = session.state.stats[match.stat] ?? 0;
+  const state = applyEffects(session.state, system, [{ op: "adjustStat", stat: match.stat, by: match.by }]);
+  state.dieRoll = { ...here, selected: false, applied: { stat: match.stat, from, to: state.stats[match.stat] ?? from } };
   return commit(session, state);
 }
 

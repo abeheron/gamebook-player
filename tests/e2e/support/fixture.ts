@@ -100,3 +100,10 @@ export const P43_FIXTURE_URL = "/?fixture=p43";
  * 6 of 6 heavy items. The quay (§441) and the marsh gate (§442) link to every P44 shape. Not linked anywhere.
  */
 export const P44_FIXTURE_URL = "/?fixture=p44";
+
+/**
+ * Opens The Salt Marsh, P47 edition (original sample text), on its orchard wall (§470), with the P43 hero (Talent 9,
+ * Vitality 3, Fortune 3) (P47). §471 is a die roll: 1–3 Talent −1, 4–6 Vitality +1. §472 costs 1 Vitality and §473
+ * takes Talent to its floor of 2; both lead back to the wall. Not linked anywhere.
+ */
+export const P47_FIXTURE_URL = "/?fixture=p47";
