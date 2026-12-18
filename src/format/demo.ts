@@ -10,6 +10,7 @@ import rawP41 from "../../tests/fixtures/p41-marsh.json";
 import rawP42 from "../../tests/fixtures/p42-marsh.json";
 import rawP43 from "../../tests/fixtures/p43-marsh.json";
 import rawP44 from "../../tests/fixtures/p44-marsh.json";
+import rawP47 from "../../tests/fixtures/p47-marsh.json";
 import { gnatDemoSystem } from "../systems/gnat";
 import { validateBook } from "./validate";
 
@@ -87,6 +88,12 @@ export const p43Book = validateBook(rawP43, demoSystem);
  * either-or find (§439).
  */
 export const p44Book = validateBook(rawP44, demoSystem);
+/**
+ * Hidden P47 test fixture: original sample text (The Salt Marsh, P47 edition). A die roll whose cases change a
+ * stat (§471: 1–3 Talent −1, 4–6 Vitality +1), with a ditch that costs 1 Vitality (§472) and reeds that take
+ * Talent to its floor (§473). The orchard wall (§470) links to each.
+ */
+export const p47Book = validateBook(rawP47, demoSystem);
 
 /**
  * Opens The Salt Marsh, P37 edition (original sample text), with the P32 hero (Climbing and Naturalist +2,
