@@ -3,7 +3,7 @@ import { arrivalExtras, edgeUnlessTest, lastingStep, offersIn, seriesTest, unles
 import { ARMOUR_SKILLS, namesItem } from "../engine/armour";
 import { BookValidationError, sectionDestinations, validateBook } from "./validate";
 import { readItems, type ItemReading } from "./read-items";
-import { AMOUNT, amountValue, arrivalSteps, byHandStep, goldGate, INSTEAD_PRICE, itemId, RESULT_DRAIN, RESULT_GOLD } from "./read-gold";
+import { AMOUNT, amountValue, arrivalSteps, byHandStep, dieRollCases, goldGate, type DieCaseRead, INSTEAD_PRICE, itemId, RESULT_DRAIN, RESULT_GOLD } from "./read-gold";
 
 export interface SourcePage {
   ref: string;
@@ -192,6 +192,8 @@ export interface DraftSection {
    * applied yet line and Adjust your sheet.
    */
   byHand?: { kind: "lasting" | "case"; by: number };
+  /** P47: a die roll whose cases each change one stat; read instead of a Not applied yet step. */
+  dieRoll?: DieCaseRead[];
   /** P43: see `DraftMore`. */
   more?: DraftMore;
   pageIndex: number;
@@ -598,6 +600,8 @@ export interface DraftRouting {
   plainVitalityRestores: string[];
   /** P42: a Talent change Not applied yet, as "235: lasting". */
   notAppliedYet: string[];
+  /** P47: die rolls whose cases change a stat, with their cases. */
+  dieRolls: string[];
   /** P43, one line per printed wording. Section numbers only. */
   armourDamage: string[];
   armourRepaired: string[];
@@ -634,6 +638,7 @@ export function routeDraft(draft: DraftBook, system: SystemDef): DraftRouting {
     plainRestores: [],
     plainVitalityRestores: [],
     notAppliedYet: [],
+    dieRolls: [],
     armourDamage: [],
     armourRepaired: [],
     armourRepairOffers: [],
@@ -686,6 +691,7 @@ export function routeDraft(draft: DraftBook, system: SystemDef): DraftRouting {
       }
       if (section.sawFight && section.firstWound !== undefined) routing.poisonFights.push(number);
       if (section.byHand) routing.notAppliedYet.push(`${number}: ${section.byHand.kind}`);
+      if (section.dieRoll) routing.dieRolls.push(`${number}: ${section.dieRoll.map((entry) => `${entry.from}–${entry.to} ${entry.stat} ${entry.by > 0 ? "+" : "−"}${Math.abs(entry.by)}`).join(", ")}`);
       readMoreRouting(section, routing);
     }
   }
@@ -1425,7 +1431,9 @@ function parseSection(
     ...(step.ignoresArmour ? { ignoresArmour: true } : {}),
   }));
   // P42: a Talent loss Not applied yet, and the line under a single fight that its first Wound takes Talent.
-  const byHand = byHandStep(units, skip);
+  // P47: a die roll whose cases change a stat is played on its card, so it is not Not applied yet.
+  const dieRoll = dieRollCases(units, skip);
+  const byHand = dieRoll ? null : byHandStep(units, skip);
   const poison = sawFight && fights === 1 && fightIndex >= 0 ? units.slice(fightIndex).map((unit) => FIRST_WOUND.exec(unit.trim())).find(Boolean) : null;
   const firstWound = poison?.[1] ? -amountValue(poison[1]) : 0;
   if (winChoices) {
@@ -1479,6 +1487,7 @@ function parseSection(
     ...(read.some((step) => step.plainVitality) ? { plainVitality: true as const } : {}),
     ...(Number.isFinite(firstWound) && firstWound < 0 ? { firstWound } : {}),
     ...(byHand && Number.isFinite(byHand.by) ? { byHand } : {}),
+    ...(dieRoll ? { dieRoll } : {}),
     pageIndex: raw.pageIndex,
     flags,
     checked: false,
@@ -2485,6 +2494,7 @@ function buildPlainSection(section: DraftSection, system: SystemDef): { ok: true
     body,
     ...(enter ? { enter } : {}),
     ...(byHand ? { byHand } : {}),
+    ...(section.dieRoll ? { dieRoll: { cases: section.dieRoll.map((entry) => ({ ...entry })) } } : {}),
     ...(section.more?.offers?.length ? { offers: section.more.offers.slice(0, 8) } : {}),
     ...(section.more?.castInstead ? { castInstead: section.more.castInstead } : {}),
   };
