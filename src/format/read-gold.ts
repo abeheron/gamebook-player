@@ -46,7 +46,7 @@ const POUCH = String.raw`your coin (?:pouch|purse)`;
 
 /** One step read on arrival, in printed order. */
 export interface ReadStep {
-  kind: "talent" | "vitality" | "gold" | "addItem" | "removeItem" | "armour";
+  kind: "talent" | "vitality" | "gold" | "addItem" | "removeItem" | "armour" | "keyword";
   by: number;
   label: string;
   /** Gold given "if you survive". */
@@ -373,8 +373,10 @@ export function arrivalSteps(units: readonly string[], skip: ReadonlySet<number>
     for (const match of text.matchAll(ITEM_REMOVE_ANY)) add(match.index ?? 0, { kind: "removeItem", by: 0, label: itemLabel(match[1] ?? "") }, items);
     // P43: armour damage is a step of its own, read with or without gold beside it.
     for (const match of text.matchAll(ARMOUR)) add(match.index ?? 0, { kind: "armour", by: 0, label: "Damaged, needs repair" });
+    // P48: "Gain the keyword X" in the passage is gained on arrival.
+    for (const match of text.matchAll(/\bgain the keyword ([A-Z][A-Za-z]{0,40}(?:-[A-Za-z]{1,40})?)\b/gi)) add(match.index ?? 0, { kind: "keyword", by: 0, label: match[1] ?? "" });
   });
-  const valid = found.filter((entry) => entry.step.kind === "gold" || Number.isFinite(entry.step.by));
+  const valid = found.filter((entry) => entry.step.kind === "gold" || entry.step.kind === "keyword" || Number.isFinite(entry.step.by));
   if (valid.length === 0) return [];
   return [...valid, ...(golden ? items : [])].sort((a, b) => a.unit - b.unit || a.at - b.at).map((entry) => entry.step);
 }

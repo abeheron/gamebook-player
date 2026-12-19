@@ -61,6 +61,8 @@ const lines: [string, string[]][] = [
   ["plain vitality restores, wired", routing.plainVitalityRestores],
   ["not applied yet", routing.notAppliedYet],
   ["die-roll stat effects (On a roll of … each case changes a stat), wired", routing.dieRolls],
+  ["die tables (roll to pick the way on), wired", routing.dieTables],
+  ["keywords gained (arrival or choice line), wired", routing.keywordsGained],
   // P43: one line per printed wording, section numbers only.
   ["armour damaged (note that your armour … is damaged), wired", routing.armourDamage],
   ["armour repaired on arrival (armour … repaired), wired", routing.armourRepaired],

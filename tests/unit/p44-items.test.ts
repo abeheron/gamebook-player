@@ -294,8 +294,8 @@ describe("P44 saves", () => {
     const older = structuredClone(at) as unknown as { state: Record<string, unknown>; undo: Record<string, unknown>[] };
     for (const state of [older.state, ...older.undo]) for (const key of ["wielding", "drops", "here"]) delete state[key];
     const saved = migrateSave({ version: 13, savedAt: "2026-12-09T00:00:00.000Z", session: older, bookmarks: [] }, demoSystem, p44Book);
-    expect(SAVE_VERSION).toBe(15);
-    expect(saved?.version).toBe(15);
+    expect(SAVE_VERSION).toBe(16);
+    expect(saved?.version).toBe(SAVE_VERSION);
     expect(saved?.session.state).toMatchObject({ wielding: null, drops: [], here: null });
   });
 });

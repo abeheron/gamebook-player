@@ -123,7 +123,9 @@ for (const viewport of [
 
       // Before the roll: both Apply disabled, no Fortune row, the way on muted.
       const card = page.getByTestId("die-roll");
-      await expect(card.locator("h2")).toHaveText("Roll one die");
+      // The card has no heading of its own; its name is the aria-label, and it starts with the roll button.
+      await expect(card).toHaveAttribute("aria-label", "Roll one die");
+      await expect(card.locator("h2")).toHaveCount(0);
       await expect(page.getByTestId("die-roll-btn")).toHaveText("Roll one die (R)");
       await expect(page.getByTestId("die-roll-btn")).toBeEnabled();
       await expect(page.getByTestId("die-roll-btn")).toHaveCSS("height", "44px");

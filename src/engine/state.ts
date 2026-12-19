@@ -38,6 +38,7 @@ export function initialState(sectionId: string, character: Character): GameState
     drops: [],
     here: null,
     dieRoll: null,
+    dieTableRoll: null,
   };
 }
 
@@ -217,6 +218,14 @@ export function applyTracked(state: GameState, system: SystemDef, effects: reado
         const more = moreFor(changed);
         more.started = [...(more.started ?? []), effect.id];
       }
+    } else if (effect.op === "gainKeyword") {
+      // P48: a keyword gained on arrival is named on Changed here, unless it was already held.
+      const held = next.keywords.some((keyword) => keyword.id === effect.id);
+      applyEffect(next, system, effect);
+      if (!held) {
+        const more = moreFor(changed);
+        more.keywords = [...(more.keywords ?? []), effect.label];
+      }
     } else applyEffect(next, system, effect);
     next.changed = changed;
   }
@@ -272,7 +281,8 @@ export function changedNothing(changed: ChangedHere): boolean {
     !changed.more?.weaponLost &&
     !changed.more?.hungry &&
     (changed.more?.handed ?? []).length === 0 &&
-    (changed.more?.maxLowered ?? []).length === 0
+    (changed.more?.maxLowered ?? []).length === 0 &&
+    (changed.more?.keywords ?? []).length === 0
   );
 }
 

@@ -3,7 +3,7 @@ import { TALENT } from "../engine/creation";
 import { SAVE_VERSION, type SaveRecord } from "./types";
 
 /**
- * Turns a version 1 to 14 save into version 15. A version 15 save is returned unchanged.
+ * Turns a version 1 to 15 save into version 16. A version 16 save is returned unchanged.
  * Saves before version 5 were the ready-made demo character: no trades and no chosen weapon.
  * They gain a Talent maximum at the starting Talent, a one-handed weapon, and no shield.
  * Saves before version 6 had no fight set-up (P35): every state gains `fight: null`. Their fight
@@ -31,6 +31,8 @@ import { SAVE_VERSION, type SaveRecord } from "./types";
  * shape: an item with no count is one.
  * Saves before version 15 had no die roll record (P47): every state gains `dieRoll: null`, so a section with a
  * die roll shows it unrolled.
+ * Saves before version 16 had no die-table roll (P48): every state gains `dieTableRoll: null`, so a die-table
+ * section shows unrolled.
  */
 export function migrateSave(value: unknown, system: SystemDef, book: Book): SaveRecord | null {
   if (!isRecord(value) || typeof value.savedAt !== "string") return null;
@@ -41,7 +43,7 @@ export function migrateSave(value: unknown, system: SystemDef, book: Book): Save
     if (!bookmarks) return null;
     return { version: SAVE_VERSION, savedAt: value.savedAt, session: value.session, bookmarks };
   }
-  if (typeof version !== "number" || !Number.isInteger(version) || version < 1 || version > 14) return null;
+  if (typeof version !== "number" || !Number.isInteger(version) || version < 1 || version > 15) return null;
   if (!isSession(value.session)) return null;
   const bookmarks = version >= 3 ? parseBookmarks(value.bookmarks, book) : [];
   if (!bookmarks) return null;
@@ -114,8 +116,14 @@ export function migrateSave(value: unknown, system: SystemDef, book: Book): Save
         state.here = null;
       });
   if (!itemised) return null;
-  const session = eachState(itemised, (state) => {
-    state.dieRoll = null;
+  const rolled = version >= 15
+    ? itemised
+    : eachState(itemised, (state) => {
+        state.dieRoll = null;
+      });
+  if (!rolled) return null;
+  const session = eachState(rolled, (state) => {
+    state.dieTableRoll = null;
   });
   if (!session) return null;
   return { version: SAVE_VERSION, savedAt: value.savedAt, session, bookmarks };

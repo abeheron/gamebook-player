@@ -47,7 +47,6 @@
 </script>
 
 <section class="card die-roll" data-testid="die-roll" aria-label="Roll one die">
-  <h2>Roll one die</h2>
   <div class="die-roll-row">
     <button
       type="button"
@@ -101,10 +100,6 @@
   .die-roll {
     margin: 18px 0;
     max-width: 64ch;
-  }
-  .die-roll h2 {
-    margin: 0 0 8px;
-    font: 700 17px var(--serif);
   }
   .die-roll-row {
     display: flex;

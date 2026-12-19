@@ -230,8 +230,9 @@ function validateStat(input: unknown, path: string): StatDef {
 
 function validateSection(input: unknown, path: string, system: SystemDef): Section {
   const root = record(input, path);
-  requireKeys(root, ["id", "title", "body", "enter", "choices", "test", "combat", "illustration", "manual", "dieTable", "ending", "backMatter", "byHand", "offers", "seriesTest", "castInstead", "takes", "sells", "eat", "pickUp", "loseOne", "obstacle", "dieRoll"], path, [
+  requireKeys(root, ["id", "title", "body", "enter", "choices", "test", "combat", "illustration", "manual", "dieTable", "ending", "backMatter", "byHand", "offers", "seriesTest", "castInstead", "takes", "sells", "eat", "pickUp", "loseOne", "obstacle", "dieRoll", "dieTableRoll"], path, [
     "dieRoll",
+    "dieTableRoll",
     "takes",
     "sells",
     "eat",
@@ -288,6 +289,23 @@ function validateSection(input: unknown, path: string, system: SystemDef): Secti
     section.choices = entries.map((entry, index) =>
       validateChoice(entry, `${path}.choices[${index}]`, system, besideTest, besideChoiceTests, section.manual === true),
     );
+  }
+  if ("dieTableRoll" in root) {
+    // P48: a die table that picks the way on.
+    const at = `${path}.dieTableRoll`;
+    const table = record(root.dieTableRoll, at);
+    requireKeys(table, ["dice", "bands"], at);
+    if (table.dice !== 1 && table.dice !== 2) fail(`${at}.dice`, "expected 1 or 2");
+    const ids = new Set((section.choices ?? []).map((choice) => choice.id));
+    const bands = arrayOf(table.bands, `${at}.bands`, 1, 6).map((entry, index) => {
+      const where = `${at}.bands[${index}]`;
+      const band = record(entry, where);
+      requireKeys(band, ["from", "to", "choices"], where);
+      const named = arrayOf(band.choices, `${where}.choices`, 1, 12).map((id) => text(id, `${where}.choices`, 1, 20));
+      if (named.some((id) => !ids.has(id))) fail(`${where}.choices`, "names a choice this section does not have");
+      return { from: integer(band.from, `${where}.from`, 1, 12), to: integer(band.to, `${where}.to`, 1, 12), choices: named };
+    });
+    section.dieTableRoll = { dice: table.dice, bands };
   }
   if ("combat" in root) section.combat = validateCombat(root.combat, `${path}.combat`, system);
   if ("illustration" in root) section.illustration = validateIllustration(root.illustration, `${path}.illustration`);

@@ -472,6 +472,8 @@ export interface Section {
   obstacle?: Obstacle;
   /** P47: see `DieRoll`. The choices wait until its result is applied. */
   dieRoll?: DieRoll;
+  /** P48: see `DieTable`. */
+  dieTableRoll?: DieTable;
 }
 
 /**
@@ -499,6 +501,15 @@ export interface DieRollState {
   face: number;
   selected: boolean;
   applied: { stat: string; from: number; to: number } | null;
+}
+
+/**
+ * P48: a die table that picks the way on. `dice` is 1 or 2. Each band covers a range of the roll (one die, or
+ * the total of two) and names the choices it opens. A choice in no band is never opened by the roll.
+ */
+export interface DieTable {
+  dice: 1 | 2;
+  bands: { from: number; to: number; choices: string[] }[];
 }
 
 /** P42: see `Section.byHand`. `by` is the change the text asks for, such as −1 Talent. */
@@ -769,6 +780,8 @@ export interface ChangedArmour {
   handed?: { label: string; to: string }[];
   /** P44: a maximum lowered here: stat and the new maximum. */
   maxLowered?: { stat: string; to: number }[];
+  /** P48: keywords gained on arrival here, as the book prints them. */
+  keywords?: string[];
 }
 
 /** The starting weapon is stored by type only. It has no name or bonus. P44: a bow is ranged. */
@@ -856,6 +869,8 @@ export interface GameState {
   here: HereState | null;
   /** P47: this visit's die roll. Null before the roll. */
   dieRoll: DieRollState | null;
+  /** P48: this visit's die-table roll: the faces and the die picked for Fortune (an index, or null). */
+  dieTableRoll: { sectionId: string; faces: number[]; selected: number | null } | null;
 }
 
 export interface Session {

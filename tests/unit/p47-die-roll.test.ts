@@ -172,11 +172,11 @@ describe("P47 engine", () => {
   });
 
   it("saves as version 15; a version 14 save gains an unrolled die", () => {
-    expect(SAVE_VERSION).toBe(15);
+    expect(SAVE_VERSION).toBe(16);
     const older = structuredClone(at()) as unknown as { state: Record<string, unknown>; undo: Record<string, unknown>[] };
     for (const state of [older.state, ...older.undo]) delete state.dieRoll;
     const saved = migrateSave({ version: 14, savedAt: "2026-12-18T00:00:00.000Z", session: older, bookmarks: [] }, demoSystem, p47Book);
-    expect(saved?.version).toBe(15);
+    expect(saved?.version).toBe(SAVE_VERSION);
     expect(saved?.session.state.dieRoll).toBeNull();
     expect(saved?.session.undo.every((state) => state.dieRoll === null)).toBe(true);
   });

@@ -308,7 +308,10 @@ test.describe("P39 desktop", () => {
     await expect(page.getByTestId("section-kicker")).toHaveText("§4 · Manual section");
     await expect(page.getByTestId("choice-hint-c2")).toHaveText("The text asks for the keyword Reed-mark. You do not have it.");
     await page.getByTestId("choice-c3").click();
-    await expect(page.getByTestId("choices-footnote")).toHaveText("Roll one die yourself and take the matching way on.");
+    // P48: the die table is rolled in the app once the fight is won, so the old by-hand footnote is gone and the
+    // die card waits for the win.
+    await expect(page.getByTestId("choices-footnote")).toHaveCount(0);
+    await expect(page.getByTestId("die-table")).toHaveCount(0);
     // The name the draft set in capitals reads in sentence case; one round says "1 round".
     await expect(page.getByTestId("combat").locator("h2")).toHaveText("Marsh cat");
     await expect(page.getByTestId("combat-rounds-note")).toContainText("1 round at this passage's penalty.");

@@ -1,4 +1,4 @@
-import type { Book, Choice, CombatDef, Condition, Effect, FightEdge, KeywordBonus, Offer, Section, SectionEnter, SeriesTest, SystemDef, TestBranch, TestDef, WoundHook } from "./types";
+import type { Book, Choice, DieTable, CombatDef, Condition, Effect, FightEdge, KeywordBonus, Offer, Section, SectionEnter, SeriesTest, SystemDef, TestBranch, TestDef, WoundHook } from "./types";
 import { arrivalExtras, edgeUnlessTest, lastingStep, offersIn, seriesTest, unlessTestLasting, WOUND_TURN, woundTest } from "./read-armour";
 import { ARMOUR_SKILLS, namesItem } from "../engine/armour";
 import { BookValidationError, sectionDestinations, validateBook } from "./validate";
@@ -44,7 +44,7 @@ export interface DraftChoice {
  * item, or a step the app cannot apply yet (armour damage). `amount` is the signed number as typed.
  */
 export interface DraftStep {
-  kind: "talent" | "vitality" | "gold" | "addItem" | "removeItem" | "armour";
+  kind: "talent" | "vitality" | "gold" | "addItem" | "removeItem" | "armour" | "keyword";
   amount: string;
   /** The item's name, or what the armour step says. */
   label: string;
@@ -523,6 +523,8 @@ export function formatCounts(counts: ConvertCounts): string {
 export function isManual(section: DraftSection): boolean {
   if (section.ending && noWayOn(section)) return false;
   if (noWayOn(section)) return true;
+  // P48: §24's shape (a Talent test that stays here, then a one-die table) is built, not played by hand.
+  if (stayTestDieTable(section)) return false;
   return section.flags.length > 0 && !section.checked;
 }
 
@@ -602,6 +604,10 @@ export interface DraftRouting {
   notAppliedYet: string[];
   /** P47: die rolls whose cases change a stat, with their cases. */
   dieRolls: string[];
+  /** P48: die tables that pick the way on, as "234: 2 dice". */
+  dieTables: string[];
+  /** P48: keywords gained on arrival or on a choice line, as "369: Autochthon (arrival)". */
+  keywordsGained: string[];
   /** P43, one line per printed wording. Section numbers only. */
   armourDamage: string[];
   armourRepaired: string[];
@@ -639,6 +645,8 @@ export function routeDraft(draft: DraftBook, system: SystemDef): DraftRouting {
     plainVitalityRestores: [],
     notAppliedYet: [],
     dieRolls: [],
+    dieTables: [],
+    keywordsGained: [],
     armourDamage: [],
     armourRepaired: [],
     armourRepairOffers: [],
@@ -692,6 +700,14 @@ export function routeDraft(draft: DraftBook, system: SystemDef): DraftRouting {
       if (section.sawFight && section.firstWound !== undefined) routing.poisonFights.push(number);
       if (section.byHand) routing.notAppliedYet.push(`${number}: ${section.byHand.kind}`);
       if (section.dieRoll) routing.dieRolls.push(`${number}: ${section.dieRoll.map((entry) => `${entry.from}–${entry.to} ${entry.stat} ${entry.by > 0 ? "+" : "−"}${Math.abs(entry.by)}`).join(", ")}`);
+      const passage = passageBody(section.passage);
+      const table = passage ? dieTableRoll(passage.join(" "), section.choices.map((choice, index) => ({ id: `c${index + 1}`, label: choice.label, to: choice.to }))) : null;
+      if (table && !section.dieRoll) routing.dieTables.push(`${number}: ${table.dice === 2 ? "2 dice" : "1 die"}`);
+      for (const step of section.enterSteps) if (step.kind === "keyword") routing.keywordsGained.push(`${number}: ${step.label} (arrival)`);
+      for (const choice of section.choices) {
+        const gained = choiceKeyword(choice.label);
+        if (gained?.op === "gainKeyword") routing.keywordsGained.push(`${number}: ${gained.label} (choice)`);
+      }
       readMoreRouting(section, routing);
     }
   }
@@ -797,6 +813,14 @@ export function draftToBook(draft: DraftBook, system: SystemDef): BuiltBook {
     const named = /\bto pick up the (\w+)/i.exec(passage)?.[1]?.toLowerCase();
     const from = named ? sections.filter((other) => (other.takes ?? []).some((take) => take.item.label.toLowerCase().includes(named))).map((other) => other.id) : [];
     if (from.length > 0) section.pickUp = from;
+  }
+  // P48: a section whose choices are a die table gets the die-table roll.
+  for (const section of sections) {
+    if (section.dieTableRoll || section.dieRoll || section.manual || !section.choices) continue;
+    const table = dieTableRoll(section.body.join(" "), section.choices);
+    if (table) {
+      section.dieTableRoll = table;
+    }
   }
   const ids = new Set(sections.map((section) => section.id));
   if (ids.size !== sections.length) {
@@ -1237,6 +1261,7 @@ function parseSection(
       if (outcome && !("to" in outcome)) extra.add(outcome.kind);
       if (outcome && !("to" in outcome) && outcome.kind === "win" && outcome.steps) winSteps = true;
       const keyword = keywordGate(segment, keywordsNamed);
+      const gained = /^gain the keyword /i.test(segment.trim()) && choiceKeyword(segment) ? [choiceKeyword(segment)!] : [];
       // P41: "if you have 20 gold pieces" keeps the option muted until the pouch holds it; "deduct N gold
       // pieces … and turn to M" also pays as the turn is made.
       const gate = goldGate(segment);
@@ -1248,6 +1273,8 @@ function parseSection(
         ...(keyword ? { keyword } : {}),
         ...(gate ? { gold: amount !== null && amount !== undefined && Number.isFinite(amount) ? String(amount) : "" } : {}),
         ...(gate?.charge && amount ? { effects: [{ op: "adjustGold" as const, by: -amount }] } : {}),
+        // P48: a choice line that says "Gain the keyword X" grants X as the turn is made.
+        ...(gained.length > 0 ? { effects: [...(gate?.charge && amount ? [{ op: "adjustGold" as const, by: -amount }] : []), ...gained] } : {}),
       });
       choiceAt.push({ unit: index, body: body.length });
     }
@@ -1283,7 +1310,11 @@ function parseSection(
   const offered = Boolean(shared) && /\b(?:if you (?:want|wish|would like) to try\b|you (?:can|may|could) try\b)/i.test(testLead);
   const wayOn = choices[0];
   if (shared && offered && wayOn) {
-    if (shared.both.length > 0) wayOn.effects = [...(wayOn.effects ?? []), ...shared.both];
+    if (shared.both.length > 0) {
+      // P48: a keyword the choice line already grants is not added twice.
+      const has = (e: Effect) => (wayOn.effects ?? []).some((x) => x.op === "gainKeyword" && e.op === "gainKeyword" && x.id === e.id);
+      wayOn.effects = [...(wayOn.effects ?? []), ...shared.both.filter((e) => !has(e))];
+    }
   } else if (shared) {
     passTo = shared.to;
     failTo = shared.to;
@@ -2148,6 +2179,12 @@ function stayResults(
   return result;
 }
 
+/** P48: "Gain the keyword X" at the start of a choice line, as the keyword effect it grants. */
+function choiceKeyword(segment: string): Effect | null {
+  const match = /^gain the keyword ([A-Z][A-Za-z]{0,40}(?:-[A-Za-z]{1,40})?)\b/i.exec(segment.trim());
+  return match ? { op: "gainKeyword", id: (match[1] ?? "").toLowerCase(), label: match[1] ?? "" } : null;
+}
+
 /** Steps the draft can store, in the order the text gives them, and the words left over. */
 function readEffects(text: string, number: string): { effects: Effect[]; rest: string } {
   const found: { at: number; end: number; effect: Effect }[] = [];
@@ -2309,7 +2346,7 @@ export function stepDoubts(section: DraftSection): { steps: string[][]; choices:
     if (step.unsure) reasons.push(step.unsure);
     if (step.kind === "addItem" || step.kind === "removeItem") {
       if (!step.label.trim()) reasons.push("No item named.");
-    } else if (stepAmount(step.amount) === undefined) reasons.push("Not a whole number.");
+    } else if (step.kind !== "keyword" && stepAmount(step.amount) === undefined) reasons.push("Not a whole number.");
     return reasons;
   });
   const choices = section.choices.map((choice) =>
@@ -2333,6 +2370,8 @@ function stepEffect(step: DraftStep): Effect | null {
   if (!label) return null;
   if (step.kind === "addItem") return { op: "addItem", id: itemId(label), label, ...(step.advantage ? { advantage: true as const } : {}) };
   if (step.kind === "removeItem") return { op: "removeItem", id: itemId(label) };
+  // P48: a keyword gained on arrival.
+  if (step.kind === "keyword") return { op: "gainKeyword", id: label.toLowerCase(), label };
   return null;
 }
 
@@ -2426,6 +2465,10 @@ function buildPlainSection(section: DraftSection, system: SystemDef): { ok: true
   const endingEnter = section.more?.enter?.length ? { enter: { effects: section.more.enter.slice(0, 8) } } : {};
   if (section.ending === "won" && noWayOn(section)) return { ok: true, section: { ...plain, ...endingEnter, ending: "won" } };
   if (section.ending === "back" && noWayOn(section)) return { ok: true, section: { ...plain, backMatter: true } };
+  // P48, §24: an arrival Talent loss, a Talent test that stays here (a fail loses one Talent), then a one-die
+  // table. The draft flags it as a test with no destinations beside choices, so it is built here instead.
+  const stayDie = stayTestDieTable(section);
+  if (stayDie) return stayDie;
   if (isManual(section)) {
     // P39: played by hand. Every section it mentions is an open choice; none of the draft's hooks run.
     const mentions = manualMentions(section);
@@ -2672,6 +2715,53 @@ function bonusFields(bonuses: readonly DraftKeywordBonus[]): Pick<TestDef, "keyw
 function fightBonusFields(bonuses: readonly DraftKeywordBonus[]): Pick<CombatDef, "keywordBonuses"> {
   const fields = bonusFields(bonuses);
   return fields.keywordBonuses ? { keywordBonuses: fields.keywordBonuses } : {};
+}
+
+/**
+ * P48, §24's shape: a Talent loss on arrival, a Talent test that stays here whose fail loses one more Talent,
+ * then a one-die roll, with every choice reading "If you roll A-B, turn to N". Null otherwise.
+ */
+function stayTestDieTable(section: DraftSection): { ok: true; section: Section } | null {
+  if (section.checked || !section.sawTest || section.sawFight || section.choices.length < 2) return null;
+  if (!section.choices.every((choice) => /^if you roll \d-\d, turn to \d+\.?$/i.test(choice.label.trim()))) return null;
+  const body = passageBody(section.passage);
+  if (!body) return null;
+  const text = body.join(" ");
+  const fail = /if you fail[^.]*?\b(?:lose|must lose) one talent\b/i.test(text);
+  if (!/roll one die/i.test(text) || !fail || !/^test your talent\.?$/i.test(section.testLabel.trim())) return null;
+  const steps = section.enterSteps.map(stepEffect).filter((effect): effect is Effect => effect !== null);
+  const choices: Choice[] = section.choices.map((choice, index) => ({ id: `c${index + 1}`, label: clip(choice.label.trim(), 200), to: choice.to }));
+  const table = dieTableRoll(text, choices);
+  if (!table) return null;
+  return {
+    ok: true,
+    section: {
+      id: section.number,
+      title: clip(section.title.trim(), 120),
+      body,
+      ...(steps.length > 0 ? { enter: { effects: steps } } : {}),
+      test: { id: "test", label: "Test your Talent.", dice: "2d6", stat: "talent", failure: { effects: [{ op: "adjustStat", stat: "talent", by: -1 }] } },
+      choices,
+      dieTableRoll: table,
+    },
+  };
+}
+
+/**
+ * P48: a die table read from the passage and the choices. One die: every choice reads "If you roll A-B, turn to N".
+ * Two dice: one choice reads "If you roll 2-6, turn to N" and the others are the ways on for 7-12.
+ */
+function dieTableRoll(text: string, choices: readonly Choice[]): DieTable | null {
+  const range = (label: string) => /^if you roll (\d+)-(\d+), turn to \d+\.?$/i.exec(label.trim());
+  if (/\broll one die\b/i.test(text) && choices.length >= 2 && choices.every((choice) => range(choice.label))) {
+    return { dice: 1, bands: choices.map((choice) => { const m = range(choice.label)!; return { from: Number(m[1]), to: Number(m[2]), choices: [choice.id] }; }) };
+  }
+  if (/\broll two dice\b/i.test(text)) {
+    const hit = choices.filter((choice) => /^if you roll 2-6, turn to \d+\.?$/i.test(choice.label.trim()));
+    const rest = choices.filter((choice) => !hit.includes(choice));
+    if (hit.length === 1 && rest.length > 0) return { dice: 2, bands: [{ from: 2, to: 6, choices: [hit[0]!.id] }, { from: 7, to: 12, choices: rest.map((choice) => choice.id) }] };
+  }
+  return null;
 }
 
 /** P39: two or more options read "If you roll 1–3, turn to N": the player rolls one die by hand. */

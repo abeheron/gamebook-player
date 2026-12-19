@@ -107,3 +107,10 @@ export const P44_FIXTURE_URL = "/?fixture=p44";
  * takes Talent to its floor of 2; both lead back to the wall. Not linked anywhere.
  */
 export const P47_FIXTURE_URL = "/?fixture=p47";
+
+/**
+ * Opens The Salt Marsh, P48 edition (original sample text), with the P43 hero on its fork in the dyke (§480) (P48):
+ * a two-dice table (§481), a one-die table after an arrival keyword (§482), a Talent test then a die table (§483),
+ * a fight then a die table (§484), and a choice line that grants a keyword (§485). Not linked anywhere.
+ */
+export const P48_FIXTURE_URL = "/?fixture=p48";
