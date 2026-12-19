@@ -90,7 +90,17 @@ for (const viewport of [
       await expect(page.getByTestId("die-table-note")).toHaveText("Select a die, then spend Fortune to re-roll it.");
       await expect(page.getByTestId("die-table-fortune")).toHaveText("Fortune 3 / 3");
       await expect(page.getByTestId("die-table-reroll")).toBeDisabled();
-      await expect(page.getByTestId("die-table-reroll")).toHaveCSS("height", "44px");
+      // The rule, not the pixels (the CI font is wider and may wrap the label on a phone): at least 44px tall, and
+      // exactly 44px when the label sits on one line.
+      const reroll = page.getByTestId("die-table-reroll");
+      await expect(reroll).toHaveCSS("min-height", "44px");
+      const fit = await reroll.evaluate((node) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return { lines: new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size, height: node.getBoundingClientRect().height };
+      });
+      if (fit.lines === 1) expect(Math.round(fit.height)).toBe(44);
+      else expect(fit.height).toBeGreaterThanOrEqual(44);
       await open_(page, ["t-low"]);
       await muted(page, SEVEN_UP, "Your roll was 5: these ways are for 7–12.");
       // R does nothing once rolled.
