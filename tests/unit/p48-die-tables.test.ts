@@ -263,7 +263,7 @@ describe("P48 converter (original sample text)", () => {
   it("builds a Talent test that stays here before a one-die table, and does not play it by hand", () => {
     const draft = draftOf(
       "1.",
-      "Black mud closes over your boots. Lose one Talent. Test your Talent. If you are successful, you drag yourself loose; but if you fail the mud holds you and you must lose one Talent. Free at last, roll one die to see which way the mire lets you out.",
+      "Black mud closes over your boots. Lose one Talent. The mud sucks harder. Test your Talent. If you succeed, the mud lets go; if you fail, it holds and you lose one Talent. Free at last, roll one die to see which way the mire lets you out.",
       "If you roll 1-2, turn to 2.",
       "If you roll 3-4, turn to 2.",
       "If you roll 5-6, turn to 2.",

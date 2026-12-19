@@ -2179,13 +2179,13 @@ function stayResults(
   return result;
 }
 
-/** Steps the draft can store, in the order the text gives them, and the words left over. */
 /** P48: "Gain the keyword X" at the start of a choice line, as the keyword effect it grants. */
 function choiceKeyword(segment: string): Effect | null {
   const match = /^gain the keyword ([A-Z][A-Za-z]{0,40}(?:-[A-Za-z]{1,40})?)\b/i.exec(segment.trim());
   return match ? { op: "gainKeyword", id: (match[1] ?? "").toLowerCase(), label: match[1] ?? "" } : null;
 }
 
+/** Steps the draft can store, in the order the text gives them, and the words left over. */
 function readEffects(text: string, number: string): { effects: Effect[]; rest: string } {
   const found: { at: number; end: number; effect: Effect }[] = [];
   const amount = (word: string) => (word.toLowerCase() === "a" ? 1 : Number(countValue(word)));
@@ -2717,10 +2717,9 @@ function fightBonusFields(bonuses: readonly DraftKeywordBonus[]): Pick<CombatDef
   return fields.keywordBonuses ? { keywordBonuses: fields.keywordBonuses } : {};
 }
 
-/** P39: two or more options read "If you roll 1–3, turn to N": the player rolls one die by hand. */
 /**
- * P48, §24's shape: "Lose one Talent. Test your Talent. If you are successful, …; but if you fail … must lose one
- * Talent … Heading onwards, roll one die …" with every choice "If you roll A-B, turn to N". Null otherwise.
+ * P48, §24's shape: a Talent loss on arrival, a Talent test that stays here whose fail loses one more Talent,
+ * then a one-die roll, with every choice reading "If you roll A-B, turn to N". Null otherwise.
  */
 function stayTestDieTable(section: DraftSection): { ok: true; section: Section } | null {
   if (section.checked || !section.sawTest || section.sawFight || section.choices.length < 2) return null;
@@ -2765,6 +2764,7 @@ function dieTableRoll(text: string, choices: readonly Choice[]): DieTable | null
   return null;
 }
 
+/** P39: two or more options read "If you roll 1–3, turn to N": the player rolls one die by hand. */
 function dieTable(choices: readonly Choice[]): boolean {
   return choices.filter((choice) => DIE_ROLL.test(choice.label)).length >= 2;
 }
