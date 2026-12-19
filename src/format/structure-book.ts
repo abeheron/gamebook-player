@@ -523,6 +523,8 @@ export function formatCounts(counts: ConvertCounts): string {
 export function isManual(section: DraftSection): boolean {
   if (section.ending && noWayOn(section)) return false;
   if (noWayOn(section)) return true;
+  // P48: §24's shape (a Talent test that stays here, then a one-die table) is built, not played by hand.
+  if (stayTestDieTable(section)) return false;
   return section.flags.length > 0 && !section.checked;
 }
 
@@ -602,6 +604,10 @@ export interface DraftRouting {
   notAppliedYet: string[];
   /** P47: die rolls whose cases change a stat, with their cases. */
   dieRolls: string[];
+  /** P48: die tables that pick the way on, as "234: 2 dice". */
+  dieTables: string[];
+  /** P48: keywords gained on arrival or on a choice line, as "369: Autochthon (arrival)". */
+  keywordsGained: string[];
   /** P43, one line per printed wording. Section numbers only. */
   armourDamage: string[];
   armourRepaired: string[];
@@ -639,6 +645,8 @@ export function routeDraft(draft: DraftBook, system: SystemDef): DraftRouting {
     plainVitalityRestores: [],
     notAppliedYet: [],
     dieRolls: [],
+    dieTables: [],
+    keywordsGained: [],
     armourDamage: [],
     armourRepaired: [],
     armourRepairOffers: [],
@@ -692,6 +700,14 @@ export function routeDraft(draft: DraftBook, system: SystemDef): DraftRouting {
       if (section.sawFight && section.firstWound !== undefined) routing.poisonFights.push(number);
       if (section.byHand) routing.notAppliedYet.push(`${number}: ${section.byHand.kind}`);
       if (section.dieRoll) routing.dieRolls.push(`${number}: ${section.dieRoll.map((entry) => `${entry.from}–${entry.to} ${entry.stat} ${entry.by > 0 ? "+" : "−"}${Math.abs(entry.by)}`).join(", ")}`);
+      const passage = passageBody(section.passage);
+      const table = passage ? dieTableRoll(passage.join(" "), section.choices.map((choice, index) => ({ id: `c${index + 1}`, label: choice.label, to: choice.to }))) : null;
+      if (table && !section.dieRoll) routing.dieTables.push(`${number}: ${table.dice === 2 ? "2 dice" : "1 die"}`);
+      for (const step of section.enterSteps) if (step.kind === "keyword") routing.keywordsGained.push(`${number}: ${step.label} (arrival)`);
+      for (const choice of section.choices) {
+        const gained = choiceKeyword(choice.label);
+        if (gained?.op === "gainKeyword") routing.keywordsGained.push(`${number}: ${gained.label} (choice)`);
+      }
       readMoreRouting(section, routing);
     }
   }
