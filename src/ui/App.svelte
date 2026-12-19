@@ -6,6 +6,8 @@
   import { fixtureCharacter, gladeCharacter, marshCharacter, p38Character, p41Character, p42Character, p43Character, p44Character } from "../engine/creation";
   import { ARMOUR_LABEL, effectiveStat } from "../engine/armour";
   import { applyDieRoll, dieRollApplied, dieRollCase, dieRollHere, rerollDieRollDie, rollDieRollDie, selectDieRollDie } from "../engine/rules";
+  import { dieTableBand, dieTableChoiceOpen, dieTableHere, dieTableReady, dieTableTotal, rerollDieTableDie, rollDieTable, selectDieTableDie } from "../engine/rules";
+  import { dieTableWhy } from "./wording";
   import { dieCaseFaces, dieCaseGives, dieCaseLine, dieRollTopic, dieRollWhy } from "./wording";
   import { arrivalArmourWounds, armourLocked, fightWoundEnded, liveEffects, offerBlocks, payOffer, rerollSeriesDie, resultBranch, rollSeries, rollWoundTest, selectSeriesDie, seriesDone, seriesRollsNeeded, setArmour, setLastingOff, tickCast, toggleArrivalWound, toggleFinalRoundArmour, toggleRoundArmour, toggleTestWound, woundChoiceOpen } from "../engine/rules";
   import { armourToggles, liveReported, resultBlocks, type LiveBlock, type LiveSheet } from "./live-result";
@@ -13,6 +15,7 @@
   import PayHere from "./PayHere.svelte";
   import ItemsHere from "./ItemsHere.svelte";
   import DieRollCard from "./DieRollCard.svelte";
+  import DieTableCard from "./DieTableCard.svelte";
   import MakeRoom from "./MakeRoom.svelte";
   import DealWith from "./DealWith.svelte";
   import { countOf, dropsHere, dropThing, dropWeight, eatBlocks, eatRation, heavyCarried, loseOne, loseOpen, pickUp, roomNeeded, takeBlock, takeRow, treasureHeld, useWeapon, waysOnBlock, addedWeight } from "../engine/items";
@@ -483,7 +486,9 @@
         const woundShut = turnTo !== undefined && !woundChoiceOpen(section, session.state, choice);
         // P44, dev mode: Flag this opened every choice in this section for the visit.
         const unlocked = devOpen === section.id && !choice.test;
-        const available = !arrival && !forced && !waysBlock && (open || picked) && (meets || unlocked) && !failed && !woundShut;
+        // P48: a die-table choice opens only when the roll falls in its band.
+        const tableShut = section.dieTableRoll !== undefined && !dieTableChoiceOpen(section, session.state, choice.id);
+        const available = !arrival && !forced && !waysBlock && (open || picked) && (meets || unlocked) && !failed && !woundShut && !tableShut;
         let because: ReasonText | null = null;
         let sheetCheck = false;
         if (forced) because = mustGoReason(forced.because, forced.to);
@@ -501,6 +506,9 @@
         else if (woundShut && fightWon(section, session.state)) because = plainReason(WON_UNHURT_WHY);
         // P39: a fight whose win opens the choices keeps them muted until it is won.
         else if (section.combat && section.combat.then === undefined && !fightWon(section, session.state)) because = plainReason(BEFORE_WIN_WHY);
+        // P48: a die-table choice waits for the roll, then for a roll in its band.
+        else if (tableShut && open && !dieTableReady(section, session.state) && section.test) because = plainReason("Test your Talent first.");
+        else if (tableShut && open) because = plainReason(dieTableWhy(section.dieTableRoll!.dice, dieTableTotal(section, session.state), dieTableBand(section, choice.id)));
         // A held result that names a section must be taken first (P37: a muted control gives a reason).
         else if (!open && !picked) because = plainReason("Take the turn from this roll first.");
         else if (unlocked) because = null;
@@ -597,7 +605,7 @@
   /** P39: the fight's win opens these choices. */
   const winOpensChoices = $derived(Boolean(section.combat && section.combat.then === undefined && section.choices));
   /** P39: the die-table line under a die table's choices. */
-  const dieLine = $derived(section.dieTable ? DIE_TABLE_LINE : "");
+  const dieLine = $derived(section.dieTable && !section.dieTableRoll ? DIE_TABLE_LINE : "");
   /** P39: the section is played by hand. */
   const manual = $derived(section.manual === true);
   /** P39: every option on a Manual section is open; a line that asks for a keyword says whether the player has it. */
@@ -1231,7 +1239,7 @@
         if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return;
         if (phase !== "play" || (view !== "read" && view !== "test")) return;
         // P47: or the Roll one die card's button, while it is enabled.
-        const button = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="roll-test"], [data-testid="die-roll-btn"]')].find((entry) => !entry.disabled);
+        const button = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="roll-test"], [data-testid="die-roll-btn"], [data-testid="die-table-btn"]')].find((entry) => !entry.disabled);
         if (!button || button.disabled) return;
         event.preventDefault();
         button.click();
@@ -1489,12 +1497,12 @@
   }
 
   function onSelectDie(index: number): void {
-    if (diceRolling) return;
+    if (diceRolling || testLockedByDieTable) return;
     session = selectTestDie(plainSession(), index);
   }
 
   function onRerollDie(): void {
-    if (diceRolling || !heldTest || heldTest.selected === null) return;
+    if (diceRolling || testLockedByDieTable || !heldTest || heldTest.selected === null) return;
     if (fortuneNow < demoSystem.fortuneRerollCost) return;
     const index = heldTest.selected;
     const face = 1 + Math.floor(Math.random() * 6);
@@ -1724,6 +1732,49 @@
     const entry = section.dieRoll?.cases[index];
     if (diceRolling || !here || here.applied || !entry || dieRollCase(section, here.face) !== entry) return;
     session = applyDieRoll(plainSession(), book, demoSystem);
+  }
+
+  /** P48, §24: once the destination die is rolled, the Talent test's dice and Fortune re-roll lock. */
+  const testLockedByDieTable = $derived(Boolean(section.dieTableRoll && section.test && dieTableHere(section, session.state)));
+
+  /** P48: a die table that picks the way on. */
+  let tableRolling = $state(false);
+  const dieTableView = $derived.by(() => {
+    const table = section.dieTableRoll;
+    if (!table || !dieTableReady(section, session.state)) return null;
+    const here = dieTableHere(section, session.state);
+    return {
+      dice: table.dice,
+      faces: here?.faces ?? null,
+      preview: tableRolling && diceRolling ? dicePreview.slice(0, table.dice) : null,
+      selected: here?.selected ?? null,
+    };
+  });
+
+  function onRollTable(): void {
+    if (diceRolling || rollBusy || !section.dieTableRoll || dieTableHere(section, session.state) || !dieTableReady(section, session.state)) return;
+    const next = rollDieTable(plainSession(), book, Math.random);
+    tableRolling = true;
+    startRoll(next.state.dieTableRoll?.faces ?? [], () => {
+      tableRolling = false;
+      session = next;
+    });
+  }
+
+  function onSelectTableDie(index: number): void {
+    if (diceRolling) return;
+    session = selectDieTableDie(plainSession(), book, index);
+  }
+
+  function onRerollTableDie(): void {
+    const here = dieTableHere(section, session.state);
+    if (diceRolling || !here || here.selected === null || fortuneNow < demoSystem.fortuneRerollCost) return;
+    const next = rerollDieTableDie(plainSession(), book, demoSystem, Math.random);
+    tableRolling = true;
+    startRoll(next.state.dieTableRoll?.faces ?? here.faces, () => {
+      tableRolling = false;
+      session = next;
+    });
   }
 
   /** P43: test taken more than once. */
@@ -2095,7 +2146,8 @@
                 {/if}
                 {#if winOpensChoices}
                   <!-- P39: a won fight opens these; before the win they are muted with a reason. -->
-                  <Choices rows={choiceRows} {ready} {onChoose} {onFlag} {devLine} lead={fightWoundEnded(section, session.state) ? "Choose:" : WON_LEAD} footnote={dieLine} />
+                  {@render dieTableCard()}
+                  <Choices rows={choiceRows} {ready} {onChoose} {onFlag} {devLine} lead={section.dieTableRoll && dieTableReady(section, session.state) ? "" : fightWoundEnded(section, session.state) ? "Choose:" : WON_LEAD} footnote={dieLine} />
                 {/if}
               {:else if launchedTests.length > 0}
                 <!-- P38: options that start their own tests; the picked one's card opens under it. -->
@@ -2115,7 +2167,8 @@
                 />
                 <Choices rows={choiceRows} {ready} {onChoose} {onFlag} {devLine} lead="" />
               {:else if !section.test || (standingTest && !passWaiting && !heldWound)}
-                <Choices rows={choiceRows} {ready} {onChoose} {onFlag} {devLine} lead={standingTest ? "Or choose:" : ""} />
+                {@render dieTableCard()}
+                <Choices rows={choiceRows} {ready} {onChoose} {onFlag} {devLine} lead={section.dieTableRoll && dieTableReady(section, session.state) ? "" : standingTest ? "Or choose:" : ""} />
               {/if}
             {/if}
           </div>
@@ -2301,6 +2354,7 @@
       {passStake}
       {failStake}
       settled={fightResult}
+      rerollLocked={testLockedByDieTable}
       onSkip={activeTest.optional && !heldTest && !fightResult ? onSkipTest : undefined}
       {skipLabel}
       plainResult={preFight}
@@ -2391,3 +2445,20 @@
 {#if viewer}
   <IllustrationViewer art={viewer} onClose={closeViewer} />
 {/if}
+
+{#snippet dieTableCard()}
+  {#if dieTableView && !manual && !forced}
+    <!-- P48: the die table card, under the test or fight that comes before it and above the choices. -->
+    <DieTableCard
+      {...dieTableView}
+      fortune={fortuneNow}
+      fortuneMax={fortuneStat?.max ?? 0}
+      fortuneCost={demoSystem.fortuneRerollCost}
+      ready={cardsReady || tableRolling}
+      rolling={diceRolling}
+      onRoll={onRollTable}
+      onSelect={onSelectTableDie}
+      onReroll={onRerollTableDie}
+    />
+  {/if}
+{/snippet}

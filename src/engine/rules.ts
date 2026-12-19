@@ -89,6 +89,8 @@ function enterSection(book: Book, system: SystemDef, state: GameState, carried: 
   state.here = null;
   // P47: a new visit starts unrolled.
   state.dieRoll = null;
+  // P48: a new visit starts unrolled on a die table too.
+  state.dieTableRoll = null;
   // P43: a lasting change ends on arriving at a section it names, before anything else here.
   const ending = state.lasting.filter((entry) => Array.isArray(entry.endsAt) && entry.endsAt.includes(state.sectionId));
   if (ending.length > 0) {
@@ -421,6 +423,8 @@ export function choose(session: Session, book: Book, system: SystemDef, choiceId
   if (!choice) throw new Error("That choice is not available.");
   const to = choice.to;
   if (to === undefined) throw new Error("That option starts a test. Roll it instead.");
+  // P48: a die-table choice is only taken when the roll opens it.
+  if (!dieTableChoiceOpen(section, session.state, choice.id)) throw new Error("The die table does not open that way.");
   const held = session.state.pending?.kind === "test" ? session.state.pending.roll : null;
   const state = cloneState(session.state);
   // A held test roll was settled here: its result effects are already on the sheet. Log the roll as it leaves.
@@ -1523,6 +1527,83 @@ export function applyDieRoll(session: Session, book: Book, system: SystemDef): S
   const from = session.state.stats[match.stat] ?? 0;
   const state = applyEffects(session.state, system, [{ op: "adjustStat", stat: match.stat, by: match.by }]);
   state.dieRoll = { ...here, selected: false, applied: { stat: match.stat, from, to: state.stats[match.stat] ?? from } };
+  return commit(session, state);
+}
+
+/** P48: this visit's die-table roll on this section, or null before the roll. */
+export function dieTableHere(section: Section, state: GameState): { sectionId: string; faces: number[]; selected: number | null } | null {
+  return section.dieTableRoll && state.dieTableRoll?.sectionId === section.id ? state.dieTableRoll : null;
+}
+
+/**
+ * P48: the step before a die table is done: a fight whose win opens the choices is won (§149), and a test that
+ * stays here has been rolled and its result taken (§24).
+ */
+export function dieTableReady(section: Section, state: GameState): boolean {
+  if (section.combat && !fightWon(section, state)) return false;
+  // A stay-here test stays held once rolled; Fortune can still re-roll it until the player leaves.
+  if (section.test && !testHeldHere(section, state)) return false;
+  return true;
+}
+
+/** P48: the total of this visit's die-table roll, or null before it. */
+export function dieTableTotal(section: Section, state: GameState): number | null {
+  const here = dieTableHere(section, state);
+  return here ? here.faces.reduce((sum, face) => sum + face, 0) : null;
+}
+
+/** P48: the band this choice belongs to, or null when no band names it. */
+export function dieTableBand(section: Section, choiceId: string): { from: number; to: number; choices: string[] } | null {
+  return section.dieTableRoll?.bands.find((band) => band.choices.includes(choiceId)) ?? null;
+}
+
+/** P48: a choice on a die table is open once the roll falls in its band. */
+export function dieTableChoiceOpen(section: Section, state: GameState, choiceId: string): boolean {
+  if (!section.dieTableRoll) return true;
+  const total = dieTableTotal(section, state);
+  if (total === null) return false;
+  const band = dieTableBand(section, choiceId);
+  return band !== null && total >= band.from && total <= band.to;
+}
+
+function requireDieTable(session: Session, book: Book): { section: Section; here: ReturnType<typeof dieTableHere> } {
+  const section = requireSection(book, session.state.sectionId);
+  if (!section.dieTableRoll) throw new Error("This section has no die table.");
+  if (session.state.forced) throw new Error("This section's jump must be taken.");
+  if (!dieTableReady(section, session.state)) throw new Error("Finish what comes before the die table first.");
+  return { section, here: dieTableHere(section, session.state) };
+}
+
+/** P48: rolls the die table's dice. One undo step. */
+export function rollDieTable(session: Session, book: Book, rng: Rng, faces?: number[]): Session {
+  const { section, here } = requireDieTable(session, book);
+  if (here) throw new Error("The dice are already rolled.");
+  const state = cloneState(session.state);
+  const count = section.dieTableRoll!.dice;
+  state.dieTableRoll = { sectionId: section.id, faces: faces ?? Array.from({ length: count }, () => rollDie(6, rng)), selected: null };
+  return commit(session, state);
+}
+
+/** P48: picks or drops one rolled die for Fortune. Not an undo step. */
+export function selectDieTableDie(session: Session, book: Book, index: number): Session {
+  const section = sectionMap(book).get(session.state.sectionId);
+  const here = section ? dieTableHere(section, session.state) : null;
+  if (!here || !Number.isInteger(index) || index < 0 || index >= here.faces.length) return session;
+  const state = cloneState(session.state);
+  state.dieTableRoll = { ...here, selected: here.selected === index ? null : index };
+  return { bookId: session.bookId, state, undo: session.undo };
+}
+
+/** P48: spends Fortune to re-roll the selected die; the new face stands. One undo step. */
+export function rerollDieTableDie(session: Session, book: Book, system: SystemDef, rng: Rng, face?: number): Session {
+  const { here } = requireDieTable(session, book);
+  if (!here || here.selected === null) throw new Error("There is no die to re-roll.");
+  const fortune = session.state.stats[system.fortuneStat] ?? 0;
+  if (fortune < system.fortuneRerollCost) throw new Error("Not enough Fortune.");
+  const state = applyEffects(session.state, system, [{ op: "adjustStat", stat: system.fortuneStat, by: -system.fortuneRerollCost }]);
+  const faces = [...here.faces];
+  faces[here.selected] = face ?? rollDie(6, rng);
+  state.dieTableRoll = { ...here, faces, selected: null };
   return commit(session, state);
 }
 

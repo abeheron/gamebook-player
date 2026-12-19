@@ -250,7 +250,7 @@
     }
     return lines;
   }
-  const STEP_UNIT: Record<DraftStep["kind"], string> = { talent: "Talent", vitality: "Vitality", gold: "gold", addItem: "", removeItem: "", armour: "" };
+  const STEP_UNIT: Record<DraftStep["kind"], string> = { talent: "Talent", vitality: "Vitality", gold: "gold", addItem: "", removeItem: "", armour: "", keyword: "" };
 
   function patchStep(index: number, partial: Partial<DraftStep>): void {
     if (!section) return;

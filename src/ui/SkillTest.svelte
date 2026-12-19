@@ -16,6 +16,7 @@
     passStake = "",
     failStake = "",
     settled = null,
+    rerollLocked = false,
     onSkip,
     skipLabel = "",
     plainResult = false,
@@ -70,6 +71,8 @@
     failStake?: string;
     /** P35: how the test before the fight was settled. The card stays as a settled result. */
     settled?: FightTestResult | null;
+    /** P48, §24: the destination die is rolled, so this test's Fortune re-roll is locked and its hint is trimmed. */
+    rerollLocked?: boolean;
     /** P35: shown on a test the section offers ("you can try"), before the roll. */
     onSkip?: () => void;
     /** P35: "Skip · Fight without Advantage". */
@@ -199,7 +202,7 @@
     >
   {/each}
   {#if settled !== "skipped"}
-    <p class="note" data-testid="test-rules-note">Double 1 always passes · double 6 always fails. Select a die, then spend Fortune to re-roll it.</p>
+    <p class="note" data-testid="test-rules-note">Double 1 always passes · double 6 always fails.{rerollLocked ? "" : " Select a die, then spend Fortune to re-roll it."}</p>
   {/if}
   {#if rolling}
     <div class="dice" aria-hidden="true">
@@ -211,7 +214,7 @@
   {:else if roll}
     <div class="dice" aria-label="Dice">
       {#each roll.faces as face, index (`${roll.total}-${index}`)}
-        <Die {face} {index} selected={selected === index} onSelect={settled ? undefined : onSelect} />
+        <Die {face} {index} selected={selected === index} onSelect={settled || rerollLocked ? undefined : onSelect} />
       {/each}
     </div>
     <p class="result {roll.success ? "ok" : "bad"}" data-testid="test-result" role="status" aria-live="polite">
@@ -312,7 +315,7 @@
       type="button"
       class="btn ghost"
       data-testid="fortune-reroll"
-      disabled={!ready || rolling || !roll || selected === null || fortune < fortuneCost || settled !== null}
+      disabled={!ready || rolling || !roll || selected === null || fortune < fortuneCost || settled !== null || rerollLocked}
       onclick={onReroll}
     >
       Spend {fortuneCost} Fortune: re-roll selected die

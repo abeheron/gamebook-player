@@ -432,6 +432,8 @@ export function changedLine(changed: ChangedHere, talentFloor: number, talentMax
   const sentences: { name: string; tail: string }[] = [];
   const more = changed.more;
   // P44: a lost weapon, an item handed on, and a lowered maximum, each its own sentence.
+  // P48: keywords gained on arrival, "Autochthon gained", as an item reads "Rope added".
+  for (const label of more?.keywords ?? []) parts.push({ name: label, tail: " gained" });
   if (more?.weaponLost) {
     sentences.push({ name: "Weapon lost", tail: `: ${more.weaponLost.label} crossed off. You fight at −1 until you have a weapon again.${more.weaponLost.shield ? " Your shield stays." : ""}` });
   }
@@ -770,4 +772,15 @@ export function dieRollWhy(topic: string, rolled: boolean): string {
 export function dieCaseLine(line: string | undefined, change: LiveChange, floor: number, max: number): ReasonText {
   const said = liveChangeLine(change, floor, max);
   return line ? { ...said, lead: `${line} ${said.lead}` } : said;
+}
+
+/**
+ * P48: why a choice on a die table is muted. Before the roll: "Roll the die first." / "Roll the dice first."
+ * After it: "Your roll was 4: this way is for 1–2." A band that opens several ways reads "these ways are for 7–12".
+ */
+export function dieTableWhy(dice: 1 | 2, total: number | null, band: { from: number; to: number; choices: readonly string[] } | null): string {
+  if (total === null) return dice === 2 ? "Roll the dice first." : "Roll the die first.";
+  if (!band) return `Your roll was ${total}.`;
+  const range = band.from === band.to ? `${band.from}` : `${band.from}–${band.to}`;
+  return `Your roll was ${total}: ${band.choices.length > 1 ? "these ways are" : "this way is"} for ${range}.`;
 }
