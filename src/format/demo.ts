@@ -11,6 +11,7 @@ import rawP42 from "../../tests/fixtures/p42-marsh.json";
 import rawP43 from "../../tests/fixtures/p43-marsh.json";
 import rawP44 from "../../tests/fixtures/p44-marsh.json";
 import rawP47 from "../../tests/fixtures/p47-marsh.json";
+import rawP48 from "../../tests/fixtures/p48-marsh.json";
 import { gnatDemoSystem } from "../systems/gnat";
 import { validateBook } from "./validate";
 
@@ -94,6 +95,7 @@ export const p44Book = validateBook(rawP44, demoSystem);
  * Talent to its floor (§473). The orchard wall (§470) links to each.
  */
 export const p47Book = validateBook(rawP47, demoSystem);
+export const p48Book = validateBook(rawP48, demoSystem);
 
 /**
  * Opens The Salt Marsh, P37 edition (original sample text), with the P32 hero (Climbing and Naturalist +2,

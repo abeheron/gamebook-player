@@ -620,6 +620,8 @@ export function rerollTestDie(
   const section = requireSection(book, pending.sectionId);
   const test = heldTestDef(section, pending);
   if (!test) throw new Error("This section has no test.");
+  // P48, §24: once the die table below the test is rolled, the test's result stands.
+  if (dieTableHere(section, session.state)) throw new Error("The die table is rolled; the test's result stands.");
   if (!Number.isInteger(index) || index < 0 || index >= pending.roll.faces.length) {
     throw new Error("That die is not in this roll.");
   }

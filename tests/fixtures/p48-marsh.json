@@ -1,0 +1,357 @@
+{
+  "id": "p48-marsh",
+  "title": "The Salt Marsh",
+  "author": "Gamebook Player sample",
+  "rights": "Original sample text written for this repository. It is not a published gamebook, and this repository has no chosen license for it.",
+  "system": "gnat-demo",
+  "start": "480",
+  "sections": [
+    {
+      "id": "480",
+      "title": "The fork in the dyke",
+      "body": [
+        "The dyke splits beside a leaning marker stone. Gulls wheel over five paths, each fading into the reeds."
+      ],
+      "choices": [
+        {
+          "id": "tide",
+          "label": "Follow the tide-flats",
+          "to": "481"
+        },
+        {
+          "id": "stones",
+          "label": "Step into the ring of grey stones",
+          "to": "482"
+        },
+        {
+          "id": "sink",
+          "label": "Cross the sinking mire",
+          "to": "483"
+        },
+        {
+          "id": "hut",
+          "label": "Knock at the netter's hut",
+          "to": "484"
+        },
+        {
+          "id": "heron",
+          "label": "Wait by the heron pool",
+          "to": "485"
+        }
+      ]
+    },
+    {
+      "id": "481",
+      "title": "The tide-flats",
+      "body": [
+        "Wet sand shines in every direction and the sea is somewhere out of sight. Roll two dice to learn whether the tide turns on you: If you roll 7-12, the flats stay firm and you may pick your path:"
+      ],
+      "choices": [
+        {
+          "id": "t-low",
+          "label": "If you roll 2-6, turn to 486.",
+          "to": "486"
+        },
+        {
+          "id": "t-traps",
+          "label": "To wade out to the eel traps, turn to 487.",
+          "to": "487"
+        },
+        {
+          "id": "t-wall",
+          "label": "To climb the old sea wall, turn to 480.",
+          "to": "480"
+        },
+        {
+          "id": "t-bank",
+          "label": "To follow the shell bank inland, turn to 488.",
+          "to": "488"
+        }
+      ],
+      "dieTableRoll": {
+        "dice": 2,
+        "bands": [
+          {
+            "from": 2,
+            "to": 6,
+            "choices": [
+              "t-low"
+            ]
+          },
+          {
+            "from": 7,
+            "to": 12,
+            "choices": [
+              "t-traps",
+              "t-wall",
+              "t-bank"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "482",
+      "title": "The ring of grey stones",
+      "body": [
+        "The air hums inside the ring and the reeds outside blur like smoke. When it clears you stand somewhere else. Gain the keyword Brine. Roll one die to learn where the ring has set you down."
+      ],
+      "enter": {
+        "effects": [
+          {
+            "op": "gainKeyword",
+            "id": "brine",
+            "label": "Brine"
+          }
+        ]
+      },
+      "choices": [
+        {
+          "id": "s-1",
+          "label": "If you roll 1-2, turn to 486.",
+          "to": "486"
+        },
+        {
+          "id": "s-2",
+          "label": "If you roll 3-4, turn to 487.",
+          "to": "487"
+        },
+        {
+          "id": "s-3",
+          "label": "If you roll 5-6, turn to 488.",
+          "to": "488"
+        }
+      ],
+      "dieTableRoll": {
+        "dice": 1,
+        "bands": [
+          {
+            "from": 1,
+            "to": 2,
+            "choices": [
+              "s-1"
+            ]
+          },
+          {
+            "from": 3,
+            "to": 4,
+            "choices": [
+              "s-2"
+            ]
+          },
+          {
+            "from": 5,
+            "to": 6,
+            "choices": [
+              "s-3"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "483",
+      "title": "The sinking mire",
+      "body": [
+        "Black mud closes over your boots and keeps pulling. Lose one Talent. Test your Talent. Pass and you drag yourself loose; fail and the mud wins a while longer, so lose one more Talent. Free at last, roll one die to see which way the mire lets you out."
+      ],
+      "enter": {
+        "effects": [
+          {
+            "op": "adjustStat",
+            "stat": "talent",
+            "by": -1
+          }
+        ]
+      },
+      "test": {
+        "id": "test",
+        "label": "Test your Talent.",
+        "dice": "2d6",
+        "stat": "talent",
+        "failure": {
+          "effects": [
+            {
+              "op": "adjustStat",
+              "stat": "talent",
+              "by": -1
+            }
+          ]
+        }
+      },
+      "choices": [
+        {
+          "id": "m-1",
+          "label": "If you roll 1-2, turn to 486.",
+          "to": "486"
+        },
+        {
+          "id": "m-2",
+          "label": "If you roll 3-4, turn to 487.",
+          "to": "487"
+        },
+        {
+          "id": "m-3",
+          "label": "If you roll 5-6, turn to 488.",
+          "to": "488"
+        }
+      ],
+      "dieTableRoll": {
+        "dice": 1,
+        "bands": [
+          {
+            "from": 1,
+            "to": 2,
+            "choices": [
+              "m-1"
+            ]
+          },
+          {
+            "from": 3,
+            "to": 4,
+            "choices": [
+              "m-2"
+            ]
+          },
+          {
+            "from": 5,
+            "to": 6,
+            "choices": [
+              "m-3"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "484",
+      "title": "The netter's hut",
+      "body": [
+        "The door bursts open and a marsh-netter swings a weighted net at your head. If you beat him off, you can slip away. Roll one die to see which path you take."
+      ],
+      "combat": {
+        "id": "netter",
+        "label": "Marsh-netter",
+        "rounds": 1,
+        "dice": "2d6",
+        "stat": "talent",
+        "wound": {
+          "stat": "vitality",
+          "amount": 1,
+          "defeatAtOrBelow": 0
+        }
+      },
+      "choices": [
+        {
+          "id": "n-1",
+          "label": "If you roll 1-2, turn to 486.",
+          "to": "486"
+        },
+        {
+          "id": "n-2",
+          "label": "If you roll 3-4, turn to 487.",
+          "to": "487"
+        },
+        {
+          "id": "n-3",
+          "label": "If you roll 5-6, turn to 488.",
+          "to": "488"
+        }
+      ],
+      "dieTableRoll": {
+        "dice": 1,
+        "bands": [
+          {
+            "from": 1,
+            "to": 2,
+            "choices": [
+              "n-1"
+            ]
+          },
+          {
+            "from": 3,
+            "to": 4,
+            "choices": [
+              "n-2"
+            ]
+          },
+          {
+            "from": 5,
+            "to": 6,
+            "choices": [
+              "n-3"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "485",
+      "title": "The heron pool",
+      "body": [
+        "A grey heron stands on one leg and watches you without blinking. You could stay and learn its patience, or move on."
+      ],
+      "choices": [
+        {
+          "id": "h-learn",
+          "label": "Gain the keyword Heron and turn to 480.",
+          "to": "480",
+          "effects": [
+            {
+              "op": "gainKeyword",
+              "id": "heron",
+              "label": "Heron"
+            }
+          ]
+        },
+        {
+          "id": "h-leave",
+          "label": "To leave the pool, turn to 480.",
+          "to": "480"
+        }
+      ]
+    },
+    {
+      "id": "486",
+      "title": "The rising water",
+      "body": [
+        "Cold water swirls round your knees. You wade back the way you came."
+      ],
+      "choices": [
+        {
+          "id": "w-back",
+          "label": "Return to the fork",
+          "to": "480"
+        }
+      ]
+    },
+    {
+      "id": "487",
+      "title": "The eel traps",
+      "body": [
+        "Wicker traps bob on their ropes, empty and dripping."
+      ],
+      "choices": [
+        {
+          "id": "e-back",
+          "label": "Return to the fork",
+          "to": "480"
+        }
+      ]
+    },
+    {
+      "id": "488",
+      "title": "The shell bank",
+      "body": [
+        "Crushed shells crunch underfoot and a dry path leads back to the dyke."
+      ],
+      "choices": [
+        {
+          "id": "b-back",
+          "label": "Return to the fork",
+          "to": "480"
+        }
+      ]
+    }
+  ]
+}
