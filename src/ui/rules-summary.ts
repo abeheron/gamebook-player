@@ -87,7 +87,7 @@ export const rulesSummary: readonly RuleSection[] = [
       {
         text: "Spend 1 Fortune after a roll to reroll one die. You may spend again, and Fortune comes after other rerolls.",
         page: "pp. 8–9",
-        // P47: also on a Roll one die card, before its result is applied.
+        // P47: also on a Roll one die card, before its result is applied. P48: and on a die-table card, until a way on is taken.
         status: "in-app",
       },
       {
