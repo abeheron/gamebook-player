@@ -28,7 +28,7 @@ Guide for coding agents working in this repo. Read `README.md` and `docs/content
 
 - NEVER commit published book text: not in code, tests, fixtures, comments, commit messages or docs.
 - Keep 7-word overlap with any source book at 0. Only unavoidable generic routing labels (e.g. "turn to N" formats) may match, and keep even those minimal.
-- Never commit book PDFs, `.txt` extracts, overrides JSON, secrets or keys, or media artifacts (PNG, MP4, webm). The only PDFs/txt allowed are the generated original fixtures in `tests/fixtures/convert/`.
+- Never commit book PDFs, `.txt` extracts, overrides JSON, secrets or keys, or review/test screenshots and demo videos (PNG, MP4, webm captures). The only PDFs/txt allowed are the generated original fixtures in `tests/fixtures/convert/`; the tracked icons (`public/icons/`, `src-tauri/icons/`) and `docs/design-reference/` images are fine.
 - All fixtures use original Salt Marsh prose (or other original samples already in the repo).
 - No personal info or absolute local paths in anything committed. See `docs/content-rights.md`.
 
