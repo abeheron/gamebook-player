@@ -124,3 +124,11 @@ export const P48_FIXTURE_URL = "/?fixture=p48";
  * magic. Not linked anywhere.
  */
 export const P49_FIXTURE_URL = "/?fixture=p49";
+
+/**
+ * Opens The Salt Marsh, P50 edition (original sample text), with the P43 hero and 20 gp on its shingle bank (§501)
+ * (P50). §502 sets the assault value to 0; §503 and §504 lower it by 2. §506 (below, +1), §507 (signed, +1), §508
+ * (below, +2) and §509 (above, two rounds) are the fights. §510 is the taproom: checkers for a stake of 10 (§511), a
+ * toll of 8 gold (§512), and checkers with no stake (§513). Not linked anywhere.
+ */
+export const P50_FIXTURE_URL = "/?fixture=p50";
