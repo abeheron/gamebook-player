@@ -194,6 +194,11 @@ export function p44Character(system: SystemDef): Character {
   return { ...p43Character(system), shield: true, gold: 12 };
 }
 
+/** P50: the P43 hero with 20 gold, enough to play checkers at §511. */
+export function p50Character(system: SystemDef): Character {
+  return { ...p43Character(system), gold: 20 };
+}
+
 export function p38Character(system: SystemDef): Character {
   const base = fixtureCharacter(system);
   return {

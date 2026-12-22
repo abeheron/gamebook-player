@@ -445,7 +445,7 @@ describe("P49 saves", () => {
   });
 
   it("migrates a version 16 save: no casts here and nothing bought once; version 15 also gains the die table", () => {
-    expect(SAVE_VERSION).toBe(17);
+    expect(SAVE_VERSION).toBe(18);
     const at = walk(armed(), "tower");
     const older = structuredClone(at) as unknown as { state: Record<string, unknown>; undo: Record<string, unknown>[] };
     for (const state of [older.state, ...older.undo]) {
@@ -453,7 +453,7 @@ describe("P49 saves", () => {
       delete state.boughtOnce;
     }
     const saved = migrateSave({ version: 16, savedAt: "2026-12-22T00:00:00.000Z", session: older, bookmarks: [] }, demoSystem, p49Book);
-    expect(saved?.version).toBe(17);
+    expect(saved?.version).toBe(18);
     expect([saved!.session.state, ...saved!.session.undo].every((state) => state.spellCast === null && state.boughtOnce.length === 0)).toBe(true);
     expect(canRestore(saved!.session, p49Book, demoSystem)).toBe(true);
     // Version 16 kept its die-table roll; version 15 had none.
