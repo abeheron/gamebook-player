@@ -1,0 +1,382 @@
+{
+ "id": "p49-marsh",
+ "title": "The Salt Marsh",
+ "author": "Gamebook Player sample",
+ "rights": "Original sample text written for this repository. It is not a published gamebook, and this repository has no chosen license for it.",
+ "system": "gnat-demo",
+ "start": "490",
+ "sections": [
+  {
+   "id": "490",
+   "title": "The heron shrine",
+   "body": [
+    "A shrine of driftwood leans over the black water, its roof thatched with grey heron quills. Plank paths run off between the reed beds, and far off a cracked bell knocks in the wind."
+   ],
+   "choices": [
+    {
+     "id": "chapel",
+     "label": "Wade out to the drowned chapel",
+     "to": "491"
+    },
+    {
+     "id": "chest",
+     "label": "Open the reed-cutter's chest",
+     "to": "492"
+    },
+    {
+     "id": "stall",
+     "label": "Visit the salt-wife's stall",
+     "to": "493"
+    },
+    {
+     "id": "tower",
+     "label": "Make for the cracked bell tower",
+     "to": "494"
+    },
+    {
+     "id": "wall",
+     "label": "Try the slick sea wall",
+     "to": "496"
+    },
+    {
+     "id": "sluice",
+     "label": "Go down to the sluice gate",
+     "to": "497"
+    },
+    {
+     "id": "mere",
+     "label": "Cross the open mere",
+     "to": "498"
+    },
+    {
+     "id": "eels",
+     "label": "Follow the eel-catchers' track",
+     "to": "499"
+    },
+    {
+     "id": "temple",
+     "label": "Step into the hollow temple",
+     "to": "500"
+    }
+   ]
+  },
+  {
+   "id": "491",
+   "title": "The drowned chapel",
+   "body": [
+    "Water laps at the knees of a stone saint. In a jar sealed with wax under the altar lies a curl of vellum, a Heal spell, and beside it a ring woven from grey quills. When you slip it on, your heels lift a finger's width from the floor, then settle: there is one more lift in it, no more."
+   ],
+   "takes": [
+    {
+     "id": "heal",
+     "required": true,
+     "item": {
+      "id": "heal-spell",
+      "label": "Heal spell"
+     }
+    },
+    {
+     "id": "ring",
+     "required": true,
+     "item": {
+      "id": "feather-ring",
+      "label": "Feather ring",
+      "charges": 1
+     }
+    }
+   ],
+   "choices": [
+    {
+     "id": "back",
+     "label": "Return to the heron shrine",
+     "to": "490"
+    }
+   ]
+  },
+  {
+   "id": "492",
+   "title": "The reed-cutter's chest",
+   "body": [
+    "The chest is lashed shut with eel-skin. Inside, rolled in oilcloth, are two slips of bark scratched with sigils: a Flight spell and a Fireball spell. The reed-cutter will not be needing them now."
+   ],
+   "takes": [
+    {
+     "id": "flight",
+     "required": true,
+     "item": {
+      "id": "flight-spell",
+      "label": "Flight spell"
+     }
+    },
+    {
+     "id": "fireball",
+     "required": true,
+     "item": {
+      "id": "fireball-spell",
+      "label": "Fireball spell"
+     }
+    }
+   ],
+   "choices": [
+    {
+     "id": "back",
+     "label": "Return to the heron shrine",
+     "to": "490"
+    }
+   ]
+  },
+  {
+   "id": "493",
+   "title": "The salt-wife's stall",
+   "body": [
+    "A woman crusted white to the elbows sells salt fish and stranger things. She taps a shell box: an Invulnerability spell, she says, and she has only the one, so she will sell it once and never again."
+   ],
+   "offers": [
+    {
+     "id": "invulnerability",
+     "label": "Invulnerability spell",
+     "price": 5,
+     "buy": true,
+     "once": true,
+     "effects": [
+      {
+       "op": "addItem",
+       "id": "invulnerability-spell",
+       "label": "Invulnerability spell"
+      }
+     ]
+    }
+   ],
+   "choices": [
+    {
+     "id": "back",
+     "label": "Return to the heron shrine",
+     "to": "490"
+    }
+   ]
+  },
+  {
+   "id": "494",
+   "title": "The cracked bell tower",
+   "body": [
+    "The stair inside the tower rotted away long ago. Iron rungs climb the wall to the bell loft, though several hang loose. To reach the loft you must either Test Climbing or cast a Flight spell."
+   ],
+   "test": {
+    "id": "climb",
+    "label": "Test Climbing",
+    "dice": "2d6",
+    "stat": "talent",
+    "skill": "climbing"
+   },
+   "castInstead": {
+    "spell": "flight",
+    "label": "Cast Flight spell"
+   },
+   "choices": [
+    {
+     "id": "up",
+     "label": "If you reach the loft, turn to 495.",
+     "to": "495",
+     "when": {
+      "op": "any",
+      "conditions": [
+       {
+        "op": "testPassed"
+       },
+       {
+        "op": "canCast",
+        "spell": "flight"
+       }
+      ]
+     }
+    },
+    {
+     "id": "down",
+     "label": "Otherwise, go back to the shrine; turn to 490.",
+     "to": "490"
+    }
+   ]
+  },
+  {
+   "id": "495",
+   "title": "The bell loft",
+   "body": [
+    "Wind whistles through the louvres. From up here the whole marsh lies open like a map, every channel silver in the low sun."
+   ],
+   "choices": [
+    {
+     "id": "back",
+     "label": "Return to the heron shrine",
+     "to": "490"
+    }
+   ]
+  },
+  {
+   "id": "496",
+   "title": "The slick sea wall",
+   "body": [
+    "Weed coats the old sea wall in green slime. You may Test Climbing as often as you like, but each slip costs you 1 Talent as you bark your shins. A Flight spell would lift you over at once."
+   ],
+   "test": {
+    "id": "climb",
+    "label": "Test Climbing",
+    "dice": "2d6",
+    "stat": "talent",
+    "skill": "climbing",
+    "repeatable": true,
+    "failure": {
+     "effects": [
+      {
+       "op": "adjustStat",
+       "stat": "talent",
+       "by": -1
+      }
+     ]
+    }
+   },
+   "castInstead": {
+    "spell": "flight",
+    "label": "Cast Flight spell"
+   },
+   "choices": [
+    {
+     "id": "over",
+     "label": "If you succeed, turn to 495.",
+     "to": "495",
+     "when": {
+      "op": "any",
+      "conditions": [
+       {
+        "op": "testPassed"
+       },
+       {
+        "op": "canCast",
+        "spell": "flight"
+       }
+      ]
+     }
+    },
+    {
+     "id": "away",
+     "label": "If not, walk back along the dyke; turn to 490.",
+     "to": "490"
+    }
+   ]
+  },
+  {
+   "id": "497",
+   "title": "The sluice gate",
+   "body": [
+    "The sluice gate is shut fast and taller than three men. Beyond it the channel runs clear to the bell tower."
+   ],
+   "spellOffer": "flight",
+   "choices": [
+    {
+     "id": "fly",
+     "label": "If you can cast a flight spell, turn to 495.",
+     "to": "495",
+     "when": {
+      "op": "canCast",
+      "spell": "flight"
+     }
+    },
+    {
+     "id": "back",
+     "label": "Otherwise, return to the shrine; turn to 490.",
+     "to": "490"
+    }
+   ]
+  },
+  {
+   "id": "498",
+   "title": "The open mere",
+   "body": [
+    "Halfway across the mere a marsh wyvern drops out of the cloud, wings hissing. Unless you can take to the air yourself, you fight it with Disadvantage."
+   ],
+   "combat": {
+    "id": "wyvern",
+    "label": "Marsh wyvern",
+    "rounds": 2,
+    "dice": "2d6",
+    "stat": "talent",
+    "modifier": -2,
+    "wound": {
+     "stat": "vitality",
+     "amount": 1,
+     "defeatAtOrBelow": 0
+    },
+    "edge": "disadvantage",
+    "unless": [
+     {
+      "id": "unless-1",
+      "label": "I can cast a flight spell",
+      "spell": "flight"
+     }
+    ]
+   },
+   "choices": [
+    {
+     "id": "on",
+     "label": "Wade on to the shrine",
+     "to": "490"
+    }
+   ]
+  },
+  {
+   "id": "499",
+   "title": "The eel-catchers",
+   "body": [
+    "Three eel-catchers rise from the reeds with gaff hooks, sure that you have been robbing their traps. They come at you together, so you fight them at -3."
+   ],
+   "combat": {
+    "id": "eel-catchers",
+    "label": "Eel-catchers",
+    "rounds": 2,
+    "dice": "2d6",
+    "stat": "talent",
+    "modifier": -3,
+    "wound": {
+     "stat": "vitality",
+     "amount": 1,
+     "defeatAtOrBelow": 0
+    },
+    "group": true
+   },
+   "choices": [
+    {
+     "id": "on",
+     "label": "Leave them groaning in the mud",
+     "to": "490"
+    }
+   ]
+  },
+  {
+   "id": "500",
+   "title": "The hollow temple",
+   "body": [
+    "A hollow priest in a mask of dried kelp lifts a hand, and the air turns thick as glue. No spell will answer you while this fight lasts."
+   ],
+   "combat": {
+    "id": "hollow-priest",
+    "label": "Hollow priest",
+    "rounds": 2,
+    "dice": "2d6",
+    "stat": "talent",
+    "modifier": -2,
+    "wound": {
+     "stat": "vitality",
+     "amount": 1,
+     "defeatAtOrBelow": 0
+    },
+    "noMagic": true
+   },
+   "choices": [
+    {
+     "id": "on",
+     "label": "Step back out into the light",
+     "to": "490"
+    }
+   ]
+  }
+ ]
+}

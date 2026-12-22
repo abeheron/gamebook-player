@@ -1,4 +1,4 @@
-import type { Book, GameState, RollRecord, Session, SheetBase, SystemDef, WeaponType } from "../format/types";
+import type { Book, GameState, RollRecord, Session, SheetBase, SpellKind, SystemDef, WeaponType } from "../format/types";
 import { WEAPONS } from "./creation";
 import { sectionMap } from "../format/validate";
 import { parseDice } from "./dice";
@@ -6,6 +6,7 @@ import { skillTestSuccess } from "./test-result";
 import { testTarget } from "./target";
 import { choiceTests, heldTestDef } from "./launched";
 import { ARMOUR_RATING, fromBase, isArmourKind } from "./armour";
+import { SPELL_KINDS } from "./spells";
 
 const ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
 
@@ -62,6 +63,9 @@ function isState(value: unknown, book: Book, system: SystemDef): value is GameSt
   if (!isPaid(value.paid, value.sectionId as string, book, system)) return false;
   if (!isCast(value.cast, value.sectionId as string)) return false;
   if (!isSeries(value.series, value.sectionId as string, book, system)) return false;
+  // P49: this visit's spell casts, and the buy-once rows already bought.
+  if (!isSpellCast(value.spellCast, value.sectionId as string)) return false;
+  if (!isBoughtOnce(value.boughtOnce, book)) return false;
   // P39: a won fight has no round left to play.
   if (isRecord(value.fight) && value.fight.won === true && value.pending !== null) return false;
   // A settled test before a fight cannot also be held as a roll.
@@ -167,10 +171,14 @@ function isFight(value: unknown, sectionId: string, book: Book): boolean {
   const section = sectionMap(book).get(sectionId);
   const combat = section?.combat;
   if (!section || !combat) return false;
-  for (const key of Object.keys(value)) if (!["sectionId", "test", "roll", "ticked", "won", "firstWound", "hookDue", "hooks", "woundEnded", "devArmed"].includes(key)) return false;
+  for (const key of Object.keys(value)) if (!["sectionId", "test", "roll", "ticked", "won", "firstWound", "hookDue", "hooks", "woundEnded", "devArmed", "invulnerableRounds", "fireballRounds"].includes(key)) return false;
   if (value.devArmed !== undefined && value.devArmed !== true) return false;
   // P43: a Wound hook's test due or taken, and a first Wound that ended the fight.
   const round = (entry: unknown) => typeof entry === "number" && Number.isInteger(entry) && entry >= 1 && entry <= combat.rounds;
+  // P49: rounds an Invulnerability spell gave back, and rounds a Fireball won (group fights only).
+  const rounds = (entry: unknown) => Array.isArray(entry) && entry.length >= 1 && new Set(entry).size === entry.length && entry.every(round);
+  if (value.invulnerableRounds !== undefined && !rounds(value.invulnerableRounds)) return false;
+  if (value.fireballRounds !== undefined && !(combat.group && rounds(value.fireballRounds))) return false;
   if (value.hookDue !== undefined && !(combat.onWound?.test && round(value.hookDue))) return false;
   if (value.woundEnded !== undefined && !(combat.onWound?.turnTo !== undefined && round(value.woundEnded))) return false;
   if (value.hooks !== undefined) {
@@ -299,10 +307,10 @@ function skillsFit(value: unknown[], system: SystemDef): boolean {
 /** P44: an item with its count, weight, value and kind. A dropped thing may be worn armour or the shield. */
 function isItem(value: unknown): boolean {
   if (!isRecord(value)) return false;
-  const { count, heavy, treasure, weapon, held, drag, armour, shield, ...named } = value;
+  const { count, heavy, treasure, weapon, held, drag, armour, shield, charges, ...named } = value;
   if (!isNamed(named)) return false;
   const whole = (entry: unknown, min: number, max: number) => entry === undefined || (typeof entry === "number" && Number.isInteger(entry) && entry >= min && entry <= max);
-  if (!whole(count, 2, 999) || !whole(heavy, 0, 9) || !whole(treasure, 0, 9999)) return false;
+  if (!whole(count, 2, 999) || !whole(heavy, 0, 9) || !whole(treasure, 0, 9999) || !whole(charges, 0, 99)) return false;
   if (weapon !== undefined && ![...WEAPONS, "ranged"].includes(weapon as WeaponType)) return false;
   if (held !== undefined && held !== true) return false;
   if (shield !== undefined && shield !== true) return false;
@@ -395,6 +403,38 @@ function isCast(value: unknown, sectionId: string): boolean {
   if (value === null) return true;
   if (!isRecord(value) || Object.keys(value).length !== 2 || value.sectionId !== sectionId) return false;
   return Array.isArray(value.spells) && value.spells.length >= 1 && value.spells.length <= 4 && value.spells.every((spell) => typeof spell === "string" && ID.test(spell));
+}
+
+/** P49: this visit's spell casts: the latest cast, the spells cast here and the spells kept after a fail. */
+function isSpellCast(value: unknown, sectionId: string): boolean {
+  if (value === null) return true;
+  if (!isRecord(value) || value.sectionId !== sectionId) return false;
+  for (const key of Object.keys(value)) if (!["sectionId", "active", "succeeded", "tried", "ringUsed"].includes(key)) return false;
+  if (value.ringUsed !== undefined && value.ringUsed !== true) return false;
+  const kinds = (entry: unknown) => Array.isArray(entry) && entry.length <= SPELL_KINDS.length && new Set(entry).size === entry.length && entry.every((kind) => SPELL_KINDS.includes(kind as SpellKind));
+  if (!kinds(value.succeeded) || !kinds(value.tried)) return false;
+  const active = value.active;
+  if (active === null) return true;
+  if (!isRecord(active) || Object.keys(active).length !== 5) return false;
+  if (!SPELL_KINDS.includes(active.spell as SpellKind) || !CAST_CONTEXTS.includes(active.context as string)) return false;
+  if (!["pending", "cast", "destroyed", "kept"].includes(active.outcome as string)) return false;
+  if (!isRoll(active.roll) || active.roll.faces.length !== 2) return false;
+  if (active.selected !== null && !(active.outcome === "pending" && (active.selected === 0 || active.selected === 1))) return false;
+  // A pending or failed cast has a failed roll; a cast one passed.
+  return active.roll.success === (active.outcome === "cast");
+}
+
+const CAST_CONTEXTS = ["section", "fight-unless", "fight-fireball", "fight-invulnerability", "sheet-heal"];
+
+/** P49: buy-once rows bought, as "<section>:<offer>", each a buy-once row in this book. */
+function isBoughtOnce(value: unknown, book: Book): boolean {
+  if (!Array.isArray(value) || value.length > 40 || new Set(value).size !== value.length) return false;
+  return value.every((entry) => {
+    if (typeof entry !== "string") return false;
+    const [sectionId, offerId, ...rest] = entry.split(":");
+    if (rest.length > 0 || !sectionId || !offerId) return false;
+    return (sectionMap(book).get(sectionId)?.offers ?? []).some((offer) => offer.id === offerId && offer.once === true);
+  });
 }
 
 /** P43: the series test's rolls on this section. */

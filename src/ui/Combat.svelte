@@ -17,6 +17,9 @@
   import { advantageUsed, replacedFaces, type EdgeNow } from "../engine/fight-edge";
   import { roundMarks, roundName, roundSummary, type RoundMark } from "./combat-rounds";
   import Die from "./Die.svelte";
+  import SpellCast from "./SpellCast.svelte";
+  import type { SpellCastView } from "./spell-view";
+  import { NO_MAGIC } from "../engine/spells";
   import { ADVANTAGE_USED_NOTE, EDGE_BADGE, EDGE_RULE, FIGHT_OVER_CHOOSE, noLosingNote, rerollLine, roundsNote, WON_LINE } from "./fight-wording";
   import { sectionDestination, totalTerm, type ReasonText, type TextPart } from "./wording";
 
@@ -50,6 +53,11 @@
     order = "",
     boxes = [],
     boxesOpen = false,
+    flightCast = null,
+    fireballCast = null,
+    invulnerabilityCast = null,
+    castWaiting = false,
+    woundsIgnored = 0,
     keywordLines = [],
     poison = null,
     won = false,
@@ -113,6 +121,16 @@
     boxes?: { id: string; label: string; checked: boolean }[];
     /** Boxes can change only before round 1. */
     boxesOpen?: boolean;
+    /** P49: the Flight cast (and Feather ring) that removes a flight fight's Disadvantage, before round 1. */
+    flightCast?: SpellCastView | null;
+    /** P49: a group fight's Fireball, beside Resolve round. */
+    fireballCast?: SpellCastView | null;
+    /** P49: Invulnerability after a lost round. Once cast, the round is settled (no Fortune re-roll). */
+    invulnerabilityCast?: SpellCastView | null;
+    /** P49: a failed cast waits for Fortune or Destroy / Keep, so the next round waits. */
+    castWaiting?: boolean;
+    /** P49: lost rounds whose Wound an Invulnerability spell gave back. */
+    woundsIgnored?: number;
     /** P39: one line per keyword bonus under the formula, held (ok colour) or not (muted). */
     keywordLines?: (ReasonText & { held: boolean })[];
     /** P42, a poison fight: the first Wound's stakes, or what it took. Plain text, not a control. */
@@ -140,7 +158,7 @@
       : sectionDestination(defeated ? "Vitality is 0" : "Fight over", continueTo, continueTitle),
   );
   // P43: a Wound ignored with armour is not taken.
-  const wounds = $derived(rolls.filter((entry) => !entry.success && !entry.armour).length);
+  const wounds = $derived(Math.max(0, rolls.filter((entry) => !entry.success && !entry.armour).length - woundsIgnored));
   const summary = $derived(roundSummary(rolls.length, rounds, wounds, held || won || woundEnded, vitality));
   const last = $derived(rolls[rolls.length - 1]);
   const usedAdvantage = $derived(advantageUsed(last));
@@ -148,7 +166,9 @@
   const winNote = $derived(noLosingNote(combat));
   /** Fortune and Advantage appear only once the round is rolled and there are dice to re-roll. */
   const showRerolls = $derived(!locked && !won && rolls.length > 0);
-  const canReroll = $derived(ready && !rolling && rolls.length > 0 && selected !== null && !usedAdvantage);
+  /** P49: an Invulnerability spell settled the round, or a failed cast waits: the round's dice stay. */
+  const roundSettledBySpell = $derived(Boolean(invulnerabilityCast?.succeeded) || castWaiting);
+  const canReroll = $derived(ready && !rolling && rolls.length > 0 && selected !== null && !usedAdvantage && !roundSettledBySpell);
   /**
    * P40: on a visit whose enter check sends the player on, the fight is shown muted: its name, edge,
    * formula and rounds, with the reason, and no round tracker or Roll control. P42: a poison fight's
@@ -208,6 +228,14 @@
     {/if}
     {#if !locked && edge !== "none" && !muted}
       <p class="rule" data-testid="combat-rule">{EDGE_RULE[edge]}</p>
+    {/if}
+    {#if combat.noMagic && !won && !muted}
+      <p class="note" data-testid="combat-no-magic">{NO_MAGIC}</p>
+    {/if}
+    {#if flightCast && !muted && !won}
+      <div data-testid="combat-flight">
+        <SpellCast {...flightCast} {ready} locked={!boxesOpen || Boolean(flightCast.locked)} />
+      </div>
     {/if}
     {#if boxes.length > 0 && !muted}
       <div class="checks" data-testid="combat-boxes">
@@ -318,6 +346,11 @@
   {#if live.length > 0 && !won && !muted && !rolling}
     <LiveResult blocks={live} {ready} onToggle={onLiveToggle} testid="combat-live" />
   {/if}
+  {#if invulnerabilityCast && !won && !muted && !rolling}
+    <div data-testid="combat-invulnerability">
+      <SpellCast {...invulnerabilityCast} {ready} />
+    </div>
+  {/if}
   {#if woundTest && !muted && !rolling}
     <div class="wound-test" data-testid="wound-test">
       <h3>{woundTest.label}</h3>
@@ -384,9 +417,19 @@
   {:else if woundEnded}
     <!-- P43: the first Wound ended the fight; its choice is open below. -->
   {:else}
-    <button type="button" class="btn" data-testid="roll-combat" disabled={!ready || rolling || locked || Boolean(woundTest?.due)} onclick={onRoll}>
-      Resolve round {round}
-    </button>
+    {#if fireballCast && (fireballCast.succeeded || fireballCast.active?.outcome === "pending")}
+      <div data-testid="combat-fireball">
+        <SpellCast {...fireballCast} {ready} />
+      </div>
+    {/if}
+    <div class="combat-actions">
+      <button type="button" class="btn" data-testid="roll-combat" disabled={!ready || rolling || locked || Boolean(woundTest?.due) || castWaiting} onclick={onRoll}>
+        Resolve round {round}
+      </button>
+      {#if fireballCast && !fireballCast.succeeded && fireballCast.active?.outcome !== "pending"}
+        <SpellCast {...fireballCast} {ready} locked={rolling || locked || Boolean(woundTest?.due) || Boolean(fireballCast.locked)} />
+      {/if}
+    </div>
     {#if woundTest?.due}
       <p class="note" data-testid="combat-waits">The next round waits for the test for this Wound.</p>
     {/if}
@@ -409,5 +452,14 @@
   }
   .no-weapon + .dev-line {
     margin-top: -4px;
+  }
+  .combat-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .combat-actions :global(.spell-cast) {
+    margin: 0;
   }
 </style>

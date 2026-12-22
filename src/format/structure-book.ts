@@ -525,6 +525,8 @@ export function isManual(section: DraftSection): boolean {
   if (noWayOn(section)) return true;
   // P48: §24's shape (a Talent test that stays here, then a one-die table) is built, not played by hand.
   if (stayTestDieTable(section)) return false;
+  // P49: §225, §342, §572 (Test Climbing or cast Flight) are built, not played by hand.
+  if (climbingOrFlight(section)) return false;
   return section.flags.length > 0 && !section.checked;
 }
 
@@ -813,6 +815,19 @@ export function draftToBook(draft: DraftBook, system: SystemDef): BuiltBook {
     const named = /\bto pick up the (\w+)/i.exec(passage)?.[1]?.toLowerCase();
     const from = named ? sections.filter((other) => (other.takes ?? []).some((take) => take.item.label.toLowerCase().includes(named))).map((other) => other.id) : [];
     if (from.length > 0) section.pickUp = from;
+  }
+  // P49: a choice gated by "If you can cast a <spell> spell" (§462) gets a standalone spellOffer and canCast gate.
+  for (const section of sections) {
+    if (section.manual || section.test || section.combat || !section.choices) continue;
+    for (const choice of section.choices) {
+      if (choice.when || choice.test) continue;
+      const m = /\bIf you can cast a (dispel|fireball|flight|heal|invulnerability|swim) spell\b/i.exec(choice.label);
+      if (m?.[1]) {
+        const spell = m[1].toLowerCase() as "flight";
+        section.spellOffer = spell;
+        choice.when = { op: "canCast", spell };
+      }
+    }
   }
   // P48: a section whose choices are a die table gets the die-table roll.
   for (const section of sections) {
@@ -2469,6 +2484,8 @@ function buildPlainSection(section: DraftSection, system: SystemDef): { ok: true
   // table. The draft flags it as a test with no destinations beside choices, so it is built here instead.
   const stayDie = stayTestDieTable(section);
   if (stayDie) return stayDie;
+  const climbFlight = climbingOrFlight(section);
+  if (climbFlight) return climbFlight;
   if (isManual(section)) {
     // P39: played by hand. Every section it mentions is an open choice; none of the draft's hooks run.
     const mentions = manualMentions(section);
@@ -2562,7 +2579,16 @@ function buildPlainSection(section: DraftSection, system: SystemDef): { ok: true
       ...fightBonusFields(section.fightBonuses),
       ...(testOn ? { afterTest: true as const } : {}),
       ...(section.fightEdge ? { edge: section.fightEdge } : {}),
-      ...(boxes.length > 0 ? { unless: boxes.slice(0, 4).map((label, index) => ({ id: `unless-${index + 1}`, label })) } : {}),
+      ...(boxes.length > 0
+        ? {
+            unless: boxes.slice(0, 4).map((label, index) => {
+              const spellMatch = /\bcast a (dispel|fireball|flight|heal|invulnerability|swim) spell\b/i.exec(label);
+              return { id: `unless-${index + 1}`, label, ...(spellMatch?.[1] ? { spell: spellMatch[1].toLowerCase() as "flight" } : {}) };
+            }),
+          }
+        : {}),
+      ...(groupFight(section) ? { group: true as const } : {}),
+      ...(/\bcast magic\b[^.]*\bcombat\b/i.test(section.passage) ? { noMagic: true as const } : {}),
       ...(section.winEffects.length > 0 ? { win: { effects: boxed(section.winEffects.slice(0, 8)) } } : {}),
       ...(section.firstWound !== undefined && section.firstWound < 0
         ? { onFirstWound: { effects: [{ op: "adjustStat" as const, stat: "talent", by: Math.max(-20, section.firstWound) }] } }
@@ -2715,6 +2741,65 @@ function bonusFields(bonuses: readonly DraftKeywordBonus[]): Pick<TestDef, "keyw
 function fightBonusFields(bonuses: readonly DraftKeywordBonus[]): Pick<CombatDef, "keywordBonuses"> {
   const fields = bonusFields(bonuses);
   return fields.keywordBonuses ? { keywordBonuses: fields.keywordBonuses } : {};
+}
+
+/**
+ * P49: §345 is one enemy, not a group (the owner's ruling, 20 Dec 2026), although its name is plural, so a Fireball
+ * spell does not win its rounds.
+ */
+const NOT_GROUP_FIGHTS = new Set(["345"]);
+
+/** P49: a fight against a group (a plural name, "… men", "… pack" or "A and B"), where a Fireball spell wins a round. */
+function groupFight(section: DraftSection): boolean {
+  if (NOT_GROUP_FIGHTS.has(section.number.trim())) return false;
+  return /\b(?:pack|and)\b|\bmen\b|s$/i.test(section.fightName.trim());
+}
+
+/**
+ * P49, §225's shape: a Climbing test that stays here, or a Flight spell, opens the way up; the other ways stay open.
+ * §572's shape: the climb may be tried again, and each failed climb costs 1 Talent. Null for any other section.
+ */
+function climbingOrFlight(section: DraftSection): { ok: true; section: Section } | null {
+  if (section.checked || section.sawFight) return null;
+  const body = passageBody(section.passage);
+  if (!body) return null;
+  const text = body.join(" ");
+  if (!/\bTest Climbing\b[^.]*\bor\b[^.]*\bflight\b/i.test(text)) return null;
+  const mentions = manualMentions(section);
+  if (mentions.length < 2) return null;
+  const repeatable = /\bclimb\b[^.]*\bmany times\b/i.test(text);
+  const loseTalent = /\bclimb\b[^.]*\bfail\b[^.]*\blose one Talent\b/i.test(text);
+  const choices: Choice[] = mentions.map((mention, index) => {
+    // The way up starts "If you can do either" or "If you succeed"; the ways back stay open.
+    const isTop = /^If you (?:can do either|succeed)\b/i.test(mention.label.trim());
+    return {
+      id: `c${index + 1}`,
+      label: mention.label,
+      to: mention.to,
+      ...(isTop ? { when: { op: "any" as const, conditions: [{ op: "testPassed" as const }, { op: "canCast" as const, spell: "flight" }] } } : {}),
+    };
+  });
+  if (!choices.some((c) => c.when)) return null;
+  const test: TestDef = {
+    id: "test",
+    label: "Test Climbing",
+    dice: "2d6",
+    stat: "talent",
+    skill: "climbing",
+    ...(repeatable ? { repeatable: true as const } : {}),
+    ...(loseTalent ? { failure: { effects: [{ op: "adjustStat" as const, stat: "talent", by: -1 }] } } : {}),
+  };
+  return {
+    ok: true,
+    section: {
+      id: section.number.trim(),
+      title: clip(section.title.trim(), 120),
+      body,
+      test,
+      castInstead: { spell: "flight", label: "Cast Flight spell" },
+      choices,
+    },
+  };
 }
 
 /**

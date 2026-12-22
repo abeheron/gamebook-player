@@ -12,6 +12,7 @@ import rawP43 from "../../tests/fixtures/p43-marsh.json";
 import rawP44 from "../../tests/fixtures/p44-marsh.json";
 import rawP47 from "../../tests/fixtures/p47-marsh.json";
 import rawP48 from "../../tests/fixtures/p48-marsh.json";
+import rawP49 from "../../tests/fixtures/p49-marsh.json";
 import { gnatDemoSystem } from "../systems/gnat";
 import { validateBook } from "./validate";
 
@@ -96,6 +97,13 @@ export const p44Book = validateBook(rawP44, demoSystem);
  */
 export const p47Book = validateBook(rawP47, demoSystem);
 export const p48Book = validateBook(rawP48, demoSystem);
+/**
+ * Hidden P49 test fixture: original sample text (The Salt Marsh, P49 edition). Spells found (§491 Heal spell and the
+ * Feather ring with one charge, §492 Flight and Fireball) and bought once (§493 Invulnerability); a climb or Flight
+ * (§494) and a climb tried again (§496); a Flight choice (§497); a flight fight (§498), a group fight (§499) and a fight
+ * with no magic (§500). The heron shrine (§490) links to each.
+ */
+export const p49Book = validateBook(rawP49, demoSystem);
 
 /**
  * Opens The Salt Marsh, P37 edition (original sample text), with the P32 hero (Climbing and Naturalist +2,

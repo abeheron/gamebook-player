@@ -35,6 +35,9 @@ export interface ItemReading {
 
 const WEAPON_WORDS: Record<string, WeaponType> = { "one-handed": "one-handed", long: "long", "two-handed": "two-handed", ranged: "ranged" };
 const SPELL = /\b(spell|scroll)\b/i;
+/** P49: the six spells the app casts. Any other spell is still listed as not read. */
+const SPELL_NAMES = "dispel|fireball|flight|heal|invulnerability|swim";
+const KNOWN_SPELL = new RegExp(String.raw`\b(?:(?:${SPELL_NAMES})\s+spell|scroll\s+of\s+(?:${SPELL_NAMES}))\b`, "i");
 /** Words that end a name in a sentence. */
 const NAME_END = /\s*(?:[,.;:!?(]|\bwhich\b|\bthat\b|\bwith\b|\bfrom\b|\bfor\b|\bon\b|\bin\b|\binto\b|\bto\b|\bif\b|\bbut\b|\bas\b|\bwhen\b|\bbefore\b|\bback\b|\balong\b|\band (?=(?:a|an|the|some|you|want|wish)\b))/i;
 
@@ -109,15 +112,24 @@ export function readItems(passage: string, choices: readonly { label: string; to
   if (rows.length >= 2 || (rows.length === 1 && /\b(buy|for sale|sell you)\b/i.test(text))) {
     for (const match of rows) {
       const label = (match[1] ?? "").replace(/^.*\b(?:following|items|wares|sale|public|market|stalls)\b:?\s*/i, "").trim();
-      if (!label || SPELL.test(label)) {
-        if (SPELL.test(label)) reading.spells = true;
-        continue;
-      }
+      if (!label) continue;
       const tag = `${match[2] ?? ""} ${match[4] ?? ""}`;
       const each = /\(each\)/i.test(tag);
+      const once = /only buy this item once/i.test(tag);
+      // P49: a spell for sale is a Buy row (not heavy); "only buy this item once" makes it buy-once.
+      const kind = new RegExp(String.raw`^(${SPELL_NAMES})\s+spell$`, "i").exec(label)?.[1]?.toLowerCase();
+      if (kind) {
+        const nice = spellLabel(kind);
+        reading.buys.push({ id: `buy-${kind}-spell`, label: nice, price: Number(match[3]), buy: true, ...(once ? { once: true as const } : {}), effects: [{ op: "addItem", id: `${kind}-spell`, label: nice }] });
+        continue;
+      }
+      if (SPELL.test(label)) {
+        reading.spells = true;
+        continue;
+      }
       const spec = tagged(label.replace(/\s*\(each\)$/i, ""), tag);
       const effect: Effect = spec.armour ? { op: "wear", kind: spec.armour } : spec.shield ? { op: "addShield" } : { op: "addItem", ...spec, ...(each ? { count: 1 } : {}) };
-      reading.buys.push({ id: `buy-${spec.id}`, label: `${label}${match[2] ? ` ${match[2]}` : ""}`, price: Number(match[3]), buy: true, ...(each ? { repeat: true as const } : {}), effects: [effect] });
+      reading.buys.push({ id: `buy-${spec.id}`, label: `${label}${match[2] ? ` ${match[2]}` : ""}`, price: Number(match[3]), buy: true, ...(each ? { repeat: true as const } : {}), ...(once ? { once: true as const } : {}), effects: [effect] });
     }
   }
   let mayTake = false;
@@ -130,7 +142,8 @@ export function readItems(passage: string, choices: readonly { label: string; to
       if (spec.label) reading.buys.push({ id: `buy-${spec.id}`, label: spec.label, price: offer[3] ? Number(offer[3]) : amountValue(offer[2] ?? ""), buy: true, effects: [{ op: "addItem", ...spec, ...(/ignores|\+\d|restores/i.test(sentence) ? { held: true as const } : {}) }] });
     }
     if (/\bsell any treasure\b|\bbuy treasure off you\b/i.test(sentence) && /\bstated value\b/i.test(sentence)) reading.sells = true;
-    if (SPELL.test(sentence) && /\b(gp|take|find|hands? you|scroll)\b/i.test(sentence) && !/\bIf you have\b/i.test(sentence)) reading.spells = true;
+    // P49: the six spells found or given are Take rows (below); a passage with no such spell is listed as not read.
+    if (SPELL.test(sentence) && !KNOWN_SPELL.test(text) && /\b(gp|take|find|hands? you|scroll)\b/i.test(sentence) && !/\bIf you have\b/i.test(sentence)) reading.spells = true;
 
     // Gifts: "hands you", "presents you with", "you take the X", "note … on your Equipment List".
     const gift = /\b(?:hands you|presents you with|gives you|sends you on your way with)\s+(.+)/i.exec(sentence);
@@ -298,6 +311,26 @@ export function readItems(passage: string, choices: readonly { label: string; to
     const who = /\b(?:rid of|kill|clear) the (\w+)\b/i.exec(text)?.[1];
     if (who) reading.obstacle.label = `Deal with the ${who}`;
   }
+  // P49: a spell found or handed over ("a flight spell", "a scroll of swim") is a required Take row, not heavy. A spell
+  // the player is asked about ("If you can cast…", "unless…") is not.
+  const grant = new RegExp(String.raw`\b(?:(?:a|an)\s+(${SPELL_NAMES})\s+spell|scroll\s+of\s+(${SPELL_NAMES}))\b`, "gi");
+  const asked = /\bIf you (?:have|can)\b|\bunless\b|\bneed to\b|\bfail to\b|\bcounts as\b|\bor (?:cast|use)\b/i;
+  for (const sentence of list) {
+    if (asked.test(sentence)) continue;
+    for (const found of sentence.matchAll(grant)) {
+      const kind = (found[1] ?? found[2] ?? "").toLowerCase();
+      if (kind) take({ id: `${kind}-spell`, label: spellLabel(kind) }, true);
+    }
+  }
+  // P49, §487's shape: a found ring with one charge left keeps that charge (and is not a held-only stub).
+  if (/\bone charge\b[^.]*\bleft\b/i.test(text)) {
+    for (const row of reading.takes) {
+      if (/(?:^|-)ring$/.test(row.item.id)) {
+        const { held: _held, ...rest } = row.item;
+        row.item = { ...rest, charges: 1 };
+      }
+    }
+  }
   return reading;
 }
 
@@ -379,8 +412,9 @@ export function boldItems(text: string, choices: readonly { label: string; to: s
       if (extra.weapon) Object.assign(last, { weapon: extra.weapon, heavy: last.heavy ?? 1 });
       continue;
     }
-    // A spell found or given (not one the player is asked about) is listed, never a row.
-    if ((SPELL.test(bare) || /^\s*(?:spell|scroll)\b/i.test(text.slice(at, at + 8))) && !/\bIf you (?:have|can)\b|\bcast\b|\bunless\b/i.test(list[sentenceAt(where)] ?? "")) spells = true;
+    // A spell found or given (not one the player is asked about) is listed, never a row. P49: the six spells the app
+    // casts are Take rows (readItems), so only another spell is listed.
+    if ((SPELL.test(bare) || /^\s*(?:spell|scroll)\b/i.test(text.slice(at, at + 8))) && !KNOWN_SPELL.test(text) && !/\bIf you (?:have|can)\b|\bcast\b|\bunless\b/i.test(list[sentenceAt(where)] ?? "")) spells = true;
     if (/^\d+$/.test(bare) || titles.has(run) || /^[A-Z]/.test(bare) || /^(?:treasure|armour|heal|flight|gold)$/i.test(bare) || SPELL.test(bare) || /^\s*(?:spell|scroll)\b/i.test(text.slice(at, at + 8))) continue;
     const index = sentenceAt(where);
     const sentence = list[index] ?? "";
@@ -482,4 +516,9 @@ export function boldItems(text: string, choices: readonly { label: string; to: s
 
 function escape(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** P49: "flight" → "Flight spell". */
+function spellLabel(kind: string): string {
+  return `${kind.charAt(0).toUpperCase()}${kind.slice(1)} spell`;
 }

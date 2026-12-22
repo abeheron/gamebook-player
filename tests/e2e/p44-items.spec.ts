@@ -154,8 +154,10 @@ test("§563's shape: the guards card; the way on waits until they are gone", asy
   await go(page, "quay", "causeway");
   await expect(page.getByTestId("deal-why")).toHaveText("You don't have a bow.");
   await expect(page.getByTestId("choice-why-gone")).toHaveText("The guards are still there. Clear them with the spell, the bow or the fight.");
-  await page.getByTestId("deal-cast").check();
-  await expect(page.getByTestId("choice-gone")).toBeEnabled();
+  // P49: the stand-in box is now a real Fireball cast; this hero holds no Fireball spell.
+  await expect(page.getByTestId("spell-cast-btn-fireball")).toBeDisabled();
+  await expect(page.getByTestId("spell-cast-why-fireball")).toHaveText("You don't have a Fireball spell.");
+  await expect(page.getByTestId("choice-gone")).toBeDisabled();
 });
 
 test("A lowered maximum: Make room first, then the choices open live", async ({ page }) => {

@@ -280,8 +280,11 @@ export function routeFacts(condition: Condition, state: GameState, keywordLabel:
       return [{ kind: "keyword", label: condition.label ?? keywordLabel(condition.id) }];
     case "ticked":
       return [{ kind: "box", label: tickLabel(condition.id) }];
-    case "any":
-      return [{ kind: "either", labels: condition.conditions.map((entry) => (entry.op === "hasItem" ? (entry.label ?? entry.id) : "")).filter(Boolean) }];
+    case "any": {
+      const labels = condition.conditions.map((entry) => (entry.op === "hasItem" ? (entry.label ?? entry.id) : "")).filter(Boolean);
+      if (labels.length === 0) return [];
+      return [{ kind: "either", labels }];
+    }
     case "not": {
       const inner = condition.condition;
       if (inner.op === "hasItem") return [{ kind: "held", label: inner.label ?? inner.id }];
@@ -305,8 +308,10 @@ export function isItemGate(condition: Condition | undefined): boolean {
   switch (condition.op) {
     case "hasItem":
     case "hasWeapon":
-    case "any":
       return true;
+    case "any":
+      // P49: an any of a passed test or a cast (§225's shape) is not an item gate.
+      return condition.conditions.some((entry) => isItemGate(entry));
     case "not":
       return condition.condition.op === "hasItem" || condition.condition.op === "goldAtLeast" || (condition.condition.op === "any" && isItemGate(condition.condition));
     case "all":

@@ -251,8 +251,15 @@ export function blockedBecause(condition: Condition, testName = "Talent"): strin
       return "That box is not ticked.";
     case "hasItem":
       return condition.label ? `You don't have the ${condition.label}.` : "You do not have the item.";
-    case "any":
+    case "any": {
+      const hasPass = condition.conditions.some((c) => c.op === "testPassed");
+      const castCond = condition.conditions.find((c) => c.op === "canCast");
+      if (hasPass && castCond?.op === "canCast") {
+        const nm = castCond.spell.charAt(0).toUpperCase() + castCond.spell.slice(1);
+        return `Pass the test or cast a ${nm} spell first.`;
+      }
       return "You have none of these items.";
+    }
     case "hasWeapon":
       return "You carry no weapon.";
     case "keyword":
@@ -262,7 +269,9 @@ export function blockedBecause(condition: Condition, testName = "Talent"): strin
     case "goldAtLeast":
       return `You need ${condition.value} gold.`;
     case "canCast":
-      return "Tick the spell box above if you can cast it.";
+      return `Cast a ${condition.spell.charAt(0).toUpperCase()}${condition.spell.slice(1)} spell first.`;
+    case "testPassed":
+      return "Pass the test above first.";
     case "all": {
       const failed = condition.conditions.find((entry) => entry.op === "testFailed");
       return failed ? failOnlyReason(testName) : "Not every sample requirement is met.";

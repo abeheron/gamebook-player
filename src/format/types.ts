@@ -91,6 +91,33 @@ export type Effect =
    */
   | { op: "meal"; item: string; stat: string; by: number };
 
+/** P49: the six spells. Each is a non-heavy item on the sheet with the id `<kind>-spell`. */
+export type SpellKind = "dispel" | "fireball" | "flight" | "heal" | "invulnerability" | "swim";
+
+/** P49: where a cast happens: a section's card, a fight's box, a fight's anytime spell, or Heal on the sheet. */
+export type SpellCastContext = "section" | "fight-unless" | "fight-fireball" | "fight-invulnerability" | "sheet-heal";
+
+/** P49: this visit's latest cast: its roll, the die picked for Fortune, and how it ended. */
+export interface SpellCastActive {
+  spell: SpellKind;
+  context: SpellCastContext;
+  roll: RollRecord;
+  selected: number | null;
+  outcome: "pending" | "cast" | "destroyed" | "kept";
+}
+
+/**
+ * P49: spell casting on this visit. `succeeded` spells count as cast here; `tried` spells were kept after a failed
+ * cast, so they cannot be tried again on this visit; `ringUsed` marks the Feather ring used here.
+ */
+export interface SpellCastState {
+  sectionId: string;
+  active: SpellCastActive | null;
+  succeeded: SpellKind[];
+  tried: SpellKind[];
+  ringUsed?: true;
+}
+
 /**
  * P44: an item as the book gives it. `count` is how many (default 1); `heavy` is the weight of one (the stuffed
  * jaguar counts as two); `treasure` is its value in gold; `weapon` makes it a weapon of that type; `held` marks a
@@ -109,6 +136,8 @@ export interface ItemSpec {
   drag?: string;
   armour?: ArmourKind;
   shield?: true;
+  /** P49: charges left on a magic item such as the Feather ring. */
+  charges?: number;
 }
 
 /** P43: armour as the player wears it. Protection (and the skill penalty) is 1, 2 or 3. */
@@ -156,6 +185,8 @@ export type Condition =
   | { op: "all"; conditions: Condition[]; chain?: true }
   /** Only on a choice beside a test: true while this section's held test roll has failed. */
   | { op: "testFailed" }
+  /** P49: true once this section's stay-here test has passed this visit (e.g. §225/§342/§572 Climbing). */
+  | { op: "testPassed" }
   /**
    * P38: only on a plain choice beside choice tests: true once every choice test on the section has
    * a failed roll this visit, as in "If none of these work, turn to N".
@@ -226,6 +257,8 @@ export type FightEdge = "advantage" | "disadvantage";
 export interface FightCondition {
   id: string;
   label: string;
+  /** P49: real spell cast instead of a player-ticked box (e.g. flight). */
+  spell?: SpellKind;
 }
 
 /** One roll-under check. Crits, fumbles, and re-rolls are not part of this step. */
@@ -258,6 +291,8 @@ export interface TestDef {
   perHeavy?: number;
   /** P44: a fail costs one of this stat for each number the roll is above the target. */
   marginLoss?: string;
+  /** P49: §572 Climbing — player may retry the test as many times as they like after a fail. */
+  repeatable?: true;
 }
 
 export interface CombatDef {
@@ -306,6 +341,10 @@ export interface CombatDef {
   onWound?: WoundHook;
   /** P44: the fight's own penalty already counts having no weapon (§421, §361), so no weapon adds nothing. */
   unarmed?: true;
+  /** P49: a fight against a group: a Fireball spell wins a round. */
+  group?: true;
+  /** P49, §361's shape: no spell can be cast while this fight is on. */
+  noMagic?: true;
 }
 
 /** P43: see `CombatDef.onWound`. */
@@ -348,6 +387,8 @@ export interface Offer {
    */
   buy?: true;
   repeat?: true;
+  /** P49: shop item that can only be bought once across the whole adventure (§13, §122 Invulnerability). */
+  once?: true;
 }
 
 /**
@@ -474,6 +515,8 @@ export interface Section {
   dieRoll?: DieRoll;
   /** P48: see `DieTable`. */
   dieTableRoll?: DieTable;
+  /** P49: standalone spell cast offered on a section without a test (§462 Flight). */
+  spellOffer?: SpellKind;
 }
 
 /**
@@ -542,6 +585,8 @@ export interface NamedValue {
   /** P44, only on a dropped thing: worn armour as it was, or the shield. */
   armour?: Armour;
   shield?: true;
+  /** P49: charges left on a charged magic item (Feather ring). */
+  charges?: number;
 }
 
 /** P44: the newest purchase of a shop row, for its live line: gold and the count of the item, before and after. */
@@ -695,6 +740,10 @@ export interface FightState {
   woundEnded?: number;
   /** P44, dev mode: the No weapon line was flagged, so this fight is played without the −1. */
   devArmed?: true;
+  /** P49: rounds whose Wound was negated by an Invulnerability spell. */
+  invulnerableRounds?: number[];
+  /** P49: rounds automatically won by a Fireball spell. */
+  fireballRounds?: number[];
 }
 
 /** P43: one Wound hook test. `before` is the stat before its fail took steps. */
@@ -871,6 +920,10 @@ export interface GameState {
   dieRoll: DieRollState | null;
   /** P48: this visit's die-table roll: the faces and the die picked for Fortune (an index, or null). */
   dieTableRoll: { sectionId: string; faces: number[]; selected: number | null } | null;
+  /** P49: spell casting state for this visit (active roll, succeeded spells, tried-and-kept spells). */
+  spellCast: SpellCastState | null;
+  /** P49: buy-once shop rows already bought, as "<section>:<offer>"; they stay sold for the whole adventure. */
+  boughtOnce: string[];
 }
 
 export interface Session {

@@ -211,11 +211,23 @@ export function applyItemOverrides(draft: DraftBook, overrides: ItemOverrides): 
       items[key] = value;
     };
     if (entry.takes) {
-      // A rope drag the reader found stays with its row.
+      // A rope drag or a ring's charge the reader found stays with its row.
       const takes = entry.takes.map((row) => {
         const read = items.takes.find((old) => old.item.id === row.item.id);
-        return read?.item.drag && !row.item.drag ? { ...row, item: { ...row.item, drag: read.item.drag } } : row;
+        let item = read?.item.drag && !row.item.drag ? { ...row.item, drag: read.item.drag } : row.item;
+        if (read?.item.charges !== undefined && item.charges === undefined) {
+          const { held: _held, ...rest } = item;
+          item = { ...rest, charges: read.item.charges };
+        }
+        return item === row.item ? row : { ...row, item };
       });
+      // P49: a spell the reader found stays as its own row beside the override's rows, with an unused row id.
+      for (const read of items.takes) {
+        if (!/-spell$/.test(read.item.id) || takes.some((row) => row.item.id === read.item.id)) continue;
+        let n = takes.length + 1;
+        while (takes.some((row) => row.id === `t${n}`)) n += 1;
+        takes.push({ ...read, id: `t${n}` });
+      }
       set("takes", takes);
       // An item the gold reader gave on arrival is now a row.
       section.enterSteps = section.enterSteps.filter((step) => step.kind !== "addItem" || !takes.some((row) => row.item.id === itemId(step.label.trim())));
@@ -242,7 +254,8 @@ export function applyItemOverrides(draft: DraftBook, overrides: ItemOverrides): 
     }
     if (entry.probable !== undefined) set("probable", entry.probable);
     if (entry.sells !== undefined) set("sells", entry.sells);
-    if (entry.spells !== undefined) set("spells", entry.spells);
+    // P49: the reader wires the six spells, so an older override's spells: true no longer lists them as not read.
+    if (entry.spells === false) set("spells", false);
     section.more = { ...(section.more ?? {}), items };
     if (fields.length > 0) changed[number] = fields;
   }

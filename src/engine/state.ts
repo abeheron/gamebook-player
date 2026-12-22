@@ -39,6 +39,8 @@ export function initialState(sectionId: string, character: Character): GameState
     here: null,
     dieRoll: null,
     dieTableRoll: null,
+    spellCast: null,
+    boughtOnce: [],
   };
 }
 
@@ -79,11 +81,18 @@ export function conditionHolds(condition: Condition, state: GameState, section?:
       const pending = state.pending;
       return pending?.kind === "test" && pending.sectionId === state.sectionId && pending.choiceId === undefined && !pending.roll.success;
     }
+    case "testPassed": {
+      const pending = state.pending;
+      return pending?.kind === "test" && pending.sectionId === state.sectionId && pending.choiceId === undefined && pending.roll.success;
+    }
     case "allTestsFailed":
       return section !== undefined && section.id === state.sectionId && allChoiceTestsFailed(section, state);
     case "canCast":
-      // P43: the stand-in box on this section, until spells are on the sheet.
-      return state.cast?.sectionId === state.sectionId && state.cast.spells.includes(condition.spell);
+      // P49: a spell cast (or the Feather ring used) on this visit. P43's stand-in box still counts in older saves.
+      return (
+        (state.spellCast?.sectionId === state.sectionId && (state.spellCast.succeeded as string[]).includes(condition.spell)) ||
+        (state.cast?.sectionId === state.sectionId && state.cast.spells.includes(condition.spell))
+      );
     default: {
       const unreachable: never = condition;
       throw new Error(`Unknown condition ${JSON.stringify(unreachable)}`);
@@ -396,4 +405,9 @@ function applyEffect(state: GameState, system: SystemDef, effect: Effect): void 
 
 export function recordRoll(state: GameState, roll: GameState["rolls"][number]): GameState["rolls"] {
   return [...state.rolls, roll].slice(-ROLL_LIMIT);
+}
+
+/** P49: a failed spell cast on this visit waits for a Fortune re-roll or Destroy / Keep. */
+export function spellCastPending(state: Pick<GameState, "spellCast" | "sectionId">): boolean {
+  return state.spellCast?.sectionId === state.sectionId && state.spellCast.active?.outcome === "pending";
 }

@@ -78,6 +78,18 @@ export const rulesSummary: readonly RuleSection[] = [
         // stops at the maximum and says so on Changed here.
         status: "in-app",
       },
+      {
+        // P49: Cast <Spell> (2d6 ≤ 10), with a Fortune re-roll; Keep is disabled at 1 Vitality.
+        text: "Casting a spell is a roll against 10, not Talent. Success uses the spell up. On a fail, destroy the spell without effect, or take one Wound that ignores armour and keep it.",
+        page: "p. 9",
+        status: "in-app",
+      },
+      {
+        // P49: Heal on the Character sheet; Invulnerability after a lost round; Fireball on group fights.
+        text: "Heal restores one Vitality. Invulnerability takes back the Wound of a lost fight round. Fireball wins a round against a group.",
+        page: "p. 9",
+        status: "in-app",
+      },
     ],
   },
   {
