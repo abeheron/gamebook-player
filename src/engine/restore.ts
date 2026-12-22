@@ -7,6 +7,7 @@ import { testTarget } from "./target";
 import { choiceTests, heldTestDef } from "./launched";
 import { ARMOUR_RATING, fromBase, isArmourKind } from "./armour";
 import { SPELL_KINDS } from "./spells";
+import { CHECKERS_ROLL } from "./checkers";
 
 const ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
 
@@ -66,6 +67,10 @@ function isState(value: unknown, book: Book, system: SystemDef): value is GameSt
   // P49: this visit's spell casts, and the buy-once rows already bought.
   if (!isSpellCast(value.spellCast, value.sectionId as string)) return false;
   if (!isBoughtOnce(value.boughtOnce, book)) return false;
+  // P50: the assault value, the gross wins at checkers, and this visit's checkers game.
+  if (!(value.assaultValue === null || Number.isSafeInteger(value.assaultValue))) return false;
+  if (!isCount(value.checkersWon)) return false;
+  if (!isCheckers(value, book)) return false;
   // P39: a won fight has no round left to play.
   if (isRecord(value.fight) && value.fight.won === true && value.pending !== null) return false;
   // A settled test before a fight cannot also be held as a roll.
@@ -227,7 +232,7 @@ function isChanged(value: unknown, sectionId: string): boolean {
   if (value === null) return true;
   if (!isRecord(value) || value.sectionId !== sectionId) return false;
   const allowed = new Set(["sectionId", "gold", "short", "talent", "talentFloor", "talentAsked", "talentCeiling", "talentGiven", "vitality", "vitalityCeiling", "vitalityGiven", "items", "notes", "more"]);
-  if ("more" in value && !isRecord(value.more)) return false;
+  if ("more" in value && !(isRecord(value.more) && isAssaultNote(value.more.assault))) return false;
   if (Object.keys(value).some((key) => !allowed.has(key))) return false;
   const whole = (entry: unknown) => typeof entry === "number" && Number.isSafeInteger(entry);
   if (!whole(value.gold) || !whole(value.talent) || !whole(value.vitality)) return false;
@@ -446,4 +451,41 @@ function isSeries(value: unknown, sectionId: string, book: Book, system: SystemD
   const last = value.rolls[value.rolls.length - 1] as RollRecord;
   if (value.selected !== null && !(typeof value.selected === "number" && Number.isInteger(value.selected) && value.selected >= 0 && value.selected < last.faces.length)) return false;
   return isBase(value.base, book, system);
+}
+
+/** P50: the assault value on Changed here: set, or moved, and the value after it. */
+function isAssaultNote(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!isRecord(value) || !Object.keys(value).every((key) => ["set", "by", "now"].includes(key))) return false;
+  return (value.set === undefined || value.set === true) && Number.isSafeInteger(value.by) && Number.isSafeInteger(value.now);
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+/**
+ * P50: the checkers game held on this visit. Its roll is 2d6 and was allowed to start, and the pouch and the gross
+ * wins are what the roll made of the ones before it. The Talent it was judged on is not stored (a lasting change may
+ * have been put away since), so the margin is checked against the pass or fail only.
+ */
+function isCheckers(state: Record<string, unknown>, book: Book): boolean {
+  const value = state.checkers;
+  if (value === null) return true;
+  const game = sectionMap(book).get(state.sectionId as string)?.checkers;
+  if (!game || !isRecord(value) || value.sectionId !== state.sectionId || Object.keys(value).length !== 6) return false;
+  if (!isCount(value.played) || value.played < 1) return false;
+  if (value.selected !== null && value.selected !== 0 && value.selected !== 1) return false;
+  const { roll, base, last } = value;
+  if (!isRoll(roll) || roll.id !== CHECKERS_ROLL.id || roll.dice !== CHECKERS_ROLL.dice) return false;
+  const [first, second] = roll.faces;
+  if (roll.faces.length !== 2 || first === undefined || second === undefined || roll.faces.some((face) => face < 1 || face > 6)) return false;
+  if (roll.total !== first + second) return false;
+  // Double 1 always passes and double 6 always fails.
+  if ((roll.total === 2 && !roll.success) || (roll.total === 12 && roll.success)) return false;
+  if (!isRecord(base) || !isCount(base.gold) || !isCount(base.won) || base.gold < game.stake || base.won >= game.cap) return false;
+  if (!isRecord(last) || !Number.isSafeInteger(last.gold) || !isCount(last.won)) return false;
+  const gold = last.gold as number;
+  if (roll.success ? gold !== last.won : gold > 0 || last.won !== 0) return false;
+  return state.gold === Math.max(0, base.gold + gold) && state.checkersWon === base.won + last.won;
 }

@@ -3,7 +3,7 @@ import { TALENT } from "../engine/creation";
 import { SAVE_VERSION, type SaveRecord } from "./types";
 
 /**
- * Turns a version 1 to 15 save into version 16. A version 16 save is returned unchanged.
+ * Turns a version 1 to 17 save into version 18. A version 18 save is returned unchanged.
  * Saves before version 5 were the ready-made demo character: no trades and no chosen weapon.
  * They gain a Talent maximum at the starting Talent, a one-handed weapon, and no shield.
  * Saves before version 6 had no fight set-up (P35): every state gains `fight: null`. Their fight
@@ -35,6 +35,8 @@ import { SAVE_VERSION, type SaveRecord } from "./types";
  * section shows unrolled.
  * Saves before version 17 had no spells (P49): every state gains `spellCast: null` (nothing cast on this visit) and
  * `boughtOnce: []` (no buy-once row bought yet).
+ * Saves before version 18 had no assault value or checkers game (P50): every state gains `assaultValue: null`
+ * (not set yet), `checkersWon: 0` (nothing won at checkers) and `checkers: null`.
  */
 export function migrateSave(value: unknown, system: SystemDef, book: Book): SaveRecord | null {
   if (!isRecord(value) || typeof value.savedAt !== "string") return null;
@@ -45,7 +47,7 @@ export function migrateSave(value: unknown, system: SystemDef, book: Book): Save
     if (!bookmarks) return null;
     return { version: SAVE_VERSION, savedAt: value.savedAt, session: value.session, bookmarks };
   }
-  if (typeof version !== "number" || !Number.isInteger(version) || version < 1 || version > 16) return null;
+  if (typeof version !== "number" || !Number.isInteger(version) || version < 1 || version > 17) return null;
   if (!isSession(value.session)) return null;
   const bookmarks = version >= 3 ? parseBookmarks(value.bookmarks, book) : [];
   if (!bookmarks) return null;
@@ -130,9 +132,17 @@ export function migrateSave(value: unknown, system: SystemDef, book: Book): Save
         state.dieTableRoll = null;
       });
   if (!tabled) return null;
-  const session = eachState(tabled, (state) => {
-    state.spellCast = null;
-    state.boughtOnce = [];
+  const spelled = version >= 17
+    ? tabled
+    : eachState(tabled, (state) => {
+        state.spellCast = null;
+        state.boughtOnce = [];
+      });
+  if (!spelled) return null;
+  const session = eachState(spelled, (state) => {
+    state.assaultValue = null;
+    state.checkersWon = 0;
+    state.checkers = null;
   });
   if (!session) return null;
   return { version: SAVE_VERSION, savedAt: value.savedAt, session, bookmarks };

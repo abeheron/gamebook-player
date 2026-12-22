@@ -89,7 +89,11 @@ export type Effect =
    * P44: a meal on arrival: one `item` is eaten if held; with none, `stat` moves by `by` instead (§490's shape,
    * "if you have no rations, lose one Talent").
    */
-  | { op: "meal"; item: string; stat: string; by: number };
+  | { op: "meal"; item: string; stat: string; by: number }
+  /** P50: the assault value is set, on arrival. */
+  | { op: "setAssault"; value: number }
+  /** P50: the assault value moves, on arrival or as a fight is won. */
+  | { op: "adjustAssault"; by: number };
 
 /** P49: the six spells. Each is a non-heavy item on the sheet with the id `<kind>-spell`. */
 export type SpellKind = "dispel" | "fireball" | "flight" | "heal" | "invulnerability" | "swim";
@@ -253,6 +257,9 @@ export interface TestBranch {
 /** Advantage or Disadvantage in a fight (pp.10–11). If both apply, they cancel. */
 export type FightEdge = "advantage" | "disadvantage";
 
+/** P50: see CombatDef.assaultEdge. */
+export type AssaultEdge = "below" | "signed" | "above";
+
 /** A box the player ticks before a fight, such as "I can cast a flight spell". Not read from the sheet yet. */
 export interface FightCondition {
   id: string;
@@ -343,6 +350,11 @@ export interface CombatDef {
   unarmed?: true;
   /** P49: a fight against a group: a Fireball spell wins a round. */
   group?: true;
+  /**
+   * P50: the assault value gives the fight its edge. "below": Disadvantage under 0; "above": Advantage over 0;
+   * "signed": both.
+   */
+  assaultEdge?: AssaultEdge;
   /** P49, §361's shape: no spell can be cast while this fight is on. */
   noMagic?: true;
 }
@@ -517,6 +529,35 @@ export interface Section {
   dieTableRoll?: DieTable;
   /** P49: standalone spell cast offered on a section without a test (§462 Flight). */
   spellOffer?: SpellKind;
+  /** P50: see Checkers. */
+  checkers?: Checkers;
+}
+
+/**
+ * P50: a Talent test game played again and again for gold, by the margin. `stake` is the gold needed for every
+ * game, not a price. Each win adds its margin to the gross wins kept for the adventure; at `cap` the game is refused
+ * for good. The section has exactly two choices: the first declines (`playTo`, before a game on this visit), the
+ * second leaves when finished (`leaveTo`).
+ */
+export interface Checkers {
+  stake: number;
+  cap: number;
+  playTo: string;
+  leaveTo: string;
+}
+
+/**
+ * P50: the checkers game held on this visit, from the first game on. Fortune may re-roll `roll`; `played` counts
+ * this visit's games; `base` is the gold and gross wins before the held game, so a re-roll starts from there.
+ */
+export interface CheckersState {
+  sectionId: string;
+  played: number;
+  roll: RollRecord;
+  selected: number | null;
+  base: { gold: number; won: number };
+  /** What the roll asks for: gold won (+) or lost (−), before the pouch stops at 0, and the margin won. */
+  last: { gold: number; won: number };
 }
 
 /**
@@ -831,6 +872,8 @@ export interface ChangedArmour {
   maxLowered?: { stat: string; to: number }[];
   /** P48: keywords gained on arrival here, as the book prints them. */
   keywords?: string[];
+  /** P50: the assault value changed here: whether it was set, the change, and the value now. */
+  assault?: { set?: true; by: number; now: number };
 }
 
 /** The starting weapon is stored by type only. It has no name or bonus. P44: a bow is ranged. */
@@ -924,6 +967,12 @@ export interface GameState {
   spellCast: SpellCastState | null;
   /** P49: buy-once shop rows already bought, as "<section>:<offer>"; they stay sold for the whole adventure. */
   boughtOnce: string[];
+  /** P50: the assault value, once the assault sets it. Null before that. */
+  assaultValue: number | null;
+  /** P50: gross gold won at checkers over the adventure. */
+  checkersWon: number;
+  /** P50: this visit's checkers game. Null before the first game, and on every arrival. */
+  checkers: CheckersState | null;
 }
 
 export interface Session {

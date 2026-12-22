@@ -51,6 +51,10 @@ export function edgeNow(section: Section, state: GameState): EdgeNow {
     if (combat.edge === "advantage") advantage = true;
     else disadvantage = true;
   }
+  // P50: the assault value sets the fight's edge. A value not set yet counts as 0.
+  const assault = assaultEdgeNow(section, state);
+  if (assault === "advantage") advantage = true;
+  if (assault === "disadvantage") disadvantage = true;
   const branch = settledBranch(section, fightTestResult(section, state));
   if (branch?.edge === "advantage") advantage = true;
   if (branch?.edge === "disadvantage") disadvantage = true;
@@ -82,4 +86,14 @@ export function replacedFaces(roll: RollRecord | undefined): Map<number, number>
 export function autoRerolledDie(roll: RollRecord | undefined): number | null {
   const automatic = (roll?.rerolls ?? []).filter((entry) => entry.by === "disadvantage" || entry.by === "two-handed");
   return automatic[automatic.length - 1]?.index ?? null;
+}
+
+/** P50: the edge the assault value gives this fight now, or "none". */
+export function assaultEdgeNow(section: Section, state: GameState): "advantage" | "disadvantage" | "none" {
+  const rule = section.combat?.assaultEdge;
+  if (!rule) return "none";
+  const value = state.assaultValue ?? 0;
+  if (value < 0 && rule !== "above") return "disadvantage";
+  if (value > 0 && rule !== "below") return "advantage";
+  return "none";
 }

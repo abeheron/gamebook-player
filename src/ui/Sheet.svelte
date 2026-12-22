@@ -3,7 +3,7 @@
   import TickBox from "./TickBox.svelte";
   import Reason from "./Reason.svelte";
   import { ARMOUR_KINDS, ARMOUR_LABEL, ARMOUR_RATING, effectiveStat, lastingOn, namesItem } from "../engine/armour";
-  import { armourRow, lastingName, lastingWhen, tickText, weaponSummary } from "./wording";
+  import { armourRow, assaultTotal, lastingName, lastingWhen, tickText, weaponSummary } from "./wording";
   import { countLabel, heavyCount, heavyLimit, treasureHeld, weaponInUse } from "../engine/items";
   import { heavyLine, HELD_NOTE, treasureLine, weightTag } from "./items-wording";
   import { isSpellItem } from "../engine/spells";
@@ -163,6 +163,11 @@
         </li>
       {/each}
     </ul>
+  {/if}
+  {#if state.assaultValue !== null}
+    <!-- P50: the assault value, once the assault has set it. Plain text. -->
+    <h2>Assault value</h2>
+    <p data-testid="sheet-assault">{assaultTotal(state.assaultValue)}</p>
   {/if}
   <h2>Coin pouch</h2>
   <p data-testid="sheet-gold">{state.gold} gp</p>

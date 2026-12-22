@@ -41,6 +41,9 @@ export function initialState(sectionId: string, character: Character): GameState
     dieTableRoll: null,
     spellCast: null,
     boughtOnce: [],
+    assaultValue: null,
+    checkersWon: 0,
+    checkers: null,
   };
 }
 
@@ -235,6 +238,13 @@ export function applyTracked(state: GameState, system: SystemDef, effects: reado
         const more = moreFor(changed);
         more.keywords = [...(more.keywords ?? []), effect.label];
       }
+    } else if (effect.op === "setAssault" || effect.op === "adjustAssault") {
+      // P50: the assault value set or moved here, noted for Changed here.
+      applyEffect(next, system, effect);
+      const more = moreFor(changed);
+      const now = next.assaultValue ?? 0;
+      if (effect.op === "setAssault") more.assault = { set: true, by: 0, now };
+      else more.assault = { ...more.assault, by: (more.assault?.by ?? 0) + effect.by, now };
     } else applyEffect(next, system, effect);
     next.changed = changed;
   }
@@ -291,7 +301,8 @@ export function changedNothing(changed: ChangedHere): boolean {
     !changed.more?.hungry &&
     (changed.more?.handed ?? []).length === 0 &&
     (changed.more?.maxLowered ?? []).length === 0 &&
-    (changed.more?.keywords ?? []).length === 0
+    (changed.more?.keywords ?? []).length === 0 &&
+    !(changed.more?.assault?.set || changed.more?.assault?.by)
   );
 }
 
@@ -395,6 +406,12 @@ function applyEffect(state: GameState, system: SystemDef, effect: Effect): void 
           },
         ];
       }
+      return;
+    case "setAssault":
+      state.assaultValue = effect.value;
+      return;
+    case "adjustAssault":
+      state.assaultValue = (state.assaultValue ?? 0) + effect.by;
       return;
     default: {
       const unreachable: never = effect;

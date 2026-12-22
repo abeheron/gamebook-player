@@ -6,6 +6,7 @@ import { applyEffects, applyLive, applyTracked, cloneState, conditionHolds, empt
 import { ARMOUR_RATING, armourWoundCount, canIgnore, effectiveStat, fromBase, sheetBase, withIgnored } from "./armour";
 import { advantageUsed, edgeNow, fightFor, fightLocked, fightTestResult } from "./fight-edge";
 import { sectionMap } from "../format/validate";
+import { checkersChoiceOpen, logCheckers } from "./checkers";
 import { addedWeight, countOf, removeFromSheet, roomNeeded, waysOnBlock, type RoomNeed } from "./items";
 import type {
   ArmourKind,
@@ -93,6 +94,8 @@ function enterSection(book: Book, system: SystemDef, state: GameState, carried: 
   state.dieTableRoll = null;
   // P49: spell casting state belongs to the visit.
   state.spellCast = null;
+  // P50: this visit's checkers game belongs to the visit; the gross wins stay for the adventure.
+  state.checkers = null;
   // P43: a lasting change ends on arriving at a section it names, before anything else here.
   const ending = state.lasting.filter((entry) => Array.isArray(entry.endsAt) && entry.endsAt.includes(state.sectionId));
   if (ending.length > 0) {
@@ -371,7 +374,7 @@ export function visibleChoices(section: Section, state: GameState, system?: Syst
   if (system && waysOnBlock(system, section, state)) return [];
   // P39: on a Manual section every option is open.
   if (section.manual) return [...(section.choices ?? [])];
-  return (section.choices ?? []).filter((choice) => (!choice.when || conditionHolds(choice.when, state, section)) && woundChoiceOpen(section, state, choice));
+  return (section.choices ?? []).filter((choice) => (!choice.when || conditionHolds(choice.when, state, section)) && woundChoiceOpen(section, state, choice) && checkersChoiceOpen(section, state, choice));
 }
 
 /**
@@ -423,7 +426,7 @@ export function choose(session: Session, book: Book, system: SystemDef, choiceId
   if (session.state.forced) throw new Error("This section's jump must be taken.");
   if (!choicesOpen(section, session.state)) throw new Error("Finish the current action before choosing.");
   if (waysOnBlock(system, section, session.state)) throw new Error("Take the items first.");
-  const choice = (force ? (section.choices ?? []).filter((entry) => !entry.test && woundChoiceOpen(section, session.state, entry)) : visibleChoices(section, session.state, system)).find((entry) => entry.id === choiceId);
+  const choice = (force ? (section.choices ?? []).filter((entry) => !entry.test && woundChoiceOpen(section, session.state, entry) && checkersChoiceOpen(section, session.state, entry)) : visibleChoices(section, session.state, system)).find((entry) => entry.id === choiceId);
   if (!choice) throw new Error("That choice is not available.");
   const to = choice.to;
   if (to === undefined) throw new Error("That option starts a test. Roll it instead.");
@@ -433,6 +436,8 @@ export function choose(session: Session, book: Book, system: SystemDef, choiceId
   const state = cloneState(session.state);
   // A held test roll was settled here: its result effects are already on the sheet. Log the roll as it leaves.
   if (held) state.rolls = recordRoll(state, held);
+  // P50: a held checkers game is settled here too.
+  logCheckers(state);
   // P42: a choice's steps, such as an all-failed exit's lost Talent, are noted for the next Changed here.
   return commit(session, moveOn(book, system, state, choice.effects ?? [], to));
 }
@@ -1005,7 +1010,13 @@ function resolveRound(
     const pending: PendingCombat = { kind: "combat", sectionId: section.id, round: nextRound };
     state.pending = pending;
   }
-  return { state, carried: null };
+  return { state, carried: assaultCarried(start, state) };
+}
+
+/** P50: a won fight's assault value change, noted on the landing section's Changed here. Null when it did not move. */
+function assaultCarried(before: GameState, after: GameState): ChangedHere | null {
+  if (after.sectionId === before.sectionId || after.assaultValue === null || after.assaultValue === before.assaultValue) return null;
+  return { ...emptyChanged(after.sectionId), more: { assault: { by: after.assaultValue - (before.assaultValue ?? 0), now: after.assaultValue } } };
 }
 
 /**
@@ -1143,8 +1154,8 @@ export function toggleRoundArmour(session: Session, book: Book, system: SystemDe
   if (!last) throw new Error("There is no fight round.");
   const start = combatRoundStart(session, book, system);
   const roll = armourRoll(last, start, on);
-  const { state } = resolveRound(start, section, combat, roll, system);
-  return { bookId: session.bookId, state: state.sectionId === section.id ? state : arrive(book, system, state), undo: session.undo };
+  const { state, carried } = resolveRound(start, section, combat, roll, system);
+  return { bookId: session.bookId, state: state.sectionId === section.id ? state : arrive(book, system, state, carried), undo: session.undo };
 }
 
 /** P43: the same toggle on a round that ended the fight and is held before the turn (see `rerollFinalRound`). */
@@ -1155,8 +1166,8 @@ export function toggleFinalRoundArmour(held: Session, start: GameState, book: Bo
   const last = held.state.rolls[lastCombatRoll(held.state.rolls, combat.id)];
   if (!last) throw new Error("There is no fight round.");
   const roll = armourRoll(last, start, on);
-  const { state } = resolveRound(start, section, combat, roll, system);
-  return { bookId: held.bookId, state: state.sectionId === section.id ? state : arrive(book, system, state), undo: held.undo };
+  const { state, carried } = resolveRound(start, section, combat, roll, system);
+  return { bookId: held.bookId, state: state.sectionId === section.id ? state : arrive(book, system, state, carried), undo: held.undo };
 }
 
 function armourRoll(last: RollRecord, start: GameState, on: boolean): RollRecord {
@@ -1190,7 +1201,7 @@ export function rollWoundTest(session: Session, book: Book, system: SystemDef, r
   const { hookDue: _due, ...rest } = fight;
   state.fight = { ...rest, hooks: [...(rest.hooks ?? []), { round: due, roll, before, after: state.stats[stat] ?? 0 }] };
   if (due >= combat.rounds) state = winFight(state, section, combat, system);
-  return commit(session, state.sectionId === section.id ? state : arrive(book, system, state));
+  return commit(session, state.sectionId === section.id ? state : arrive(book, system, state, assaultCarried(session.state, state)));
 }
 
 /** Checks a Fortune or Advantage re-roll and returns the round's roll with that die replaced. */

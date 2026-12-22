@@ -46,7 +46,7 @@ const SECTION_ID = /^[0-9]{1,6}$/;
 const DICE = /^(\d+)d(\d+)([+-]\d+)?$/;
 const FORBIDDEN_KEYS = new Set(["__proto__", "prototype", "constructor"]);
 
-const EFFECT_OPS = new Set(["addItem", "removeItem", "gainKeyword", "tick", "adjustStat", "adjustGold", "wound", "armourDamage", "armourRepair", "restoreMax", "lasting", "loseWeapon", "wear", "addShield", "adjustMax", "meal"]);
+const EFFECT_OPS = new Set(["addItem", "removeItem", "gainKeyword", "tick", "adjustStat", "adjustGold", "wound", "armourDamage", "armourRepair", "restoreMax", "lasting", "loseWeapon", "wear", "addShield", "adjustMax", "meal", "setAssault", "adjustAssault"]);
 const WEAPON_TYPES = new Set<string>(["one-handed", "long", "two-handed", "ranged"]);
 const ARMOUR_KIND_SET = new Set<string>(["light", "medium", "heavy"]);
 const EDGES = new Set<string>(["advantage", "disadvantage"]);
@@ -231,7 +231,8 @@ function validateStat(input: unknown, path: string): StatDef {
 
 function validateSection(input: unknown, path: string, system: SystemDef): Section {
   const root = record(input, path);
-  requireKeys(root, ["id", "title", "body", "enter", "choices", "test", "combat", "illustration", "manual", "dieTable", "ending", "backMatter", "byHand", "offers", "seriesTest", "castInstead", "takes", "sells", "eat", "pickUp", "loseOne", "obstacle", "dieRoll", "dieTableRoll", "spellOffer"], path, [
+  requireKeys(root, ["id", "title", "body", "enter", "choices", "test", "combat", "illustration", "manual", "dieTable", "ending", "backMatter", "byHand", "offers", "seriesTest", "castInstead", "takes", "sells", "eat", "pickUp", "loseOne", "obstacle", "dieRoll", "dieTableRoll", "spellOffer", "checkers"], path, [
+    "checkers",
     "dieRoll",
     "dieTableRoll",
     "spellOffer",
@@ -359,6 +360,26 @@ function validateSection(input: unknown, path: string, system: SystemDef): Secti
     section.obstacle = validateObstacle(root.obstacle, `${path}.obstacle`, system);
     if (!section.combat || section.combat.then !== undefined || !section.choices) fail(`${path}.obstacle`, "an obstacle needs a fight whose win opens the choices");
   }
+  if ("checkers" in root) {
+    // P50: the game is the section's only card, with a choice to decline and a choice to leave when finished.
+    const at = `${path}.checkers`;
+    const game = record(root.checkers, at);
+    requireKeys(game, ["stake", "cap", "playTo", "leaveTo"], at);
+    section.checkers = {
+      stake: integer(game.stake, `${at}.stake`, 0, 9999),
+      cap: integer(game.cap, `${at}.cap`, 1, 9999),
+      playTo: sectionId(game.playTo, `${at}.playTo`),
+      leaveTo: sectionId(game.leaveTo, `${at}.leaveTo`),
+    };
+    const others = ["manual", "dieTable", "ending", "backMatter", "byHand", "test", "combat", "offers", "seriesTest", "castInstead", "takes", "sells", "eat", "pickUp", "loseOne", "obstacle", "dieRoll", "dieTableRoll", "spellOffer"];
+    if (others.some((key) => key in root)) fail(at, "a checkers game is the only thing to do on its section");
+    const [decline, finished, ...more] = section.choices ?? [];
+    if (!decline || !finished || more.length > 0 || decline.id === finished.id || decline.to !== section.checkers.playTo || finished.to !== section.checkers.leaveTo) {
+      fail(at, "expected two choices: one to decline (playTo), then one to leave (leaveTo)");
+    }
+    if ([decline, finished].some((choice) => choice.when || choice.test || choice.effects)) fail(at, "a checkers game's choices are plain turns");
+  }
+  checkAssaultSteps(section, path);
   validateExits(section, path);
   if ((section.manual || section.backMatter) && (section.offers || section.seriesTest || section.takes)) fail(path, "Pay here, Items here and a series test are not on a Manual section or an ending");
   // Follow-up 1: a won ending may keep its shop (Buy rows only), its sale and its gifts (§573's shape).
@@ -367,6 +388,19 @@ function validateSection(input: unknown, path: string, system: SystemDef): Secti
     fail(`${path}.seriesTest`, "a series test needs plain choices beside it and no other test or fight");
   }
   return section;
+}
+
+/**
+ * P50: the assault value changes only on arrival, or as a fight that moves the player on is won. Anywhere else a
+ * re-roll could not take it back, or no line would say so.
+ */
+function checkAssaultSteps(section: Section, path: string): void {
+  const { enter, combat, ...rest } = section;
+  const { win, ...fight } = combat ?? {};
+  if (/"op":"(?:set|adjust)Assault"/.test(JSON.stringify([rest, fight, enter?.jumps]))) fail(path, "the assault value changes only on arrival or on a fight's win");
+  const steps = (win?.effects ?? []).filter((effect) => effect.op === "setAssault" || effect.op === "adjustAssault");
+  if (steps.length > 1 || steps.some((effect) => effect.op === "setAssault")) fail(`${path}.combat.win`, "a win moves the assault value once");
+  if (steps.length > 0 && combat?.then === undefined) fail(`${path}.combat.win`, "a win that moves the assault value needs a section to turn to");
 }
 
 /** P43: one Pay here offer. */
@@ -762,9 +796,9 @@ function validateCombat(input: unknown, path: string, system: SystemDef): Combat
   const root = record(input, path);
   requireKeys(
     root,
-    ["id", "label", "rounds", "dice", "stat", "modifier", "wound", "defeatSection", "then", "afterTest", "edge", "unless", "win", "keywordBonuses", "onFirstWound", "onWound", "unarmed", "group", "noMagic"],
+    ["id", "label", "rounds", "dice", "stat", "modifier", "wound", "defeatSection", "then", "afterTest", "edge", "unless", "win", "keywordBonuses", "onFirstWound", "onWound", "unarmed", "group", "noMagic", "assaultEdge"],
     path,
-    ["modifier", "defeatSection", "then", "afterTest", "edge", "unless", "win", "keywordBonuses", "onFirstWound", "onWound", "unarmed", "group", "noMagic"],
+    ["modifier", "defeatSection", "then", "afterTest", "edge", "unless", "win", "keywordBonuses", "onFirstWound", "onWound", "unarmed", "group", "noMagic", "assaultEdge"],
   );
   const wound = record(root.wound, `${path}.wound`);
   requireKeys(wound, ["stat", "amount", "defeatAtOrBelow"], `${path}.wound`);
@@ -799,6 +833,10 @@ function validateCombat(input: unknown, path: string, system: SystemDef): Combat
   if ("noMagic" in root) {
     if (root.noMagic !== true) fail(`${path}.noMagic`, "expected true");
     combat.noMagic = true;
+  }
+  if ("assaultEdge" in root) {
+    if (typeof root.assaultEdge !== "string" || !["below", "signed", "above"].includes(root.assaultEdge)) fail(`${path}.assaultEdge`, "expected below, signed or above");
+    combat.assaultEdge = root.assaultEdge as CombatDef["assaultEdge"];
   }
   if ("edge" in root) combat.edge = edge(root.edge, `${path}.edge`);
   if ("unless" in root) {
@@ -959,6 +997,16 @@ function validateEffect(input: unknown, path: string, system: SystemDef): Effect
   if (op === "meal") {
     requireKeys(root, ["op", "item", "stat", "by"], path);
     return { op, item: identifier(root.item, `${path}.item`), stat: knownStat(root.stat, `${path}.stat`, system), by: integer(root.by, `${path}.by`, -20, 20) };
+  }
+  if (op === "setAssault") {
+    requireKeys(root, ["op", "value"], path);
+    return { op, value: integer(root.value, `${path}.value`, -99, 99) };
+  }
+  if (op === "adjustAssault") {
+    requireKeys(root, ["op", "by"], path);
+    const by = integer(root.by, `${path}.by`, -20, 20);
+    if (by === 0) fail(`${path}.by`, "expected a change");
+    return { op, by };
   }
   if (op === "gainKeyword") {
     requireKeys(root, ["op", "id", "label"], path);

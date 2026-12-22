@@ -3251,3 +3251,16 @@ button.die {
 .flag-actions .btn {
   min-height: 44px;
 }
+
+/* P50: the assault value note above a fort fight card, and its win line under the card. */
+.assault-note {
+  margin: 18px 0 8px;
+  max-width: 64ch;
+}
+.assault-note + .mechanic {
+  margin-top: 0;
+}
+.assault-win {
+  margin: 8px 0 0;
+  max-width: 64ch;
+}

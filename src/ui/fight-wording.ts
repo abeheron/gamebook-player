@@ -196,6 +196,10 @@ function effectWords(effect: Effect, system: SystemDef, woundStat: string): stri
       return `${effect.by < 0 ? "lose" : "gain"} ${Math.abs(effect.by)} maximum ${statLabel(system, effect.stat)}`;
     case "meal":
       return "eat a ration";
+    case "setAssault":
+      return `set your assault value to ${effect.value}`;
+    case "adjustAssault":
+      return `${effect.by < 0 ? "reduce" : "increase"} your assault value by ${Math.abs(effect.by)}`;
     default: {
       const unreachable: never = effect;
       return String(unreachable);
