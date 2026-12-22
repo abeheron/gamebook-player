@@ -103,4 +103,12 @@ describe("P44 equipment lines", () => {
     expect(line("Treasure is sold")?.status).toBe("in-app");
     expect(line("When several items")?.status).toBe("not-yet");
   });
+
+  it("P49: lists casting against 10 and the spell effects as in the app", () => {
+    const tests = rulesSummary.find((section) => section.id === "tests");
+    const magic = tests?.lines.filter((line) => line.page === "p. 9") ?? [];
+    expect(magic.map((line) => line.status)).toEqual(["in-app", "in-app"]);
+    expect(magic[0]?.text).toContain("roll against 10");
+    expect(magic[1]?.text).toContain("Fireball");
+  });
 });

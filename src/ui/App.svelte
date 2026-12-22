@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
-  import { demoBook, demoSystem, gladeBook, marshBook, p37Book, p38Book, p39Book, p40Book, p41Book, p42Book, p43Book, p44Book, p47Book, p48Book, ravineBook } from "../format/demo";
+  import { demoBook, demoSystem, gladeBook, marshBook, p37Book, p38Book, p39Book, p40Book, p41Book, p42Book, p43Book, p44Book, p47Book, p48Book, p49Book, ravineBook } from "../format/demo";
   import { exploredSections } from "../format/import-book";
   import type { ArmourKind, Book, Character, Condition, Effect, GameState, Illustration, RollRecord, SheetBase, Session, TestDef } from "../format/types";
   import { fixtureCharacter, gladeCharacter, marshCharacter, p38Character, p41Character, p42Character, p43Character, p44Character } from "../engine/creation";
@@ -9,13 +9,38 @@
   import { dieTableBand, dieTableChoiceOpen, dieTableHere, dieTableReady, dieTableTotal, rerollDieTableDie, rollDieTable, selectDieTableDie } from "../engine/rules";
   import { dieTableWhy } from "./wording";
   import { dieCaseFaces, dieCaseGives, dieCaseLine, dieRollTopic, dieRollWhy } from "./wording";
-  import { arrivalArmourWounds, armourLocked, fightWoundEnded, liveEffects, offerBlocks, payOffer, rerollSeriesDie, resultBranch, rollSeries, rollWoundTest, selectSeriesDie, seriesDone, seriesRollsNeeded, setArmour, setLastingOff, tickCast, toggleArrivalWound, toggleFinalRoundArmour, toggleRoundArmour, toggleTestWound, woundChoiceOpen } from "../engine/rules";
+  import { retryRepeatableTest, arrivalArmourWounds, armourLocked, fightWoundEnded, liveEffects, offerBlocks, payOffer, rerollSeriesDie, resultBranch, rollSeries, rollWoundTest, selectSeriesDie, seriesDone, seriesRollsNeeded, setArmour, setLastingOff, tickCast, toggleArrivalWound, toggleFinalRoundArmour, toggleRoundArmour, toggleTestWound, woundChoiceOpen } from "../engine/rules";
   import { armourToggles, liveReported, resultBlocks, type LiveBlock, type LiveSheet } from "./live-result";
   import LiveResult from "./LiveResult.svelte";
   import PayHere from "./PayHere.svelte";
   import ItemsHere from "./ItemsHere.svelte";
   import DieRollCard from "./DieRollCard.svelte";
   import DieTableCard from "./DieTableCard.svelte";
+  import SpellCast from "./SpellCast.svelte";
+  import type { SpellCastView } from "./spell-view";
+  import type { SpellCastContext, SpellKind } from "../format/types";
+  import {
+    ALREADY_TRIED,
+    NO_MAGIC,
+    SPELL_LABELS,
+    castSpell,
+    castWhy,
+    featherRingCharges,
+    featherRingOpen,
+    hasSpell,
+    invulnerableRound,
+    isNoMagicCombat,
+    rerollCastDie,
+    resolveFailedCast,
+    selectCastDie,
+    spellCastHere,
+    spellKindOf,
+    spellSucceededHere,
+    spellTriedHere,
+    useFeatherRing,
+  } from "../engine/spells";
+  import { spellCastPending } from "../engine/state";
+  import { missingSpell } from "./spell-view";
   import MakeRoom from "./MakeRoom.svelte";
   import DealWith from "./DealWith.svelte";
   import { countOf, dropsHere, dropThing, dropWeight, eatBlocks, eatRation, heavyCarried, loseOne, loseOpen, pickUp, roomNeeded, takeBlock, takeRow, treasureHeld, useWeapon, waysOnBlock, addedWeight } from "../engine/items";
@@ -190,11 +215,12 @@
    * Marsh (P44 edition) on its packing section (§440): items, shops, the heavy limit, item gates and the weapon.
    * ?fixture=p47 opens The Salt Marsh (P47 edition) on its orchard wall (§470): a die roll whose cases change a stat.
    * ?fixture=p48 opens The Salt Marsh (P48 edition) on its fork in the dyke (§480): die tables, keywords gained.
+   * ?fixture=p49 opens The Salt Marsh (P49 edition) on its heron shrine (§490): spells, the Feather ring and casting.
    * Players never see these books: they are not Library cards, and a plain first launch has no book in play.
    */
   const fixtureName = typeof location !== "undefined" ? new URLSearchParams(location.search).get("fixture") : null;
   const testFixture =
-    fixtureName === "demo" || fixtureName === "p32" || fixtureName === "p33" || fixtureName === "p35" || fixtureName === "p37" || fixtureName === "p38" || fixtureName === "p39" || fixtureName === "p40" || fixtureName === "p41" || fixtureName === "p42" || fixtureName === "p43" || fixtureName === "p44" || fixtureName === "p47" || fixtureName === "p48";
+    fixtureName === "demo" || fixtureName === "p32" || fixtureName === "p33" || fixtureName === "p35" || fixtureName === "p37" || fixtureName === "p38" || fixtureName === "p39" || fixtureName === "p40" || fixtureName === "p41" || fixtureName === "p42" || fixtureName === "p43" || fixtureName === "p44" || fixtureName === "p47" || fixtureName === "p48" || fixtureName === "p49";
   const fixtureBook =
     fixtureName === "p32"
       ? gladeBook
@@ -222,7 +248,9 @@
                             ? p47Book
                             : fixtureName === "p48"
                               ? p48Book
-                              : demoBook;
+                              : fixtureName === "p49"
+                                ? p49Book
+                                : demoBook;
   const fixtureHero =
     fixtureName === "p32"
       ? gladeCharacter
@@ -242,7 +270,7 @@
                     ? p43Character
                     : fixtureName === "p44"
                       ? p44Character
-                      : fixtureName === "p47" || fixtureName === "p48"
+                      : fixtureName === "p47" || fixtureName === "p48" || fixtureName === "p49"
                         ? p43Character
                         : fixtureCharacter;
 
@@ -422,7 +450,7 @@
   /** An optional test takes the fail result on a skip: "Skip · Fight without Advantage". */
   const skipLabel = $derived(preFight && section.test?.optional ? outcomeLabel("Skip", failStakeWords) : "");
   const combatBoxes = $derived(
-    (section.combat?.unless ?? []).map((box) => ({
+    (section.combat?.unless ?? []).filter((box) => !box.spell).map((box) => ({
       ...box,
       checked: fightFor(session.state, section.id)?.ticked.includes(box.id) ?? false,
     })),
@@ -513,6 +541,8 @@
         else if (tableShut && open && !dieTableReady(section, session.state) && section.test) because = plainReason("Test your Talent first.");
         else if (tableShut && open) because = plainReason(dieTableWhy(section.dieTableRoll!.dice, dieTableTotal(section, session.state), dieTableBand(section, choice.id)));
         // A held result that names a section must be taken first (P37: a muted control gives a reason).
+        // P49: a failed spell cast waiting for Destroy / Keep mutes the choices until it is settled.
+        else if (!open && !picked && castWaiting) because = plainReason("Finish the spell cast above first.");
         else if (!open && !picked) because = plainReason("Take the turn from this roll first.");
         else if (unlocked) because = null;
         // P44: an item route names every failing check.
@@ -771,6 +801,8 @@
     const combat = section.combat;
     const last = combatRolls[combatRolls.length - 1];
     if (!combat || !last || last.success || wonFight || roundsDone === 0) return [];
+    // P49: an Invulnerability spell gave this round's Wound back; its own line says so.
+    if (fightFor(combatSource, section.id)?.invulnerableRounds?.includes(roundsDone)) return [];
     const src = combatSource;
     const open = arrival?.kind === "combat" || src.pending?.kind === "combat";
     const locked = !open || roundSettled;
@@ -1063,8 +1095,10 @@
     const cleared = obstacleCleared(section, session.state);
     const parts = targetParts({ stat: obstacle.test.stat, ...(obstacle.test.skill ? { skill: obstacle.test.skill } : {}), ...(obstacle.test.modifier ? { modifier: obstacle.test.modifier } : {}) }, session.state, demoSystem);
     const formula = formulaText(formulaTerms(obstacle.test.dice, statLabel(demoSystem, obstacle.test.stat), parts.stat, parts.modifier));
+    // P49: a real spell names who is gone ("Deal with the guards": "The guards are gone.").
+    const spellGone = spellSucceededHere(session.state, obstacle.spell.spell as SpellKind) ? `The ${obstacle.label.replace(/^Deal with (?:the )?/i, "")} are gone. There is no fight.` : "";
     const line = castOn
-      ? "The spell clears the way. There is no fight."
+      ? spellGone || "The spell clears the way. There is no fight."
       : rolled?.success
         ? `Your ${obstacle.item.label} clears the way. There is no fight.`
         : obstacleFight(section, session.state)
@@ -1078,7 +1112,7 @@
       test: {
         label: obstacle.test.label,
         formula,
-        available: hasItem && !rolled && !castOn && !fightStarted && !cleared,
+        available: hasItem && !rolled && !castOn && !fightStarted && !cleared && !spellCastPending(session.state),
         why: hasItem ? null : partsReason(["You don't have a ", { b: obstacle.item.label }, "."]),
         roll: rolled,
       },
@@ -1677,6 +1711,169 @@
     }
   }
 
+
+  /** P49: whether the spell's Cast is open here now (the engine decides), with the handoff's reason when not. */
+  function castState(spell: SpellKind, context: SpellCastContext): { why: string; locked: boolean } {
+    const state = session.state;
+    if (isNoMagicCombat(section, state)) return { why: NO_MAGIC, locked: true };
+    if (spellTriedHere(state, spell)) return { why: ALREADY_TRIED, locked: true };
+    if (!hasSpell(state, spell)) {
+      const ring = spell === "flight" && featherRingCharges(state) > 0;
+      return { why: ring ? "" : missingSpell(spell, SPELL_LABELS[spell]), locked: true };
+    }
+    return { why: "", locked: castWhy(book, demoSystem, state, spell, context) !== null };
+  }
+
+  /** P49: one place a spell can be cast on this section. */
+  function makeSpellView(spell: SpellKind, context: SpellCastContext, opts: { buttonLabel?: string; successNote?: string; succeeded?: boolean } = {}): SpellCastView {
+    const here = spellCastHere(session.state);
+    const active = here?.active?.spell === spell && here.active.context === context ? here.active : null;
+    const flight = spell === "flight";
+    return {
+      spell,
+      hasSpell: hasSpell(session.state, spell),
+      ringCharges: flight ? featherRingCharges(session.state) : 0,
+      ringOpen: flight && (context === "section" || context === "fight-unless") ? featherRingOpen(book, demoSystem, session.state, context) : false,
+      succeeded: opts.succeeded ?? spellSucceededHere(session.state, spell),
+      ringUsed: flight && Boolean(here?.ringUsed),
+      active,
+      ...castState(spell, context),
+      fortune: fortuneNow,
+      fortuneMax: fortuneStat?.max ?? 0,
+      fortuneCost: demoSystem.fortuneRerollCost,
+      vitality: session.state.stats.vitality ?? 0,
+      buttonLabel: opts.buttonLabel ?? "",
+      successNote: opts.successNote ?? "",
+      onCast: () => onCastSpell(spell, context),
+      onUseRing: flight ? () => onUseFeatherRing(context) : undefined,
+      onSelectDie: onSelectSpellDie,
+      onRerollDie: onRerollSpellDie,
+      onResolveFail: onResolveSpellFail,
+    };
+  }
+
+  /** P49: a failed cast waits for Fortune or Destroy / Keep: the section's own roll waits too. */
+  const castWaiting = $derived(spellCastPending(session.state));
+
+  /** P49: the Dispel (§28, §354) or Flight (§225, §342, §572) cast on the section's test. */
+  const testSpellView = $derived.by(() => {
+    const spell = section.castInstead?.spell as SpellKind | undefined;
+    if (!spell || !spellKindOf(`${spell}-spell`)) return null;
+    return makeSpellView(spell, "section", { successNote: spell === "flight" ? "The way to the top is open." : "It counts as a pass." });
+  });
+
+  /** P49: the Swim cast on a series test (§388). */
+  const seriesSpellView = $derived.by(() => {
+    const spell = section.seriesTest?.canCast?.spell as SpellKind | undefined;
+    if (!spell || !spellKindOf(`${spell}-spell`)) return null;
+    return makeSpellView(spell, "section", { successNote: "It counts as one passed test." });
+  });
+
+  /** P49: the Fireball cast on Deal with the guards (§563). */
+  const dealSpellView = $derived.by(() => {
+    const spell = section.obstacle?.spell.spell as SpellKind | undefined;
+    if (!spell || !spellKindOf(`${spell}-spell`)) return null;
+    return makeSpellView(spell, "section");
+  });
+
+  /** P49: a choice that needs a cast (§462's Flight). */
+  const sectionSpellOfferView = $derived(section.spellOffer ? makeSpellView(section.spellOffer, "section") : null);
+
+  /** P49: the Flight cast (or Feather ring) that removes a flight fight's Disadvantage. */
+  const combatFlightView = $derived(
+    section.combat?.unless?.some((box) => box.spell === "flight")
+      ? makeSpellView("flight", "fight-unless", { successNote: "Disadvantage removed for this fight." })
+      : null,
+  );
+
+  /** P49: rounds counted on this visit's fight, and the fight's spell records. */
+  const fightRound = $derived(combatSource.pending?.kind === "combat" && combatSource.pending.sectionId === section.id ? combatSource.pending.round : 0);
+  const fightHere = $derived(fightFor(combatSource, section.id));
+
+  /** P49: Fireball on a group fight, while the player holds one (or its cast is shown). */
+  const combatFireballView = $derived.by(() => {
+    const combat = section.combat;
+    if (!combat?.group || combat.noMagic || wonFight || defeated || arrival) return null;
+    const here = spellCastHere(session.state);
+    const shown = here?.active?.spell === "fireball" && here.active.context === "fight-fireball";
+    if (!hasSpell(session.state, "fireball") && !shown && !spellTriedHere(session.state, "fireball")) return null;
+    // The success line stays while the round it won is the latest.
+    const justWon = fightRound > 0 && (fightHere?.fireballRounds ?? []).includes(fightRound);
+    return makeSpellView("fireball", "fight-fireball", { buttonLabel: `Cast Fireball spell (win round ${fightRound + 1})`, succeeded: justWon });
+  });
+
+  /** P49: Invulnerability after a lost round, while the player holds one (or its cast is shown). */
+  const combatInvulnerabilityView = $derived.by(() => {
+    const combat = section.combat;
+    if (!combat || combat.noMagic || wonFight || arrival) return null;
+    const here = spellCastHere(session.state);
+    const shown = here?.active?.spell === "invulnerability" && here.active.context === "fight-invulnerability";
+    const justCast = fightRound > 0 && (fightHere?.invulnerableRounds ?? []).includes(fightRound);
+    const open = invulnerableRound(section, session.state) !== null;
+    if (!open && !justCast && !(shown && here?.active?.outcome === "pending")) return null;
+    if (!hasSpell(session.state, "invulnerability") && !shown && !spellTriedHere(session.state, "invulnerability")) return null;
+    return makeSpellView("invulnerability", "fight-invulnerability", {
+      buttonLabel: "Cast Invulnerability spell (ignore Wound)",
+      successNote: "The Wound from this round is ignored.",
+      succeeded: justCast,
+    });
+  });
+
+  /** P49: the Heal spell's Cast on the Character sheet, with the reason when it is disabled. */
+  const healCast = $derived.by((): SpellCastView => {
+    const state = session.state;
+    const max = state.maxima.vitality ?? demoSystem.stats.find((stat) => stat.id === "vitality")?.max ?? 0;
+    const why = isNoMagicCombat(section, state)
+      ? NO_MAGIC
+      : spellTriedHere(state, "heal")
+        ? ALREADY_TRIED
+        : (state.stats.vitality ?? 0) >= max
+          ? "Vitality is already full."
+          : "";
+    const locked = Boolean(arrival) || Boolean(forced) || diceRolling || castWhy(book, demoSystem, state, "heal", "sheet-heal") !== null;
+    return { ...makeSpellView("heal", "sheet-heal"), why, locked };
+  });
+
+  /** P49: every cast is one undo step; a Fireball that wins the last round may move the player on. */
+  function onCastSpell(spell: SpellKind, context: SpellCastContext): void {
+    if (!ready || diceRolling || forced || arrival) return;
+    try {
+      session = land(castSpell(plainSession(), book, demoSystem, spell, context, Math.random));
+    } catch {
+      // The control was disabled for this reason; nothing changes.
+    }
+  }
+
+  function onUseFeatherRing(context: SpellCastContext): void {
+    if (!ready || diceRolling || forced || arrival) return;
+    try {
+      session = useFeatherRing(plainSession(), book, demoSystem, context);
+    } catch {
+      // As above.
+    }
+  }
+
+  function onSelectSpellDie(index: number): void {
+    if (!ready || diceRolling) return;
+    session = selectCastDie(plainSession(), index);
+  }
+
+  function onRerollSpellDie(): void {
+    if (!ready || diceRolling) return;
+    session = land(rerollCastDie(plainSession(), book, demoSystem, Math.random));
+  }
+
+  function onResolveSpellFail(choice: "destroy" | "keep"): void {
+    if (!ready || diceRolling) return;
+    session = resolveFailedCast(plainSession(), book, demoSystem, choice);
+  }
+
+  /** P49, §572's shape: Try Climbing again after a failed climb. */
+  function onRetryTest(): void {
+    if (!ready || diceRolling) return;
+    session = retryRepeatableTest(plainSession(), book);
+  }
+
   /** P43: a stand-in spell box. */
   function onCast(spell: string, checked: boolean): void {
     if (diceRolling) return;
@@ -2104,7 +2301,7 @@
               </div>
             {/if}
             {#if dealView && !manual && !gameOver && !forced}
-              <DealWith {...dealView} ready={cardsReady} onCast={(checked) => section.obstacle && onCast(section.obstacle.spell.spell, checked)} onRoll={onRollObstacle} />
+              <DealWith {...dealView} spellCast={dealSpellView} ready={cardsReady} onCast={(checked) => section.obstacle && onCast(section.obstacle.spell.spell, checked)} onRoll={onRollObstacle} />
             {/if}
             {#if dieRollView && !manual && !forced}
               <DieRollCard
@@ -2158,6 +2355,8 @@
               {:else if seriesView}
                 <SeriesCard
                   {...seriesView}
+                  spellCast={seriesSpellView}
+                  {castWaiting}
                   fortune={fortuneNow}
                   fortuneMax={fortuneStat?.max ?? 0}
                   fortuneCost={demoSystem.fortuneRerollCost}
@@ -2170,6 +2369,9 @@
                 />
                 <Choices rows={choiceRows} {ready} {onChoose} {onFlag} {devLine} lead="" />
               {:else if !section.test || (standingTest && !passWaiting && !heldWound)}
+                {#if sectionSpellOfferView}
+                  <SpellCast {...sectionSpellOfferView} standalone ready={cardsReady} />
+                {/if}
                 {@render dieTableCard()}
                 <Choices rows={choiceRows} {ready} {onChoose} {onFlag} {devLine} lead={section.dieTableRoll && dieTableReady(section, session.state) ? "" : standingTest ? "Or choose:" : ""} />
               {/if}
@@ -2177,7 +2379,7 @@
           </div>
         {/if}
         <aside aria-label="Quick adventure sheet">
-          <Sheet system={demoSystem} state={shownState} brief multi={tickMulti} {onLasting} />
+          <Sheet system={demoSystem} state={shownState} brief multi={tickMulti} {onLasting} heal={phase === "play" ? healCast : null} {ready} />
           <button type="button" class="btn ghost" data-testid="open-sheet" onclick={() => show("sheet")}>Full sheet</button>
           {#if saveKind === "saving"}
             <p class="save busy" role="status" aria-live="polite" data-testid="autosave" data-phase="writing" data-saved-count={saveCount}>
@@ -2298,7 +2500,7 @@
     {:else}
       <h1>Character</h1>
       <div data-testid="sheet-view">
-        <Sheet system={demoSystem} state={session.state} multi={tickMulti} {onArmour} armourLocked={armourWhy} {onLasting} {onUseWeapon} />
+        <Sheet system={demoSystem} state={session.state} multi={tickMulti} {onArmour} armourLocked={armourWhy} {onLasting} {onUseWeapon} heal={phase === "play" ? healCast : null} {ready} />
       </div>
     {/if}
     {#if phase === "play"}
@@ -2375,6 +2577,9 @@
       live={testLive}
       onLiveToggle={onTestWound}
       cast={castBox}
+      spellCast={testSpellView}
+      onRetry={activeTest.repeatable ? onRetryTest : null}
+      {castWaiting}
       onCast={(checked) => section.castInstead && onCast(section.castInstead.spell, checked)}
     />
   {/if}
@@ -2411,6 +2616,11 @@
       order={combatOrder}
       boxes={combatBoxes}
       {boxesOpen}
+      flightCast={combatFlightView}
+      fireballCast={combatFireballView}
+      invulnerabilityCast={combatInvulnerabilityView}
+      {castWaiting}
+      woundsIgnored={fightHere?.invulnerableRounds?.length ?? 0}
       onBox={onFightBox}
       onSelect={onSelectCombatDie}
       onReroll={() => onRerollCombat("fortune")}

@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { RollRecord } from "../format/types";
   import Reason from "./Reason.svelte";
+  import SpellCast from "./SpellCast.svelte";
+  import type { SpellCastView } from "./spell-view";
   import type { ReasonText } from "./wording";
 
   /**
@@ -10,6 +12,7 @@
   let {
     title,
     spell,
+    spellCast = null,
     test,
     line,
     ready,
@@ -18,6 +21,7 @@
   }: {
     title: string;
     spell: { label: string; checked: boolean; locked: boolean };
+    spellCast?: SpellCastView | null;
     test: { label: string; formula: string; available: boolean; why: ReasonText | null; roll: RollRecord | null };
     /** What happened: the spell or the bow cleared it, or the fight is on. */
     line: string;
@@ -29,10 +33,14 @@
 
 <section class="card deal-with" data-testid="deal-with" aria-label={title}>
   <h2>{title}</h2>
-  <label class="check cast-row">
-    <input type="checkbox" data-testid="deal-cast" checked={spell.checked} disabled={!ready || spell.locked} onchange={(event) => onCast(event.currentTarget.checked)} />
-    {spell.label}
-  </label>
+  {#if spellCast}
+    <SpellCast {...spellCast} {ready} locked={spell.locked || Boolean(spellCast.locked)} />
+  {:else}
+    <label class="check cast-row">
+      <input type="checkbox" data-testid="deal-cast" checked={spell.checked} disabled={!ready || spell.locked} onchange={(event) => onCast(event.currentTarget.checked)} />
+      {spell.label}
+    </label>
+  {/if}
   <div class="deal-row" data-testid="deal-test">
     <div class="deal-text">
       <p><strong>{test.label}</strong></p>

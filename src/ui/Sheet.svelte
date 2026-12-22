@@ -6,6 +6,9 @@
   import { armourRow, lastingName, lastingWhen, tickText, weaponSummary } from "./wording";
   import { countLabel, heavyCount, heavyLimit, treasureHeld, weaponInUse } from "../engine/items";
   import { heavyLine, HELD_NOTE, treasureLine, weightTag } from "./items-wording";
+  import { isSpellItem } from "../engine/spells";
+  import SpellCast from "./SpellCast.svelte";
+  import { chargesText, type SpellCastView } from "./spell-view";
 
   let {
     system,
@@ -16,7 +19,12 @@
     armourLocked = "",
     onLasting,
     onUseWeapon,
+    heal = null,
+    ready = true,
   }: {
+    /** P49: the Heal spell's Cast beside it, its reason when disabled, and this visit's cast. */
+    heal?: SpellCastView | null;
+    ready?: boolean;
     /** P44: another weapon on the sheet becomes the one in use. */
     onUseWeapon?: (id: string) => void;
     /** P43, Full sheet: sets the armour worn. */
@@ -33,7 +41,10 @@
   } = $props();
 
   const treasure = $derived(treasureHeld(state));
-  const plainItems = $derived(state.items.filter((item) => item.treasure === undefined && !item.weapon));
+  const plainItems = $derived(state.items.filter((item) => item.treasure === undefined && !item.weapon && !isSpellItem(item)));
+  /** P49: spells are listed under Spells, not Items. */
+  const spells = $derived(state.items.filter((item) => isSpellItem(item)));
+  const healPending = $derived(heal?.active?.outcome === "pending");
   const spareWeapons = $derived(state.items.filter((item) => item.weapon && item.id !== state.wielding));
 
   function skillLabel(id: string): string {
@@ -162,7 +173,7 @@
   {:else}
     <ul class="plain">
       {#each plainItems as item (item.id)}
-        <li data-testid="sheet-item-{item.id}">{countLabel(item)}{#if weightTag(item.heavy ?? 0)}<span class="tag">{" · "}{weightTag(item.heavy ?? 0)}</span>{/if}{#if item.held}<span class="held-note"> {HELD_NOTE}</span>{/if}{#each lasting.filter((entry) => namesItem(entry.item, item.label)) as entry (entry.id)}<span class="tag" data-testid="sheet-item-{item.id}-lasting">{" · "}{entry.off ? "put away" : `${statName(entry.stat)} ${signedBy(entry.by)} while you use it`}</span>{/each}</li>
+        <li data-testid="sheet-item-{item.id}">{countLabel(item)}{#if item.charges !== undefined && item.charges > 0}{" "}<span class="tag" data-testid="sheet-item-{item.id}-charges">({chargesText(item.charges)})</span>{/if}{#if weightTag(item.heavy ?? 0)}<span class="tag">{" · "}{weightTag(item.heavy ?? 0)}</span>{/if}{#if item.held}<span class="held-note"> {HELD_NOTE}</span>{/if}{#each lasting.filter((entry) => namesItem(entry.item, item.label)) as entry (entry.id)}<span class="tag" data-testid="sheet-item-{item.id}-lasting">{" · "}{entry.off ? "put away" : `${statName(entry.stat)} ${signedBy(entry.by)} while you use it`}</span>{/each}</li>
       {/each}
     </ul>
   {/if}
@@ -171,6 +182,30 @@
   {/if}
   {#if state.drops.length > 0}
     <p class="note" data-testid="sheet-dropped">Dropped: {state.drops.map((drop) => drop.item.label).join(", ")}</p>
+  {/if}
+  <h2>Spells</h2>
+  {#if spells.length === 0}
+    <p data-testid="sheet-spells-none">None.</p>
+  {:else}
+    <ul class="plain spell-list" data-testid="sheet-spells">
+      {#each spells as item (item.id)}
+        <li data-testid="sheet-item-{item.id}">
+          <span class="spell-row">
+            <span>{countLabel(item)}</span>
+            {#if item.id === "heal-spell" && heal && !healPending}
+              {@const off = !ready || Boolean(heal.why) || Boolean(heal.locked)}
+              <button type="button" class="btn ghost cast-heal" data-testid="sheet-cast-heal" disabled={off} onclick={heal.onCast}>Cast</button>
+            {/if}
+          </span>
+          {#if item.id === "heal-spell" && heal?.why && !healPending}
+            <span class="note spell-why" data-testid="sheet-heal-why">{heal.why}</span>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  {/if}
+  {#if heal?.active}
+    <SpellCast {...heal} why="" {ready} notesOnly />
   {/if}
   <h2>Keywords</h2>
   {#if state.keywords.length === 0}
@@ -243,5 +278,21 @@
   }
   .armour-seg button {
     min-height: 44px;
+  }
+  .spell-list li + li {
+    margin-top: 6px;
+  }
+  .spell-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .cast-heal {
+    min-height: 44px;
+  }
+  .spell-why {
+    display: block;
+    margin-top: 2px;
   }
 </style>

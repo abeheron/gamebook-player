@@ -4,6 +4,8 @@
   import type { LiveBlock } from "./live-result";
   import type { FightTestResult, RollRecord } from "../format/types";
   import Die from "./Die.svelte";
+  import SpellCast from "./SpellCast.svelte";
+  import type { SpellCastView } from "./spell-view";
   import { fightTestResultLine } from "./fight-wording";
   import { sectionDestination, totalTerm, type ReasonText, type TextPart } from "./wording";
 
@@ -54,6 +56,9 @@
     onLiveToggle,
     cast = null,
     onCast,
+    spellCast = null,
+    onRetry = null,
+    castWaiting = false,
   }: {
     /** P43: what the result did, live, with the armour toggle for each Wound it could ignore. */
     live?: LiveBlock[];
@@ -61,6 +66,12 @@
     /** P43: a stand-in spell box that counts as a pass ("I can cast dispel."). */
     cast?: { label: string; checked: boolean; line: string } | null;
     onCast?: (checked: boolean) => void;
+    /** P49: the spell cast in place of this test (Dispel on §28's and §354's shape, Flight on §225's). */
+    spellCast?: SpellCastView | null;
+    /** P49, §572's shape: a failed test may be tried again. */
+    onRetry?: (() => void) | null;
+    /** P49: a failed spell cast waits for Fortune or Destroy / Keep, so this roll waits too. */
+    castWaiting?: boolean;
     compact: boolean;
     /** A standing exit beside choices (P32): it has no Close. */
     standing?: boolean;
@@ -265,7 +276,11 @@
   {#if hint}
     <p class="fail-hint" data-testid="test-hint">{hint}</p>
   {/if}
-  {#if cast}
+  {#if spellCast}
+    <div class="spell-alt" data-testid="test-spell-alt">
+      <SpellCast {...spellCast} {ready} locked={rolling || Boolean(spellCast.locked)} />
+    </div>
+  {:else if cast}
     <label class="check cast-box">
       <input type="checkbox" data-testid="cast-box" checked={cast.checked} disabled={!ready || Boolean(roll) || rolling} onchange={(event) => onCast?.(event.currentTarget.checked)} />
       {cast.label}
@@ -302,12 +317,14 @@
       {/if}
   {/if}
   {#if !roll && !settled}
-    <button type="button" class="btn" data-testid="roll-test" aria-keyshortcuts="r" disabled={!ready || rolling || Boolean(cast?.checked)} onclick={useDice}>
+    <button type="button" class="btn" data-testid="roll-test" aria-keyshortcuts="r" disabled={!ready || rolling || Boolean(cast?.checked) || Boolean(spellCast?.succeeded) || castWaiting} onclick={useDice}>
       {manual && !compact ? "Use these dice" : `Roll ${dice} (R)`}
     </button>
     {#if onSkip}
       <button type="button" class="btn ghost skip-test" data-testid="skip-test" disabled={!ready || rolling} onclick={onSkip}>{skipLabel}</button>
     {/if}
+  {:else if roll && !roll.success && onRetry && !spellCast?.succeeded}
+    <button type="button" class="btn" data-testid="retry-test" disabled={!ready || rolling || castWaiting} onclick={onRetry}>Try {label.replace(/^Test\s+/, "")} again</button>
   {/if}
   {#if settled !== "skipped"}
   <div class="fortune-row">
@@ -340,3 +357,10 @@
     </div>
   {/if}
 </section>
+
+<style>
+  /* P49: 12px between Roll 2d6 (R) (or Try again) and the Fortune row. */
+  .fortune-row {
+    margin-top: 12px;
+  }
+</style>

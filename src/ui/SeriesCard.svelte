@@ -1,6 +1,8 @@
 <script lang="ts">
   import LiveResult from "./LiveResult.svelte";
   import Die from "./Die.svelte";
+  import SpellCast from "./SpellCast.svelte";
+  import type { SpellCastView } from "./spell-view";
   import type { RollRecord } from "../format/types";
   import type { LiveBlock } from "./live-result";
 
@@ -15,6 +17,8 @@
     rolls,
     needed,
     cast,
+    spellCast = null,
+    castWaiting = false,
     selected,
     fortune,
     fortuneMax,
@@ -33,6 +37,10 @@
     rolls: RollRecord[];
     needed: number;
     cast: { label: string; checked: boolean; locked: boolean } | null;
+    /** P49: the Swim cast in place of one test (§388's shape). */
+    spellCast?: SpellCastView | null;
+    /** P49: a failed cast waits for Fortune or Destroy / Keep, so the next test waits too. */
+    castWaiting?: boolean;
     selected: number | null;
     fortune: number;
     fortuneMax: number;
@@ -52,7 +60,9 @@
   <h2>{label}</h2>
   <p class="formula" data-testid="series-formula">{formula}</p>
   <p class="note" data-testid="series-rule">{rule}</p>
-  {#if cast}
+  {#if spellCast}
+    <SpellCast {...spellCast} {ready} locked={rolls.length > 0 || Boolean(spellCast.locked)} />
+  {:else if cast}
     <label class="check cast-box">
       <input type="checkbox" data-testid="series-cast" checked={cast.checked} disabled={!ready || cast.locked} onchange={(event) => onCast(event.currentTarget.checked)} />
       {cast.label}
@@ -76,7 +86,7 @@
   {#if done}
     <LiveResult blocks={live} {ready} testid="series-live" />
   {:else}
-    <button type="button" class="btn" data-testid="roll-series" aria-keyshortcuts="r" disabled={!ready || rolling} onclick={onRoll}>
+    <button type="button" class="btn" data-testid="roll-series" aria-keyshortcuts="r" disabled={!ready || rolling || castWaiting} onclick={onRoll}>
       Roll test {rolls.length + 1 + (cast?.checked ? 1 : 0)} of {needed + (cast?.checked ? 1 : 0)}
     </button>
   {/if}
