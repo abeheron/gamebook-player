@@ -393,7 +393,7 @@ export function goldReason(gold: number, need: number): ReasonText {
 }
 
 /** P41: a signed amount with a real minus sign: "+12", "−12". */
-function signed(by: number): string {
+export function signed(by: number): string {
   return by > 0 ? `+${by}` : `−${Math.abs(by)}`;
 }
 
@@ -464,6 +464,10 @@ export function changedLine(changed: ChangedHere, talentFloor: number, talentMax
     const ended = [...new Set((more.ended ?? []).map((entry) => entry.stat))];
     for (const stat of ended) sentences.push({ name: "Ended", tail: `: ${context.statName(stat)} back to ${context.effective(stat)}.` });
   }
+  // P50: the assault value set or moved here.
+  const assault = more?.assault;
+  if (assault?.set) sentences.push({ name: `Assault value set to ${assaultTotal(assault.now)}`, tail: "." });
+  else if (assault?.by) sentences.push(assaultChange(assault.by, assault.now));
   const last = parts[parts.length - 1];
   if (last && changed.notes.includes("poisonedByFirstWound")) last.tail += `, ${POISONED_NOTE}`;
   for (const part of parts) part.tail += part === last ? "." : ", ";
@@ -474,6 +478,16 @@ export function changedLine(changed: ChangedHere, talentFloor: number, talentMax
   const [head, ...rest] = all;
   if (!head) return null;
   return { lead: "", name: head.name, tail: head.tail, ...(rest.length > 0 ? { more: rest } : {}) };
+}
+
+/** P50: the assault value as the sheet and a total show it: "0", "−2", "2". No plus sign. */
+export function assaultTotal(value: number): string {
+  return value < 0 ? signed(value) : String(value);
+}
+
+/** P50: a change to the assault value: "**Assault value −2** (total: −2)." */
+export function assaultChange(by: number, now: number): { name: string; tail: string } {
+  return { name: `Assault value ${signed(by)}`, tail: ` (total: ${assaultTotal(now)}).` };
 }
 
 /** P42: the plain clause Changed here ends with when a fight's first Wound took Talent. */

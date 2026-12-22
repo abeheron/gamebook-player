@@ -1,0 +1,346 @@
+{
+ "id": "p50-marsh",
+ "title": "The Salt Marsh",
+ "author": "Gamebook Player sample",
+ "rights": "Original sample text written for this repository. It is not a published gamebook, and this repository has no chosen license for it.",
+ "system": "gnat-demo",
+ "start": "501",
+ "sections": [
+  {
+   "id": "501",
+   "title": "The shingle bank",
+   "body": [
+    "Low tide has bared a long bank of shingle below the salt-reeve's stockade. Reed-cutters with billhooks wait in the lee of an upturned barge, and lamplight shows in the taproom behind them."
+   ],
+   "choices": [
+    {
+     "id": "muster",
+     "label": "Muster the reed-cutters",
+     "to": "502"
+    },
+    {
+     "id": "taproom",
+     "label": "Slip into the taproom",
+     "to": "510"
+    }
+   ]
+  },
+  {
+   "id": "502",
+   "title": "The muster",
+   "body": [
+    "You count heads along the barge: two dozen, cold and willing. Nothing has been won or lost yet, so your assault value is currently zero. The stockade fence is tarred timber, twice your height, with one wide gate."
+   ],
+   "enter": {
+    "effects": [
+     {
+      "op": "setAssault",
+      "value": 0
+     }
+    ]
+   },
+   "choices": [
+    {
+     "id": "ladders",
+     "label": "Send the ladder crew at the fence",
+     "to": "503"
+    },
+    {
+     "id": "ram",
+     "label": "Swing a mooring post at the gate",
+     "to": "504"
+    },
+    {
+     "id": "slingers",
+     "label": "Let the slingers begin",
+     "to": "505"
+    }
+   ]
+  },
+  {
+   "id": "503",
+   "title": "Ladders in the mud",
+   "body": [
+    "The ladders sink to the third rung and tip their climbers into the mud. Laughter rolls along the fence. Reduce your assault value by 2."
+   ],
+   "enter": {
+    "effects": [
+     {
+      "op": "adjustAssault",
+      "by": -2
+     }
+    ]
+   },
+   "choices": [
+    {
+     "id": "on",
+     "label": "Call up the slingers",
+     "to": "505"
+    }
+   ]
+  },
+  {
+   "id": "504",
+   "title": "The mooring post",
+   "body": [
+    "The post bounces off the gate and the crew drops it on their own toes. Reduce your assault value by 2."
+   ],
+   "enter": {
+    "effects": [
+     {
+      "op": "adjustAssault",
+      "by": -2
+     }
+    ]
+   },
+   "choices": [
+    {
+     "id": "on",
+     "label": "Call up the slingers",
+     "to": "505"
+    }
+   ]
+  },
+  {
+   "id": "505",
+   "title": "The slingers",
+   "body": [
+    "Wet pebbles hum over the fence and the lamps along it go out one by one. There is time for one more rush."
+   ],
+   "choices": [
+    {
+     "id": "fence",
+     "label": "Climb the fence in the dark",
+     "to": "506"
+    },
+    {
+     "id": "gate",
+     "label": "Charge the gate with the barge-pole",
+     "to": "508"
+    },
+    {
+     "id": "yard",
+     "label": "Crawl under the fence to the yard",
+     "to": "509"
+    }
+   ]
+  },
+  {
+   "id": "506",
+   "title": "On the fence",
+   "body": [
+    "A watchman with tar to his elbows blocks the walkway. With the assault value under zero, you fight at a Disadvantage."
+   ],
+   "combat": {
+    "id": "watchman",
+    "label": "Tarred watchman",
+    "rounds": 1,
+    "dice": "2d6",
+    "stat": "talent",
+    "wound": {
+     "stat": "vitality",
+     "amount": 1,
+     "defeatAtOrBelow": 0
+    },
+    "then": "507",
+    "assaultEdge": "below",
+    "win": {
+     "effects": [
+      {
+       "op": "adjustAssault",
+       "by": 1
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "507",
+   "title": "Behind the gate",
+   "body": [
+    "You throw down the bar and the reed-cutters pour in past you. A second watchman swings a lantern at your head. Under zero, the assault value brings Disadvantage; over zero, Advantage."
+   ],
+   "combat": {
+    "id": "lantern-man",
+    "label": "Lantern man",
+    "rounds": 1,
+    "dice": "2d6",
+    "stat": "talent",
+    "wound": {
+     "stat": "vitality",
+     "amount": 1,
+     "defeatAtOrBelow": 0
+    },
+    "then": "509",
+    "assaultEdge": "signed",
+    "win": {
+     "effects": [
+      {
+       "op": "adjustAssault",
+       "by": 1
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "508",
+   "title": "The broken gate",
+   "body": [
+    "The gate splits down the middle. Three salt-guards stand shoulder to shoulder in the gap. With the assault value under zero, you fight at a Disadvantage."
+   ],
+   "combat": {
+    "id": "salt-guards",
+    "label": "Salt-guards",
+    "rounds": 1,
+    "dice": "2d6",
+    "stat": "talent",
+    "wound": {
+     "stat": "vitality",
+     "amount": 1,
+     "defeatAtOrBelow": 0
+    },
+    "then": "509",
+    "assaultEdge": "below",
+    "modifier": -2,
+    "win": {
+     "effects": [
+      {
+       "op": "adjustAssault",
+       "by": 2
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "509",
+   "title": "The salt-reeve",
+   "body": [
+    "The reeve comes down the counting-house steps with a long gaff in both hands. With the assault value over zero, you fight with Advantage."
+   ],
+   "combat": {
+    "id": "salt-reeve",
+    "label": "The salt-reeve",
+    "rounds": 2,
+    "dice": "2d6",
+    "stat": "talent",
+    "wound": {
+     "stat": "vitality",
+     "amount": 1,
+     "defeatAtOrBelow": 0
+    },
+    "then": "510",
+    "assaultEdge": "above",
+    "modifier": -2
+   }
+  },
+  {
+   "id": "510",
+   "title": "The taproom",
+   "body": [
+    "Peat smoke, wet wool, and a row of ferrymen along the wall. Two tables have boards scratched into them. A tithe-box is nailed up by the back stair."
+   ],
+   "choices": [
+    {
+     "id": "board",
+     "label": "Sit down at the ferrymen's board",
+     "to": "511"
+    },
+    {
+     "id": "toll",
+     "label": "Climb the back stair",
+     "to": "512"
+    },
+    {
+     "id": "children",
+     "label": "Join the children's board",
+     "to": "513"
+    },
+    {
+     "id": "wall",
+     "label": "Go back out to the slingers",
+     "to": "505"
+    },
+    {
+     "id": "bank",
+     "label": "Walk down to the shingle bank",
+     "to": "501"
+    }
+   ]
+  },
+  {
+   "id": "511",
+   "title": "The ferrymen's board",
+   "body": [
+    "The ferrymen shift along the bench and tip out a bag of cockle shells for pieces. Nobody sits down here with fewer than ten coins.",
+    "Each game is a Test of your Talent: win a coin for every point you roll under it, and lose a coin for every point over. That lasts until ten coins are won, at which point the ferrymen groan and refuse to play you again."
+   ],
+   "choices": [
+    {
+     "id": "decline",
+     "label": "Keep your coins and go back to the taproom",
+     "to": "510"
+    },
+    {
+     "id": "finished",
+     "label": "Get up from the board and go back to the taproom",
+     "to": "510"
+    }
+   ],
+   "checkers": {
+    "stake": 10,
+    "cap": 10,
+    "playTo": "510",
+    "leaveTo": "510"
+   }
+  },
+  {
+   "id": "512",
+   "title": "The back stair",
+   "body": [
+    "The stair goes nowhere but a locked loft, and the tithe-box is for anyone who tries it. Drop in 8 gold coins."
+   ],
+   "enter": {
+    "effects": [
+     {
+      "op": "adjustGold",
+      "by": -8
+     }
+    ]
+   },
+   "choices": [
+    {
+     "id": "back",
+     "label": "Come down again",
+     "to": "510"
+    }
+   ]
+  },
+  {
+   "id": "513",
+   "title": "The children's board",
+   "body": [
+    "The innkeeper's children play by the same rules with a slate board and buttons, and they let anyone sit down, however light the purse."
+   ],
+   "choices": [
+    {
+     "id": "decline",
+     "label": "Leave them to it",
+     "to": "510"
+    },
+    {
+     "id": "finished",
+     "label": "Thank them and stand up",
+     "to": "510"
+    }
+   ],
+   "checkers": {
+    "stake": 0,
+    "cap": 10,
+    "playTo": "510",
+    "leaveTo": "510"
+   }
+  }
+ ]
+}

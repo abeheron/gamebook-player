@@ -13,6 +13,7 @@ import rawP44 from "../../tests/fixtures/p44-marsh.json";
 import rawP47 from "../../tests/fixtures/p47-marsh.json";
 import rawP48 from "../../tests/fixtures/p48-marsh.json";
 import rawP49 from "../../tests/fixtures/p49-marsh.json";
+import rawP50 from "../../tests/fixtures/p50-marsh.json";
 import { gnatDemoSystem } from "../systems/gnat";
 import { validateBook } from "./validate";
 
@@ -104,6 +105,13 @@ export const p48Book = validateBook(rawP48, demoSystem);
  * with no magic (§500). The heron shrine (§490) links to each.
  */
 export const p49Book = validateBook(rawP49, demoSystem);
+/**
+ * Hidden P50 test fixture: original sample text (The Salt Marsh, P50 edition). The assault value set (§502), lowered
+ * (§503, §504), and read by four fights: below 0 (§506 +1, §508 +2), either side of 0 (§507 +1) and above 0 (§509).
+ * Checkers with a stake (§511) and with none (§513, where a pouch can run dry), and a toll (§512) that costs 8 gold.
+ * The shingle bank (§501) and the taproom (§510) link to each.
+ */
+export const p50Book = validateBook(rawP50, demoSystem);
 
 /**
  * Opens The Salt Marsh, P37 edition (original sample text), with the P32 hero (Climbing and Naturalist +2,

@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
-  import { demoBook, demoSystem, gladeBook, marshBook, p37Book, p38Book, p39Book, p40Book, p41Book, p42Book, p43Book, p44Book, p47Book, p48Book, p49Book, ravineBook } from "../format/demo";
+  import { demoBook, demoSystem, gladeBook, marshBook, p37Book, p38Book, p39Book, p40Book, p41Book, p42Book, p43Book, p44Book, p47Book, p48Book, p49Book, p50Book, ravineBook } from "../format/demo";
   import { exploredSections } from "../format/import-book";
   import type { ArmourKind, Book, Character, Condition, Effect, GameState, Illustration, RollRecord, SheetBase, Session, TestDef } from "../format/types";
-  import { fixtureCharacter, gladeCharacter, marshCharacter, p38Character, p41Character, p42Character, p43Character, p44Character } from "../engine/creation";
+  import { fixtureCharacter, gladeCharacter, marshCharacter, p38Character, p41Character, p42Character, p43Character, p44Character, p50Character } from "../engine/creation";
   import { ARMOUR_LABEL, effectiveStat } from "../engine/armour";
   import { applyDieRoll, dieRollApplied, dieRollCase, dieRollHere, rerollDieRollDie, rollDieRollDie, selectDieRollDie } from "../engine/rules";
   import { dieTableBand, dieTableChoiceOpen, dieTableHere, dieTableReady, dieTableTotal, rerollDieTableDie, rollDieTable, selectDieTableDie } from "../engine/rules";
@@ -48,6 +48,9 @@
   import { ateLine, boughtLine, buyGives, sellGives, dragLine, offerButton, withPrice, dropLine, EAT_BUTTON, EAT_TITLE, EATEN_BUTTON, eatWhy, droppedAtLine, heldSummary, isItemGate, ITEMS_HERE_NOTE, ITEMS_HERE_TITLE, lastingTakeText, LOSE_FIRST, LOSE_NOTE, LOSE_TITLE, loseLine, makeRoomNote, makeRoomTitle, needsSummary, overLimitReason, partsReason, PICK_UP_TITLE, roomReason, routeFacts, routeReason, shopNote, shopTitle, soldLine, TAKE_FIRST, takeGives, takeLine, takeName, weightTag } from "./items-wording";
   import { DEV_BAR_TAIL, devModeOn, flaggedLine, readFlags, sheetSnapshot, writeFlags, type DevFlag } from "./dev-flags";
   import SeriesCard from "./SeriesCard.svelte";
+  import CheckersCard from "./CheckersCard.svelte";
+  import { CHECKERS_ROLL, checkersCanPlay, checkersChoiceOpen, checkersHere, checkersRefused, playCheckers, rerollCheckersDie, selectCheckersDie } from "../engine/checkers";
+  import { assaultNote, checkersResultLine, refusalLine } from "./checkers-wording";
   import { choiceTests, failedChoiceTests } from "../engine/launched";
   import { keywordTerms, targetParts, usedSkill } from "../engine/target";
   import { autoRerolledDie, edgeNow, fightFor, fightLocked, fightTestResult } from "../engine/fight-edge";
@@ -78,7 +81,7 @@
   import Sheet from "./Sheet.svelte";
   import SkillTest from "./SkillTest.svelte";
   import { formatSaveClock, noteKind, readSaveHook, SAVING_DELAY_MS, type SettledSave } from "./save-status";
-  import { formulaText, liveChangeLine, offerEffect, offerGives, offerWhy, paidLine, thenLine, woundLine, WON_UNHURT_WHY, WOUND_ENDED_WHY, type ChangedContext } from "./wording";
+  import { assaultChange, formulaText, liveChangeLine, offerEffect, offerGives, offerWhy, paidLine, thenLine, woundLine, WON_UNHURT_WHY, WOUND_ENDED_WHY, type ChangedContext } from "./wording";
   import { allFailedReason, blockedBecause, FAILED_TEST_WHY, FIGHT_OVER_WHY, formulaTerms, gameOverLine, keywordBonusLine, missingKeywordReason, mustGoReason, PICK_TEST_HINT, plainReason, resultTerms, rolledWithLine, sectionTitle, skippedNote, statLabel, testName, testOptionLabel, ticksOnSection, woundHeldHint, woundOverLine, WOUND_HELD_STAKE, WOUND_OVER_WHY, askLine, ADVANTAGE_NOT_APPLIED, changedLine, changedTerms, DIE_TABLE_LINE, goldReason, stakesLine, moveOnStakesLine, byHandLine, firstWoundStakes, firstWoundLine, lowerWhy, MANUAL_OVER_WHY, raiseWhy, wonLine, type ReasonText } from "./wording";
 
   type ViewName = "read" | "sheet" | "test" | "log" | "rules" | "library" | "flags";
@@ -216,11 +219,12 @@
    * ?fixture=p47 opens The Salt Marsh (P47 edition) on its orchard wall (§470): a die roll whose cases change a stat.
    * ?fixture=p48 opens The Salt Marsh (P48 edition) on its fork in the dyke (§480): die tables, keywords gained.
    * ?fixture=p49 opens The Salt Marsh (P49 edition) on its heron shrine (§490): spells, the Feather ring and casting.
+   * ?fixture=p50 opens The Salt Marsh (P50 edition) on its shingle bank (§501): the assault value and checkers.
    * Players never see these books: they are not Library cards, and a plain first launch has no book in play.
    */
   const fixtureName = typeof location !== "undefined" ? new URLSearchParams(location.search).get("fixture") : null;
   const testFixture =
-    fixtureName === "demo" || fixtureName === "p32" || fixtureName === "p33" || fixtureName === "p35" || fixtureName === "p37" || fixtureName === "p38" || fixtureName === "p39" || fixtureName === "p40" || fixtureName === "p41" || fixtureName === "p42" || fixtureName === "p43" || fixtureName === "p44" || fixtureName === "p47" || fixtureName === "p48" || fixtureName === "p49";
+    fixtureName === "demo" || fixtureName === "p32" || fixtureName === "p33" || fixtureName === "p35" || fixtureName === "p37" || fixtureName === "p38" || fixtureName === "p39" || fixtureName === "p40" || fixtureName === "p41" || fixtureName === "p42" || fixtureName === "p43" || fixtureName === "p44" || fixtureName === "p47" || fixtureName === "p48" || fixtureName === "p49" || fixtureName === "p50";
   const fixtureBook =
     fixtureName === "p32"
       ? gladeBook
@@ -250,7 +254,9 @@
                               ? p48Book
                               : fixtureName === "p49"
                                 ? p49Book
-                                : demoBook;
+                                : fixtureName === "p50"
+                                  ? p50Book
+                                  : demoBook;
   const fixtureHero =
     fixtureName === "p32"
       ? gladeCharacter
@@ -272,7 +278,9 @@
                       ? p44Character
                       : fixtureName === "p47" || fixtureName === "p48" || fixtureName === "p49"
                         ? p43Character
-                        : fixtureCharacter;
+                        : fixtureName === "p50"
+                          ? p50Character
+                          : fixtureCharacter;
 
   /** Keeps the derived views valid while no game is running. It is never shown or saved. */
   function placeholder(target: Book): Session {
@@ -502,6 +510,8 @@
 
   const choiceRows = $derived(
     (section.choices ?? [])
+      // P50: one way on beside a checkers game: decline before a game on this visit, leave after one or when refused.
+      .filter((choice) => checkersChoiceOpen(section, session.state, choice))
       // P37: an option removed because a keyword is set stays hidden, with no muted control.
       .filter((choice) => !(choice.when?.op === "not" && choice.when.condition.op === "keyword" && !conditionHolds(choice.when, session.state, section)))
       .map((choice) => {
@@ -1190,6 +1200,59 @@
     if (!combat || session.state.weapon !== null || combat.unarmed) return null;
     return { flagged: Boolean(fightFor(session.state, section.id)?.devArmed) };
   });
+  /** P50: the checkers game's dice are the ones moving. */
+  let checkersRolling = $state(false);
+  const checkersView = $derived.by(() => {
+    const game = section.checkers;
+    if (!game) return null;
+    const here = checkersHere(section, session.state);
+    return {
+      formula: formulaText(formulaTerms(CHECKERS_ROLL.dice, statLabel(demoSystem, "talent"), effectiveStat(demoSystem, session.state, "talent"), 0)),
+      roll: here?.roll ?? null,
+      selected: here?.selected ?? null,
+      refusal: checkersRefused(section, session.state) ? refusalLine(section) : "",
+      stake: game.stake,
+      cap: game.cap,
+      won: session.state.checkersWon,
+      gold: session.state.gold,
+      resultLine: checkersResultLine(section, session.state),
+    };
+  });
+
+  /** Gold and gross wins move as the dice land, not before. */
+  function landCheckers(next: Session, flickerAt?: number[]): void {
+    startRoll(next.state.checkers?.roll.faces ?? [], () => {
+      checkersRolling = false;
+      session = next;
+    }, flickerAt);
+    checkersRolling = diceRolling;
+  }
+
+  function onPlayCheckers(): void {
+    if (!cardsReady || rollBusy || !checkersCanPlay(section, session.state)) return;
+    landCheckers(playCheckers(plainSession(), book, demoSystem, Math.random));
+  }
+
+  function onSelectCheckersDie(index: number): void {
+    if (!cardsReady) return;
+    session = selectCheckersDie(plainSession(), book, index);
+  }
+
+  function onRerollCheckers(): void {
+    const selected = checkersHere(section, session.state)?.selected ?? null;
+    if (!cardsReady || rollBusy || selected === null || fortuneNow < demoSystem.fortuneRerollCost) return;
+    landCheckers(rerollCheckersDie(plainSession(), book, demoSystem, Math.random), [selected]);
+  }
+
+  /** P50: a won fort fight's change to the assault value, under the card while the win is held. */
+  const assaultWinLine = $derived.by(() => {
+    const now = shownState.assaultValue;
+    const before = session.state.assaultValue;
+    if (arrival?.kind !== "combat" || now === null || now === before) return "";
+    const line = assaultChange(now - (before ?? 0), now);
+    return line.name + line.tail;
+  });
+
   /** P43: the series test card's parts. */
   const seriesView = $derived.by(() => {
     const series = section.seriesTest;
@@ -2352,6 +2415,21 @@
               {:else if launchedTests.length > 0}
                 <!-- P38: options that start their own tests; the picked one's card opens under it. -->
                 <Choices rows={choiceRows} {ready} {onChoose} {onFlag} {devLine} lead="Choose:" onPick={onPickTest} card={launchedCard} />
+              {:else if checkersView}
+                <CheckersCard
+                  {...checkersView}
+                  fortune={fortuneNow}
+                  fortuneMax={fortuneStat?.max ?? 0}
+                  fortuneCost={demoSystem.fortuneRerollCost}
+                  ready={cardsReady}
+                  rolling={checkersRolling && diceRolling}
+                  previewFaces={dicePreview}
+                  {rollingIndexes}
+                  onPlay={onPlayCheckers}
+                  onSelect={onSelectCheckersDie}
+                  onReroll={onRerollCheckers}
+                />
+                <Choices rows={choiceRows} {ready} {onChoose} {onFlag} {devLine} />
               {:else if seriesView}
                 <SeriesCard
                   {...seriesView}
@@ -2500,7 +2578,7 @@
     {:else}
       <h1>Character</h1>
       <div data-testid="sheet-view">
-        <Sheet system={demoSystem} state={session.state} multi={tickMulti} {onArmour} armourLocked={armourWhy} {onLasting} {onUseWeapon} heal={phase === "play" ? healCast : null} {ready} />
+        <Sheet system={demoSystem} state={{ ...session.state, assaultValue: shownState.assaultValue }} multi={tickMulti} {onArmour} armourLocked={armourWhy} {onLasting} {onUseWeapon} heal={phase === "play" ? healCast : null} {ready} />
       </div>
     {/if}
     {#if phase === "play"}
@@ -2586,6 +2664,10 @@
 {/snippet}
 {#snippet fightCard()}
   {#if section.combat}
+    {#if section.combat.assaultEdge}
+      <!-- P50: what the assault value does in this fight. Plain text, matching the card's badge. -->
+      <p class="note assault-note" data-testid="assault-note">{assaultNote(section, session.state)}</p>
+    {/if}
     <Combat
       combat={section.combat}
       formula={combatFormula}
@@ -2637,6 +2719,9 @@
       {devMode}
       {onFlagWeapon}
     />
+    {#if assaultWinLine}
+      <p class="note assault-win" data-testid="assault-win">{assaultWinLine}</p>
+    {/if}
   {/if}
 {/snippet}
 {#snippet gameOverCard()}
