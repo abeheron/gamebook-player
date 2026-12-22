@@ -527,6 +527,8 @@ export function isManual(section: DraftSection): boolean {
   if (stayTestDieTable(section)) return false;
   // P49: §225, §342, §572 (Test Climbing or cast Flight) are built, not played by hand.
   if (climbingOrFlight(section)) return false;
+  // P50: the fort's assault value fights and the checkers game are built, not played by hand.
+  if (assaultFight(section) || checkersGame(section)) return false;
   return section.flags.length > 0 && !section.checked;
 }
 
@@ -625,6 +627,12 @@ export interface DraftRouting {
   woundEndsFight: string[];
   edgeTests: string[];
   testTwice: string[];
+  /** P50: the assault value set or moved on arrival, as "142: set 0" or "99: − 2". */
+  assaultArrivals: string[];
+  /** P50: fights with an edge from the assault value, as "71: signed, win + 1". */
+  assaultFights: string[];
+  /** P50: checkers games, as "480: needs 10, refused at 10". */
+  checkers: string[];
 }
 
 export function routeDraft(draft: DraftBook, system: SystemDef): DraftRouting {
@@ -663,6 +671,9 @@ export function routeDraft(draft: DraftBook, system: SystemDef): DraftRouting {
     woundEndsFight: [],
     edgeTests: [],
     testTwice: [],
+    assaultArrivals: [],
+    assaultFights: [],
+    checkers: [],
   };
   const blocked = new Set(sectionsToCheck(draft, system));
   for (const section of draft.sections) {
@@ -678,7 +689,18 @@ export function routeDraft(draft: DraftBook, system: SystemDef): DraftRouting {
     else if (section.ending === "back" && noWayOn(section)) routing.backMatter.push(number);
     else if (isManual(section)) routing.manual.push(number);
     else {
-      if (section.sawFight && !section.winTo.trim() && section.choices.length > 0) routing.fightWinChoices.push(number);
+      const assault = assaultFight(section)?.section.combat;
+      if (assault) {
+        const raise = (assault.win?.effects ?? []).flatMap((effect) => (effect.op === "adjustAssault" ? [`, win ${signedAmount(effect.by)}`] : []));
+        routing.assaultFights.push(`${number}: ${assault.assaultEdge}${raise.join("")}`);
+      }
+      const game = checkersGame(section)?.section.checkers;
+      if (game) routing.checkers.push(`${number}: needs ${game.stake}, refused at ${game.cap}`);
+      if (!section.sawFight && !section.sawTest) {
+        const steps = assaultSteps((passageBody(section.passage) ?? []).join(" "));
+        if (steps.length > 0) routing.assaultArrivals.push(`${number}: ${steps.map((step) => (step.op === "setAssault" ? `set ${step.value}` : step.op === "adjustAssault" ? signedAmount(step.by) : "")).join(" ")}`);
+      }
+      if (section.sawFight && !assault && !section.winTo.trim() && section.choices.length > 0) routing.fightWinChoices.push(number);
       if (section.enterChecks.filter((check) => check.to.trim()).length > 1) routing.enterJumps.push(number);
       if (section.enemyFromText) routing.enemyFromText.push(number);
       const gold = goldSummary(section);
@@ -2411,7 +2433,8 @@ function destinations(section: DraftSection): string[] {
 }
 
 function buildSection(section: DraftSection, system: SystemDef): { ok: true; section: Section } | { ok: false; step: 5; error: string } {
-  const built = buildPlainSection(section, system);
+  const plain = buildPlainSection(section, system);
+  const built = plain.ok ? { ...plain, section: withAssaultArrival(plain.section) } : plain;
   const items = section.more?.items;
   if (!built.ok || !items || built.section.manual || built.section.backMatter) return built;
   // Follow-up 1: an ending keeps its shop, its sale and its gifts (§573's shape); it has no ways on to gate.
@@ -2486,6 +2509,12 @@ function buildPlainSection(section: DraftSection, system: SystemDef): { ok: true
   if (stayDie) return stayDie;
   const climbFlight = climbingOrFlight(section);
   if (climbFlight) return climbFlight;
+  // P50: a fight whose Advantage or Disadvantage depends on the assault value.
+  const assault = assaultFight(section);
+  if (assault) return assault;
+  // P50: the repeatable checkers game.
+  const checkers = checkersGame(section);
+  if (checkers) return checkers;
   if (isManual(section)) {
     // P39: played by hand. Every section it mentions is an open choice; none of the draft's hooks run.
     const mentions = manualMentions(section);
@@ -2753,6 +2782,113 @@ const NOT_GROUP_FIGHTS = new Set(["345"]);
 function groupFight(section: DraftSection): boolean {
   if (NOT_GROUP_FIGHTS.has(section.number.trim())) return false;
   return /\b(?:pack|and)\b|\bmen\b|s$/i.test(section.fightName.trim());
+}
+
+/** P50: a fight's win step on the assault value, in the draft's win choice. */
+const RAISE_ASSAULT = new RegExp(String.raw`\b(?:increase|raise) your assault value by ${AMOUNT}\b`, "i");
+const LOWER_ASSAULT = new RegExp(String.raw`\b(?:reduce|lower) your assault value by ${AMOUNT}\b`, "i");
+
+/**
+ * P50: the assault value on arrival, on a section with plain ways on: "currently zero" sets it to 0, "Reduce … by N"
+ * lowers it. The number words are the ones the gold reader knows.
+ */
+function withAssaultArrival(section: Section): Section {
+  if (section.manual || section.ending || section.backMatter || section.combat || section.test) return section;
+  const steps = assaultSteps(section.body.join(" "));
+  if (steps.length === 0) return section;
+  return { ...section, enter: { ...section.enter, effects: [...(section.enter?.effects ?? []), ...steps] } };
+}
+
+function assaultSteps(text: string): Effect[] {
+  const lower = LOWER_ASSAULT.exec(text)?.[1];
+  return [
+    ...(/\bassault value is currently (?:zero|0)\b/i.test(text) ? [{ op: "setAssault" as const, value: 0 }] : []),
+    ...(lower ? [{ op: "adjustAssault" as const, by: -amountValue(lower) }] : []),
+  ];
+}
+
+/** P50: which signs of the assault value give this fight an edge, or null when the text names none. */
+function assaultEdge(text: string): CombatDef["assaultEdge"] | null {
+  let below = false;
+  let above = false;
+  // Each clause names a side of zero, then the edge it gives.
+  for (const sentence of text.match(/[^.]*\bassault value\b[^.]*/gi) ?? []) {
+    for (const clause of sentence.matchAll(/\b(less|greater) than zero\b[^;]*?\b(Disadvantage|Advantage)\b/gi)) {
+      const side = `${clause[1]} ${clause[2]}`.toLowerCase();
+      if (side === "less disadvantage") below = true;
+      else if (side === "greater advantage") above = true;
+      else return null;
+    }
+  }
+  return below && above ? "signed" : below ? "below" : above ? "above" : null;
+}
+
+/**
+ * P50: a fight whose edge comes from the assault value, and whose win may raise it before moving on. The win is
+ * either the draft's win link or its one choice, which carries the raise. Null for any other section.
+ */
+function assaultFight(section: DraftSection): { ok: true; section: Section } | null {
+  if (section.checked || !section.sawFight || section.sawTest) return null;
+  const body = passageBody(section.passage);
+  if (!body) return null;
+  const edge = assaultEdge(body.join(" "));
+  const label = section.fightName.trim();
+  if (!edge || !label || !validRounds(section.fightRounds)) return null;
+  const [survive, ...others] = section.choices;
+  const raise = survive ? RAISE_ASSAULT.exec(survive.label) : null;
+  // Any other way on, or a second win link, is not this shape.
+  if (others.length > 0 || (survive && (!raise?.[1] || section.winTo.trim()))) return null;
+  const then = section.winTo.trim() || survive?.to.trim() || "";
+  const penalty = penaltyModifier(section.fightPenalty);
+  if (!then || (section.fightPenalty.trim() && penalty === undefined)) return null;
+  const gain = raise?.[1] ? amountValue(raise[1]) : 0;
+  const slug = bookSlug(label);
+  const combat: CombatDef = {
+    id: slug === "imported-book" ? "fight" : slug,
+    label: clip(label, 80),
+    rounds: Number(section.fightRounds),
+    dice: "2d6",
+    stat: "talent",
+    ...(penalty === undefined ? {} : { modifier: penalty }),
+    wound: { stat: "vitality", amount: 1, defeatAtOrBelow: 0 },
+    ...(section.loseTo.trim() ? { defeatSection: section.loseTo.trim() } : {}),
+    then,
+    // P49: a Fireball spell wins a round against a group here too.
+    ...(groupFight(section) ? { group: true as const } : {}),
+    assaultEdge: edge,
+    ...(gain > 0 ? { win: { effects: [{ op: "adjustAssault" as const, by: gain }] } } : {}),
+  };
+  return { ok: true, section: { id: section.number.trim(), title: clip(section.title.trim(), 120), body, combat } };
+}
+
+/**
+ * P50: a Talent test played as a game for gold. The passage names the gold needed ("must have N gold pieces"), pays
+ * and charges by the margin, and stops once N are won; one choice declines and one leaves "When you are finished".
+ * Both choices keep the book's words. Null for any other section.
+ */
+function checkersGame(section: DraftSection): { ok: true; section: Section } | null {
+  if (section.checked || section.sawFight || section.choices.length !== 2) return null;
+  const body = passageBody(section.passage);
+  if (!body) return null;
+  const text = body.join(" ");
+  const stake = new RegExp(String.raw`\bto play,? you must have ${AMOUNT} gold pieces\b`, "i").exec(text)?.[1];
+  const cap = new RegExp(String.raw`\buntil you have won ${AMOUNT} gold pieces\b`, "i").exec(text)?.[1];
+  const margin = (side: string) => new RegExp(String.raw`\bgold pieces\b[^.]*?\brolled ${side}\b`, "i").test(text);
+  if (!stake || !cap || !/\bTest your Talent\b/i.test(text) || !margin("under") || !margin("over")) return null;
+  const decline = section.choices.find((choice) => /\bdecide not to play\b/i.test(choice.label));
+  const finished = section.choices.find((choice) => /^When you (?:are|have) finished\b/i.test(choice.label.trim()));
+  if (!decline?.to.trim() || !finished?.to.trim() || decline === finished) return null;
+  const choices: Choice[] = [decline, finished].map((choice, index) => ({ id: `c${index + 1}`, label: clip(choice.label.trim(), 200), to: choice.to.trim() }));
+  return {
+    ok: true,
+    section: {
+      id: section.number.trim(),
+      title: clip(section.title.trim(), 120),
+      body,
+      choices,
+      checkers: { stake: amountValue(stake), cap: amountValue(cap), playTo: decline.to.trim(), leaveTo: finished.to.trim() },
+    },
+  };
 }
 
 /**

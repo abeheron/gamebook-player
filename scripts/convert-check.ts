@@ -78,6 +78,10 @@ const lines: [string, string[]][] = [
   ["wound ends the fight (If you Take a Wound … turn to N), wired", routing.woundEndsFight],
   ["test before the fight with a spell box, wired", routing.edgeTests],
   ["test taken twice (Test X twice), wired", routing.testTwice],
+  // P50: the assault value and the checkers game, amounts only.
+  ["assault value on arrival, wired", routing.assaultArrivals],
+  ["assault value fights (edge by sign, change on a win), wired", routing.assaultFights],
+  ["checkers games, wired", routing.checkers],
   // P44: items, section numbers only.
   ...itemLines(result.draft),
   // Follow-up 1: the built book, with an empty sheet and gate by gate. Section numbers only.
