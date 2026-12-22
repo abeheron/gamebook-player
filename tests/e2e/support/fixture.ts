@@ -114,3 +114,13 @@ export const P47_FIXTURE_URL = "/?fixture=p47";
  * a fight then a die table (§484), and a choice line that grants a keyword (§485). Not linked anywhere.
  */
 export const P48_FIXTURE_URL = "/?fixture=p48";
+
+/**
+ * Opens The Salt Marsh, P49 edition (original sample text), with the P43 hero (Climbing and Swimming +2, Talent 9,
+ * Vitality 3, Fortune 3, 10 gp, no spells) on its heron shrine (§490) (P49). §491 gives a Heal spell and a Feather
+ * ring with one charge; §492 a Flight spell and a Fireball spell; §493 sells an Invulnerability spell once for 5 gp.
+ * §494 is Test Climbing or cast Flight (one climb); §496 a climb tried again, −1 Talent each fail; §497 a choice that
+ * needs Flight; §498 a flight fight with Disadvantage; §499 a two-round group fight at −3; §500 a fight with no
+ * magic. Not linked anywhere.
+ */
+export const P49_FIXTURE_URL = "/?fixture=p49";

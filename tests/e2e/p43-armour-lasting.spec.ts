@@ -217,7 +217,7 @@ test.describe("P43 desktop only", () => {
     await go(page, "wounded", "The foot of the steps");
   });
 
-  test("§413: Test Swimming twice, the Medium armour penalty in the formula, and the swim-spell box", async ({ page }) => {
+  test("§413: Test Swimming twice, the Medium armour penalty in the formula, and the Swim spell cast", async ({ page }) => {
     await openMarsh(page);
     await wear(page, "medium");
     await go(page, "channel", "The rising channel");
@@ -232,7 +232,7 @@ test.describe("P43 desktop only", () => {
     await expect(vitality(page)).toHaveText("1");
     await expect(page.getByTestId("ignore-wound-1")).toHaveCount(0);
     await expect(page.getByTestId("changed-here")).toHaveCount(0);
-    // Undo takes back the last roll; coming back, the spell box counts as one passed test, so one roll is left.
+    // Undo takes back the last roll.
     await page.getByTestId("undo").click();
     await expect(page.getByTestId("roll-series")).toHaveText("Roll test 2 of 2");
     await expect(vitality(page)).toHaveText("3");
@@ -240,8 +240,10 @@ test.describe("P43 desktop only", () => {
     await page.getByTestId("roll-series").click();
     await go(page, "out", "The tide-post");
     await go(page, "channel", "The rising channel");
-    await page.getByTestId("series-cast").check();
-    await expect(page.getByTestId("roll-series")).toHaveText("Roll test 2 of 2");
+    // P49: the stand-in box is now a real Swim cast; this hero holds no Swim spell, so both tests are left.
+    await expect(page.getByTestId("spell-cast-btn-swim")).toBeDisabled();
+    await expect(page.getByTestId("spell-cast-why-swim")).toHaveText("You don't have a Swim spell.");
+    await expect(page.getByTestId("roll-series")).toHaveText("Roll test 1 of 2");
   });
 
   test("import review: §400-style armour damage with no CHECK; Add to library is enabled", async ({ page }) => {
