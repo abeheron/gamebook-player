@@ -50,7 +50,8 @@ const EFFECT_OPS = new Set(["addItem", "removeItem", "gainKeyword", "tick", "adj
 const WEAPON_TYPES = new Set<string>(["one-handed", "long", "two-handed", "ranged"]);
 const ARMOUR_KIND_SET = new Set<string>(["light", "medium", "heavy"]);
 const EDGES = new Set<string>(["advantage", "disadvantage"]);
-const CONDITION_OPS = new Set(["hasItem", "keyword", "ticked", "statAtLeast", "goldAtLeast", "not", "all", "testFailed", "allTestsFailed", "canCast", "any", "hasWeapon"]);
+const CONDITION_OPS = new Set(["hasItem", "keyword", "ticked", "statAtLeast", "goldAtLeast", "not", "all", "testFailed", "testPassed", "allTestsFailed", "canCast", "any", "hasWeapon"]);
+const SPELL_KINDS = new Set(["dispel", "fireball", "flight", "heal", "invulnerability", "swim"]);
 
 export function validateSystem(input: unknown): SystemDef {
   const root = record(input, "system");
@@ -230,9 +231,10 @@ function validateStat(input: unknown, path: string): StatDef {
 
 function validateSection(input: unknown, path: string, system: SystemDef): Section {
   const root = record(input, path);
-  requireKeys(root, ["id", "title", "body", "enter", "choices", "test", "combat", "illustration", "manual", "dieTable", "ending", "backMatter", "byHand", "offers", "seriesTest", "castInstead", "takes", "sells", "eat", "pickUp", "loseOne", "obstacle", "dieRoll", "dieTableRoll"], path, [
+  requireKeys(root, ["id", "title", "body", "enter", "choices", "test", "combat", "illustration", "manual", "dieTable", "ending", "backMatter", "byHand", "offers", "seriesTest", "castInstead", "takes", "sells", "eat", "pickUp", "loseOne", "obstacle", "dieRoll", "dieTableRoll", "spellOffer"], path, [
     "dieRoll",
     "dieTableRoll",
+    "spellOffer",
     "takes",
     "sells",
     "eat",
@@ -289,6 +291,10 @@ function validateSection(input: unknown, path: string, system: SystemDef): Secti
     section.choices = entries.map((entry, index) =>
       validateChoice(entry, `${path}.choices[${index}]`, system, besideTest, besideChoiceTests, section.manual === true),
     );
+  }
+  if ("spellOffer" in root) {
+    if (typeof root.spellOffer !== "string" || !SPELL_KINDS.has(root.spellOffer)) fail(`${path}.spellOffer`, "unknown spell");
+    section.spellOffer = root.spellOffer as Section["spellOffer"];
   }
   if ("dieTableRoll" in root) {
     // P48: a die table that picks the way on.
@@ -366,8 +372,8 @@ function validateSection(input: unknown, path: string, system: SystemDef): Secti
 /** P43: one Pay here offer. */
 function validateOffer(input: unknown, path: string, system: SystemDef): Offer {
   const root = record(input, path);
-  requireKeys(root, ["id", "label", "price", "effects", "limit", "buy", "repeat"], path, ["limit", "buy", "repeat"]);
-  for (const key of ["buy", "repeat"]) if (key in root && root[key] !== true) fail(`${path}.${key}`, "expected true");
+  requireKeys(root, ["id", "label", "price", "effects", "limit", "buy", "repeat", "once"], path, ["limit", "buy", "repeat", "once"]);
+  for (const key of ["buy", "repeat", "once"]) if (key in root && root[key] !== true) fail(`${path}.${key}`, "expected true");
   const effects = arrayOf(root.effects, `${path}.effects`, 1, 4).map((entry, index) => validateEffect(entry, `${path}.effects[${index}]`, system));
   return {
     id: identifier(root.id, `${path}.id`),
@@ -377,6 +383,7 @@ function validateOffer(input: unknown, path: string, system: SystemDef): Offer {
     ...("limit" in root ? { limit: integer(root.limit, `${path}.limit`, 1, 99) } : {}),
     ...(root.buy === true ? { buy: true as const } : {}),
     ...(root.repeat === true ? { repeat: true as const } : {}),
+    ...(root.once === true ? { once: true as const } : {}),
   };
 }
 
@@ -475,7 +482,7 @@ function validateExits(section: Section, path: string): void {
 /** A choice that opens only after a failed test. */
 export function failOnly(condition: Condition | undefined): boolean {
   if (!condition) return false;
-  if (condition.op === "testFailed") return true;
+  if (condition.op === "testFailed" || condition.op === "testPassed") return true;
   if (condition.op === "all") return condition.conditions.some((entry) => failOnly(entry));
   return false;
 }
@@ -570,7 +577,7 @@ function validateChoice(
 
 function validateTest(input: unknown, path: string, system: SystemDef, beforeFight: boolean): TestDef {
   const root = record(input, path);
-  requireKeys(root, ["id", "label", "dice", "stat", "modifier", "skill", "skills", "keywordBonuses", "success", "failure", "optional", "perHeavy", "marginLoss"], path, [
+  requireKeys(root, ["id", "label", "dice", "stat", "modifier", "skill", "skills", "keywordBonuses", "success", "failure", "optional", "perHeavy", "marginLoss", "repeatable"], path, [
     "modifier",
     "skill",
     "skills",
@@ -580,6 +587,7 @@ function validateTest(input: unknown, path: string, system: SystemDef, beforeFig
     "optional",
     "perHeavy",
     "marginLoss",
+    "repeatable",
   ]);
   const test: TestDef = {
     id: identifier(root.id, `${path}.id`),
@@ -612,12 +620,16 @@ function validateTest(input: unknown, path: string, system: SystemDef, beforeFig
     test.perHeavy = per;
   }
   if ("marginLoss" in root) test.marginLoss = knownStat(root.marginLoss, `${path}.marginLoss`, system);
+  if ("repeatable" in root) {
+    if (root.repeatable !== true) fail(`${path}.repeatable`, "expected true");
+    test.repeatable = true;
+  }
   return test;
 }
 
 /** P44: an item as the book gives it (see `ItemSpec`). */
 function validateItemSpec(root: Record<string, unknown>, path: string): ItemSpec {
-  requireKeys(root, ["id", "label", "count", "heavy", "treasure", "weapon", "held", "drag", "armour", "shield"], path, ["count", "heavy", "treasure", "weapon", "held", "drag", "armour", "shield"]);
+  requireKeys(root, ["id", "label", "count", "heavy", "treasure", "weapon", "held", "drag", "armour", "shield", "charges"], path, ["count", "heavy", "treasure", "weapon", "held", "drag", "armour", "shield", "charges"]);
   const spec: ItemSpec = { id: identifier(root.id, `${path}.id`), label: text(root.label, `${path}.label`, 1, 80) };
   if ("count" in root) spec.count = integer(root.count, `${path}.count`, 1, 99);
   if ("heavy" in root) spec.heavy = integer(root.heavy, `${path}.heavy`, 0, 9);
@@ -630,6 +642,7 @@ function validateItemSpec(root: Record<string, unknown>, path: string): ItemSpec
     if (root.held !== true) fail(`${path}.held`, "expected true");
     spec.held = true;
   }
+  if ("charges" in root) spec.charges = integer(root.charges, `${path}.charges`, 0, 99);
   if ("drag" in root) spec.drag = identifier(root.drag, `${path}.drag`);
   if ("armour" in root) {
     if (typeof root.armour !== "string" || !ARMOUR_KIND_SET.has(root.armour)) fail(`${path}.armour`, "expected light, medium or heavy");
@@ -749,9 +762,9 @@ function validateCombat(input: unknown, path: string, system: SystemDef): Combat
   const root = record(input, path);
   requireKeys(
     root,
-    ["id", "label", "rounds", "dice", "stat", "modifier", "wound", "defeatSection", "then", "afterTest", "edge", "unless", "win", "keywordBonuses", "onFirstWound", "onWound", "unarmed"],
+    ["id", "label", "rounds", "dice", "stat", "modifier", "wound", "defeatSection", "then", "afterTest", "edge", "unless", "win", "keywordBonuses", "onFirstWound", "onWound", "unarmed", "group", "noMagic"],
     path,
-    ["modifier", "defeatSection", "then", "afterTest", "edge", "unless", "win", "keywordBonuses", "onFirstWound", "onWound", "unarmed"],
+    ["modifier", "defeatSection", "then", "afterTest", "edge", "unless", "win", "keywordBonuses", "onFirstWound", "onWound", "unarmed", "group", "noMagic"],
   );
   const wound = record(root.wound, `${path}.wound`);
   requireKeys(wound, ["stat", "amount", "defeatAtOrBelow"], `${path}.wound`);
@@ -778,6 +791,14 @@ function validateCombat(input: unknown, path: string, system: SystemDef): Combat
   if ("unarmed" in root) {
     if (root.unarmed !== true) fail(`${path}.unarmed`, "expected true");
     combat.unarmed = true;
+  }
+  if ("group" in root) {
+    if (root.group !== true) fail(`${path}.group`, "expected true");
+    combat.group = true;
+  }
+  if ("noMagic" in root) {
+    if (root.noMagic !== true) fail(`${path}.noMagic`, "expected true");
+    combat.noMagic = true;
   }
   if ("edge" in root) combat.edge = edge(root.edge, `${path}.edge`);
   if ("unless" in root) {
@@ -890,8 +911,13 @@ function validateDieRoll(input: unknown, path: string, system: SystemDef): DieRo
 
 function validateFightCondition(input: unknown, path: string): FightCondition {
   const root = record(input, path);
-  requireKeys(root, ["id", "label"], path);
-  return { id: identifier(root.id, `${path}.id`), label: text(root.label, `${path}.label`, 1, 120) };
+  requireKeys(root, ["id", "label", "spell"], path, ["spell"]);
+  const out: FightCondition = { id: identifier(root.id, `${path}.id`), label: text(root.label, `${path}.label`, 1, 120) };
+  if ("spell" in root) {
+    if (typeof root.spell !== "string" || !SPELL_KINDS.has(root.spell)) fail(`${path}.spell`, "unknown spell");
+    out.spell = root.spell as FightCondition["spell"];
+  }
+  return out;
 }
 
 function validateEffect(input: unknown, path: string, system: SystemDef): Effect {
@@ -1011,8 +1037,8 @@ function validateCondition(
   const root = record(input, path);
   const op = root.op;
   if (typeof op !== "string" || !CONDITION_OPS.has(op)) fail(path, "condition is not allowed");
-  if (op === "testFailed") {
-    if (!besideTest) fail(path, "testFailed needs a test on the same section");
+  if (op === "testFailed" || op === "testPassed") {
+    if (!besideTest) fail(path, `${op} needs a test on the same section`);
     requireKeys(root, ["op"], path);
     return { op };
   }
@@ -1045,7 +1071,7 @@ function validateCondition(
     requireKeys(root, ["op", "conditions"], path);
     return {
       op,
-      conditions: arrayOf(root.conditions, `${path}.conditions`, 2, 8).map((entry, index) => validateCondition(entry, `${path}.conditions[${index}]`, system, depth + 1)),
+      conditions: arrayOf(root.conditions, `${path}.conditions`, 2, 8).map((entry, index) => validateCondition(entry, `${path}.conditions[${index}]`, system, depth + 1, besideTest, besideChoiceTests)),
     };
   }
   if (op === "ticked") {

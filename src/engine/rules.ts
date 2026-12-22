@@ -2,7 +2,7 @@ import { rollDice, rollDie, rollFaces, parseDice, type Rng } from "./dice";
 import { skillTestSuccess } from "./test-result";
 import { keywordTerms, testTarget as targetFor, usedSkill } from "./target";
 import { choiceTests, failedChoiceTests, heldTestDef } from "./launched";
-import { applyEffects, applyLive, applyTracked, cloneState, conditionHolds, emptyChanged, initialSession, moreFor, recordRoll } from "./state";
+import { applyEffects, applyLive, applyTracked, cloneState, conditionHolds, emptyChanged, initialSession, moreFor, recordRoll, spellCastPending } from "./state";
 import { ARMOUR_RATING, armourWoundCount, canIgnore, effectiveStat, fromBase, sheetBase, withIgnored } from "./armour";
 import { advantageUsed, edgeNow, fightFor, fightLocked, fightTestResult } from "./fight-edge";
 import { sectionMap } from "../format/validate";
@@ -91,6 +91,8 @@ function enterSection(book: Book, system: SystemDef, state: GameState, carried: 
   state.dieRoll = null;
   // P48: a new visit starts unrolled on a die table too.
   state.dieTableRoll = null;
+  // P49: spell casting state belongs to the visit.
+  state.spellCast = null;
   // P43: a lasting change ends on arriving at a section it names, before anything else here.
   const ending = state.lasting.filter((entry) => Array.isArray(entry.endsAt) && entry.endsAt.includes(state.sectionId));
   if (ending.length > 0) {
@@ -394,6 +396,8 @@ export function fightWoundEnded(section: Section, state: GameState): boolean {
  */
 export function choicesOpen(section: Section, state: GameState): boolean {
   const pending = state.pending;
+  // P49: while a failed spell cast waits for Fortune or Destroy / Keep, the choices wait.
+  if (spellCastPending(state)) return false;
   // P39: a fight whose win opens the choices keeps them closed until it is won. P43: or a Wound ends it.
   if (section.combat && section.combat.then === undefined) return !pending && (fightWon(section, state) || fightWoundEnded(section, state) || obstacleCleared(section, state));
   // P43: a series test's choices wait for every test.
@@ -471,6 +475,8 @@ function applyResult(state: GameState, system: SystemDef, effects: readonly Effe
 
 export function rollTest(session: Session, book: Book, system: SystemDef, rng: Rng, faces?: readonly number[]): Session {
   const section = requireSection(book, session.state.sectionId);
+  // P49: a failed spell cast is settled before the section's own roll.
+  if (spellCastPending(session.state)) throw new Error("Finish the spell cast above first.");
   const test = section.test;
   if (!test) throw new Error("This section has no test.");
   if (session.state.forced) throw new Error("This section's jump must be taken.");
@@ -515,6 +521,8 @@ export function holdTestRoll(
   skill?: string,
 ): Session {
   const section = requireSection(book, session.state.sectionId);
+  // P49: a failed spell cast is settled before the section's own roll.
+  if (spellCastPending(session.state)) throw new Error("Finish the spell cast above first.");
   const test = section.test;
   if (!test) throw new Error("This section has no test.");
   if (session.state.forced) throw new Error("This section's jump must be taken.");
@@ -745,6 +753,22 @@ function takeResult(
 }
 
 /**
+ * P49, §572's shape: a failed climb that may be tried again. The held fail is logged (its lost Talent stays) and the
+ * test is open again. One undo step.
+ */
+export function retryRepeatableTest(session: Session, book: Book): Session {
+  const section = requireSection(book, session.state.sectionId);
+  if (!section.test?.repeatable) return session;
+  const pending = session.state.pending;
+  if (pending?.kind !== "test" || pending.sectionId !== section.id || pending.choiceId !== undefined || pending.roll.success) return session;
+  if (spellCastPending(session.state)) return session;
+  const next = cloneState(session.state);
+  next.rolls = recordRoll(next, pending.roll);
+  next.pending = null;
+  return commit(session, next);
+}
+
+/**
  * P35: skips a test the section offers ("you can try"). It takes the fail result without a roll, so
  * the fight has no success modifier.
  */
@@ -799,6 +823,8 @@ function beforeRoundOne(book: Book, system: SystemDef, section: Section, state: 
  */
 export function rollCombatRound(session: Session, book: Book, system: SystemDef, rng: Rng): Session {
   const section = requireSection(book, session.state.sectionId);
+  // P49: a failed spell cast is settled before the section's own roll.
+  if (spellCastPending(session.state)) throw new Error("Finish the spell cast above first.");
   const combat = section.combat;
   if (!combat) throw new Error("This section has no combat.");
   if (adventureOver(book, session.state)) throw new Error("The adventure is over.");
@@ -982,6 +1008,19 @@ function resolveRound(
   return { state, carried: null };
 }
 
+/**
+ * P49: a Fireball spell wins the next round of a group fight. The round is logged as won with the cast's dice and
+ * counts like any won round, so the last one wins the fight (and moves on where the win does).
+ */
+export function winRoundBySpell(book: Book, system: SystemDef, start: GameState, section: Section, faces: readonly number[]): GameState {
+  const combat = section.combat;
+  if (!combat) throw new Error("This section has no combat.");
+  const total = faces.reduce((sum, face) => sum + face, 0);
+  const roll: RollRecord = { id: combat.id, label: combat.label, dice: combat.dice, faces: [...faces], total, success: true };
+  const { state, carried } = resolveRound(start, section, combat, roll, system);
+  return state.sectionId === section.id ? state : arrive(book, system, state, carried);
+}
+
 /** P37: a win's steps, such as a ticked box, apply as the fight is won, in the same turn. */
 function winFight(start: GameState, section: Section, combat: CombatDef, system: SystemDef): GameState {
   const state = applyEffects(start, system, combat.win?.effects ?? []);
@@ -1020,6 +1059,8 @@ export function combatRoundStart(session: Session, book: Book, system: SystemDef
   // P42: the round took the fight's first-Wound steps: give back the Talent, and the record before them.
   const fight = fightFor(state, section.id);
   if (fight && (fight.hooks ?? []).some((entry) => entry.round === pending.round)) throw new Error("This Wound's test is taken, so the round is settled.");
+  // P49: an Invulnerability spell already gave this round's Wound back, so the round is settled.
+  if (fight?.invulnerableRounds?.includes(pending.round)) throw new Error("An Invulnerability spell settled this round.");
   const first = fight?.firstWound;
   if (fight && first && first.round === pending.round) {
     if (first.talent !== 0) state = applyEffects(state, system, [{ op: "adjustStat", stat: "talent", by: -first.talent }]);
@@ -1289,6 +1330,8 @@ export function offerItem(offer: Offer): (Effect & { op: "addItem" }) | null {
 
 export function offerBlocks(system: SystemDef, state: GameState, offer: Offer, paidHere: number): OfferBlock[] {
   const blocks: OfferBlock[] = [];
+  const onceKey = `${state.sectionId}:${offer.id}`;
+  if (offer.once && state.boughtOnce.includes(onceKey)) return [{ kind: "bought" }];
   if (offer.buy && !offer.repeat && paidHere >= 1) return [{ kind: "bought" }];
   if (state.gold < offer.price) blocks.push({ kind: "gold", have: state.gold, need: offer.price });
   if (offer.effects.some((effect) => effect.op === "addShield") && state.weapon !== "one-handed") blocks.push({ kind: "shield" });
@@ -1334,6 +1377,10 @@ export function payOffer(session: Session, book: Book, system: SystemDef, offerI
   const count = paid?.counts[offer.id] ?? 0;
   if (offerBlocks(system, session.state, offer, count).length > 0) throw new Error("This can't be paid for now.");
   const state = applyLive(session.state, system, withIgnored([{ op: "adjustGold", by: -offer.price }, ...offer.effects], []));
+  if (offer.once) {
+    const key = `${section.id}:${offer.id}`;
+    if (!state.boughtOnce.includes(key)) state.boughtOnce = [...state.boughtOnce, key];
+  }
   // P44: the newest purchase of a Buy row, for its live line.
   const item = offerItem(offer);
   const last = offer.buy
@@ -1424,6 +1471,8 @@ function seriesSettle(section: Section, system: SystemDef, state: GameState): Ga
 /** P43: rolls the next test of the series. Once every test is taken, its Wounds apply. One undo step a roll. */
 export function rollSeries(session: Session, book: Book, system: SystemDef, rng: Rng, faces?: readonly number[]): Session {
   const section = requireSection(book, session.state.sectionId);
+  // P49: a failed spell cast is settled before the section's own roll.
+  if (spellCastPending(session.state)) throw new Error("Finish the spell cast above first.");
   const series = section.seriesTest;
   if (!series) throw new Error("This section has no series test.");
   if (session.state.forced) throw new Error("This section's jump must be taken.");

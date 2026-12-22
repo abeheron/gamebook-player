@@ -170,12 +170,12 @@ describe("P48 die-table engine (original sample: The Salt Marsh)", () => {
   });
 
   it("migrates a version 15 save: every state gains an unrolled die table", () => {
-    expect(SAVE_VERSION).toBe(16);
+    expect(SAVE_VERSION).toBe(17);
     const at = rollDieTable(walk(hero(), "tide"), p48Book, never, [2, 3]);
     const older = structuredClone(at) as unknown as { state: Record<string, unknown>; undo: Record<string, unknown>[] };
     for (const state of [older.state, ...older.undo]) delete state.dieTableRoll;
     const saved = migrateSave({ version: 15, savedAt: "2026-12-19T00:00:00.000Z", session: older, bookmarks: [] }, demoSystem, p48Book);
-    expect(saved?.version).toBe(16);
+    expect(saved?.version).toBe(17);
     expect(saved?.session.state.dieTableRoll).toBeNull();
     expect(saved?.session.undo.every((state) => state.dieTableRoll === null)).toBe(true);
     // A version 16 save keeps the roll.

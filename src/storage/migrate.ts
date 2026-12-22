@@ -33,6 +33,8 @@ import { SAVE_VERSION, type SaveRecord } from "./types";
  * die roll shows it unrolled.
  * Saves before version 16 had no die-table roll (P48): every state gains `dieTableRoll: null`, so a die-table
  * section shows unrolled.
+ * Saves before version 17 had no spells (P49): every state gains `spellCast: null` (nothing cast on this visit) and
+ * `boughtOnce: []` (no buy-once row bought yet).
  */
 export function migrateSave(value: unknown, system: SystemDef, book: Book): SaveRecord | null {
   if (!isRecord(value) || typeof value.savedAt !== "string") return null;
@@ -43,7 +45,7 @@ export function migrateSave(value: unknown, system: SystemDef, book: Book): Save
     if (!bookmarks) return null;
     return { version: SAVE_VERSION, savedAt: value.savedAt, session: value.session, bookmarks };
   }
-  if (typeof version !== "number" || !Number.isInteger(version) || version < 1 || version > 15) return null;
+  if (typeof version !== "number" || !Number.isInteger(version) || version < 1 || version > 16) return null;
   if (!isSession(value.session)) return null;
   const bookmarks = version >= 3 ? parseBookmarks(value.bookmarks, book) : [];
   if (!bookmarks) return null;
@@ -122,8 +124,15 @@ export function migrateSave(value: unknown, system: SystemDef, book: Book): Save
         state.dieRoll = null;
       });
   if (!rolled) return null;
-  const session = eachState(rolled, (state) => {
-    state.dieTableRoll = null;
+  const tabled = version >= 16
+    ? rolled
+    : eachState(rolled, (state) => {
+        state.dieTableRoll = null;
+      });
+  if (!tabled) return null;
+  const session = eachState(tabled, (state) => {
+    state.spellCast = null;
+    state.boughtOnce = [];
   });
   if (!session) return null;
   return { version: SAVE_VERSION, savedAt: value.savedAt, session, bookmarks };
